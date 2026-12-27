@@ -11,7 +11,7 @@
 - **スコープ方針:** 最小の遊べる形（MVP）を最優先とする。今使わない過剰な汎用化はしない。
 
 ## 2. 技術スタック・コマンド
-- **構成:** Vite + TypeScript（`strict: true`）+ Three.js（`three/webgpu` の `WebGPURenderer`）
+- **構成:** Vite + TypeScript（`strict: true`）+ Three.js（`three/webgpu` の `WebGPURenderer`、シェーダーは TSL）。モデル・テクスチャはすべてコードで生成し、外部アセットは使っていない。
 - **初期化:** `WebGPURenderer` は必ず生成後に `await renderer.init()` を呼ぶ（非対応環境は自動でWebGL 2フォールバック）。
 - **API検証（重要）:** Three.js の WebGPU / TSL / ポストプロセス周りや Vite の設定はバージョン差が大きいため、実装前に必ず `node_modules/three` 内の型定義・エクスポートを確認する。`WebGPURenderer` に従来の WebGL 専用 API（`EffectComposer` 等）を混在させない。
 - **コマンド:**
@@ -19,22 +19,45 @@
   - 型チェック・ビルド: `npx tsc --noEmit && npm run build`
 
 ## 3. ディレクトリ構成と責務（1ファイル1責務）
+「未作成」と書いたものは予定の置き場所で、まだ存在しない。
 - `src/main.ts` — エントリポイント、レンダラー初期化、メインループ、破棄処理
-- `src/core/` — `gameState.ts`（番組進行・残り時間・スコア・生存状態・誤指摘回数・就寝クリア状態）、`input.ts`（視点操作・RaycasterによるTVクリック座標→Canvas変換）
-- `src/scene/` — `room.ts`（仕事終わり感のある暗いワンルーム・ベッド・照明・霧・就寝演出）、`tv.ts`（TV筐体・スピーカー・`CanvasTexture` 適用）
-- `src/broadcast/` — `newsFeed.ts`（正常ニュース／番組枠の通常原稿・テロップ定義）、`tvCanvas.ts`（2D Canvas番組描画とクリック領域レイアウトの共有）
-- `src/anomaly/` — `anomalies.ts`（異変データ定義：種別・難易度・対象領域・放置時結果）、`escalation.ts`（`world` 遠方被害 / `player` 実害・襲来・霊障・終了演出）
-- `src/audio/` — `soundManager.ts`（Web Audio API による環境音・TV音声・異変ノイズ・SE制御）
-- `src/ui/` — `hud.ts`（最小限の字幕・タイトル・就寝クリア・ゲームオーバーUI・操作ヒント）
-- `public/` — `textures/`・`audio/`・`models/`（外部素材はローカル配置）
-- `ASSETS.md` — 外部素材の配布元・ライセンス記録（商用利用可・CC0等のみ）
+- `src/core/` — `gameState.ts`（番組進行・残り時間・生存状態・誤指摘回数・侵食度と、進行ルールの定数 `GAME`。スコアと就寝クリア状態は未実装）、`input.ts`（視点操作・RaycasterによるTVクリック座標→Canvas変換）
+- `src/scene/` — `room.ts`（仕事終わり感のある暗いワンルーム・ベッド・照明・霧。就寝演出は未実装）、`tv.ts`（TV筐体・スピーカー・番組映像の適用）
+- `src/broadcast/` — 番組の内容と映像
+  - `broadcastConfig.ts` — 番組映像の画質・負荷・演出の調整値（§4「調整用定数の場所」）
+  - `newsFeed.ts` — 正常ニュース／番組枠の通常原稿・テロップ定義、ニュースの型（`NewsContent`）
+  - `program.ts` — 中継・スタジオの撮影 → 現像（bloom・トーンマップ）→ UI合成 → 画質フィルター
+  - `fieldScenes.ts` — `SceneId` ごとの中継現場（`cityNight` / `office` / `shoppingStreet` / `residential` / `park`）
+  - `studioScene.ts` — スタジオのセット・照明・キャスターの動き
+  - `tvCanvas.ts` — 番組UIの2D Canvas描画（背景は透明）とクリック領域 `REGIONS` の共有
+  - `textures.ts` — 自動生成テクスチャ（Albedo / Normal / Roughness・看板等）
+  - `kit.ts` — 共通部品（材質の共有・形状生成・中継カメラ・静的メッシュの統合・破棄）
+  - `models/` — 3Dモデルのファクトリ関数: `people.ts`（キャスター・ゾンビ）、`head.ts`（頭部）、`street.ts`（路面・雨・街灯・住宅・店舗等）、`city.ts`（ビル街）、`park.ts`（ベンチ・木・柵）
+- `src/anomaly/` — `anomalies.ts`（異変データ定義：種別・難易度・対象領域・放置時結果）、`escalation.ts`（未作成・Phase 3：`world` 遠方被害 / `player` 実害・襲来・霊障・終了演出）
+- `src/audio/` — `soundManager.ts`（未作成・Phase 3：Web Audio API による環境音・TV音声・異変ノイズ・SE制御）
+- `src/ui/` — `hud.ts`（最小限の字幕・残り枠/誤指摘/侵食の表示・ゲームオーバーUI・操作ヒント・DEV用デバッグパネル。就寝クリアUIは未実装）
+- `public/` — 現在は `favicon.svg` のみ。外部素材を導入する場合は `textures/`・`audio/`・`models/` にローカル配置する（未作成）
+- `ASSETS.md` — （未作成・外部素材の導入時に作る）外部素材の配布元・ライセンス記録（商用利用可・CC0等のみ）
 
 ## 4. ゲーム仕様・実装ルール
-- **雰囲気づくり:** 仕事終わりの静かな夜・TVの光・微かな外光やベッドのシルエット・高コントラスト・霧で緊張感を作る。外部テクスチャ未導入時はPBRマテリアルで質感差をつけた仮形状を組む。
+- **雰囲気づくり:** 仕事終わりの静かな夜・TVの光・微かな外光やベッドのシルエット・高コントラスト・霧で緊張感を作る。外部テクスチャは使わず、PBRマテリアルと自動生成テクスチャで質感差をつける。
 - **TV番組画面とクリック指摘:**
-  - 3D内に別空間を作らず、2D HTML Canvas に描画して `CanvasTexture` としてTV画面に貼る。
-  - クリック指摘は 3D `Raycaster` の交点 UV を Canvas 座標（`flipY` による Y 反転に注意）へ変換し、`tvCanvas.ts` と共有する領域定義（`video` / `anchor` / `headline` / `body` および個別異変の矩形）で判定する。
+  - 中継現場とスタジオは自室とは別の Three.js シーンとして作り、それぞれ `RenderTarget` へ毎フレーム撮影した映像に 2D Canvas の番組UIを合成してTV画面に貼る。素材はすべてコードで生成し、外部画像に依存しない。
+  - 番組画面の論理座標は 1280×720 固定。UI描画とクリック判定は必ずこの座標で書く。実際の描画解像度は `QUALITY.resolutionScale` 倍になる。
+  - クリック指摘は 3D `Raycaster` の交点 UV を Canvas 座標（Y 反転に注意。`RenderTarget` とUIの Canvas は左上原点で、TV画面に貼るときだけ `uv().flipY()` で反転する）へ変換し、`tvCanvas.ts` と共有する領域定義（`REGIONS` の `video` / `anchor` / `headline` / `body` / `audio` および個別異変の矩形）で判定する。
   - **音声異変の指摘導線:** 視覚で見えない音声系異変に備え、TVスピーカー部や画面内の音声/音量アイコンを「音声指摘領域（`audio`）」としてクリック可能にする。
+- **番組用3Dモデルとシーン:**
+  - モデルは `src/broadcast/models/` のファクトリ関数で生成する。将来 `.glb` に差し替える場合も、同じ戻り値の型（`AnchorModel` / `FigureModel` 等）に合わせ、呼び出し側を変えずに済むようにする。
+  - `SurfaceLibrary.material()` は同じ条件なら同じ material を返す。色などを個別に書き換えるときは `clone()` する。
+  - 動かない物は `mergeStatic` で統合し、影は `freezeShadows` で固定して負荷を抑える。動かす物には `markDynamic` を付ける。
+- **調整用定数の場所:**
+  - `src/broadcast/broadcastConfig.ts`
+    - `QUALITY` — 画質と負荷（番組・ワイプ・反射・影・テクスチャの解像度、雨の量、アンチエイリアス）。重いときは上から順に下げる。
+    - `CAMERA` — 中継カメラの手ブレ・ズーム
+    - `ANCHOR_MOTION` — キャスターの瞬き・口の動き・呼吸
+    - `ANOMALY_TIMING` — 異変の進み方
+    - `FILTER` — 色ズレ・走査線・ちらつき・粒子・周辺減光・bloom（強さを0にすると無効）
+  - `src/core/gameState.ts` の `GAME` — 1枠の秒数・許容誤指摘回数・侵食の上限など
 - **異変のバリエーションと難易度:**
   - 対象種別: `video`（映像）/ `anchor`（キャスター）/ `headline`（見出し）/ `body`（本文・テロップ）/ `audio`（音声）。
   - 難易度幅: 霊障・キャスター異形化・映像端のゾンビ・隕石・火事が核戦争並みに誇張される等の分かりやすい異変から、時刻・地名・因果関係の「論理矛盾」など気づきにくい異変まで段階的に配置する。
@@ -44,7 +67,7 @@
   - 正常箇所・無関係箇所をクリックした際の誤指摘ペナルティは定数化し、調整しやすくする（即死か許容回数制かを容易に切り替えられる構造にする）。
 - **色空間・リソース管理:** カラー用テクスチャは sRGB、ラフネス/法線/AO等はリニア（NoColorSpace）として扱う。再生成・画面遷移時は geometry / material / texture / イベントリスナーを適切に `dispose` する。
 - **サウンド:** 最初のユーザー操作後に `AudioContext` を解除する前提で `soundManager.ts` に集約する。音声素材が未用意の段階は Web Audio 合成音・歪み・ノイズで仮表現する。
-- **データ分離とデバッグ:** 異変定義は `anomalies.ts`、被害・侵食処理は `escalation.ts` に分離する。開発モード時（`import.meta.env.DEV`）のみ、任意ニュース・異変ID・`world`/`player` 被害・就寝クリアを即発火できる確認用操作とヒットボックス可視化を用意する。
+- **データ分離とデバッグ:** 異変定義は `anomalies.ts`、被害・侵食処理は `escalation.ts` に分離する。開発モード時（`import.meta.env.DEV`）のみ、任意ニュース・異変ID・`world`/`player` 被害・就寝クリアを即発火できる確認用操作とヒットボックス可視化を用意する。現在あるのはニュース・異変IDのボタンと `H` キーのヒットボックス表示で、被害と就寝クリアの即発火は Phase 3 で追加する。
 - **配布互換性・規約:** 実行時の外部CDN読み込みや外部AI API呼び出しは組み込まない。相対パス配信（`vite.config.ts` の `base: './'`）を前提とする。
 
 ## 5. Opus 5.6 作業・節約ルール
@@ -56,7 +79,7 @@
 - **Git安全:** 破壊的なGitコマンド（`reset --hard`、`push --force` 等）やユーザーの許可ないコミットは行わない。
 
 ## 6. 現在の開発フェーズ（進行に合わせて更新）
-- [ ] Phase 1: 夜のワンルーム（TV・ベッド・仕事終わりの小物）＋ TV（2D CanvasTexture）＋ 視点操作・クリック座標変換の疎通（**現在地**）
-- [ ] Phase 2: 正常ニュース＆異変ニュース進行・クリック指摘判定（映像/キャスター/見出し/文章/音声）・誤指摘処理
+- [x] Phase 1: 夜のワンルーム（TV・ベッド・仕事終わりの小物）＋ TV（2D CanvasTexture）＋ 視点操作・クリック座標変換の疎通
+- [x] Phase 2: 正常ニュース＆異変ニュース進行・クリック指摘判定（映像/キャスター/見出し/文章/音声）・誤指摘処理（MVP 7枠・番組映像のリアルタイム3D撮影化を含む・**現在地**）
 - [ ] Phase 3: 放置結果の分岐（`world` 遠方被害 / `player` 自宅襲来・霊障等の実害）・生存後の就寝クリア演出・Web Audio環境音/SE
-- [ ] Phase 4: 異変ネタ拡充（論理矛盾・オリジナル含む）・PBRテクスチャ/音素材差し替え・最適化・パッケージ化（Electron / Tauri）
+- [ ] Phase 4: 異変ネタ拡充（論理矛盾・オリジナル含む）・PBRテクスチャ/音素材差し替え（番組映像のテクスチャは自動生成済み。外部素材・`.glb` への差し替えは任意）・最適化・パッケージ化（Electron / Tauri）

@@ -1,0 +1,191 @@
+import {
+  Color,
+  CylinderGeometry,
+  DoubleSide,
+  Group,
+  HemisphereLight,
+  MeshStandardNodeMaterial,
+  PerspectiveCamera,
+  PlaneGeometry,
+  PointLight,
+  Scene,
+} from 'three/webgpu'
+import { ANCHOR_MOTION, ANOMALY_TIMING } from './broadcastConfig.ts'
+import { addMesh, clamp01, createSpot, glow, mergeStatic, smooth, type SurfaceLibrary, worldBox } from './kit.ts'
+import { type AnchorModel, createAnchorModel } from './models/people.ts'
+import { createPicture } from './textures.ts'
+
+export interface StudioState {
+  time: number
+  /** 異形化の経過秒。正常時は null */
+  distortSeconds: number | null
+}
+
+export interface Studio {
+  scene: Scene
+  camera: PerspectiveCamera
+  update(state: StudioState): void
+}
+
+/** 整数ごとに決まる 0〜1 の疑似乱数。 */
+function hash(n: number): number {
+  const v = Math.sin(n * 127.1) * 43758.5453
+  return v - Math.floor(v)
+}
+
+/** 番組セット。背面の大型モニター・発光パネル・机。 */
+function createSet(library: SurfaceLibrary): Group {
+  const set = new Group()
+  const panel = library.material('paintedMetal', 0x1b2b52, 0.25)
+  const dark = library.material('paintedMetal', 0x0d1426, 0.4)
+
+  // 湾曲した背面壁
+  const count = 13
+  for (let i = 0; i < count; i++) {
+    const a = ((i - (count - 1) / 2) / count) * 1.9
+    const x = Math.sin(a) * 4.2
+    const z = 1.6 - Math.cos(a) * 4.2
+    addMesh(set, worldBox(0.6, 3.4, 0.08, 1.4), panel, [x, 1.7, z], [0, -a, 0])
+    const strip = addMesh(set, worldBox(0.035, 3.4, 0.03), glow(i % 3 === 0 ? 0xffffff : 0x4f8cff, 1.4), [
+      Math.sin(a + 0.073) * 4.12,
+      1.7,
+      1.6 - Math.cos(a + 0.073) * 4.12,
+    ])
+    strip.castShadow = false
+  }
+
+  // 夜景を映す大型モニター
+  const picture = createPicture(1536, 768, 71, (ctx, w, h, random) => {
+    const sky = ctx.createLinearGradient(0, 0, 0, h)
+    sky.addColorStop(0, '#071433')
+    sky.addColorStop(0.6, '#1c4486')
+    sky.addColorStop(1, '#0a1c44')
+    ctx.fillStyle = sky
+    ctx.fillRect(0, 0, w, h)
+    for (let i = 0; i < 70; i++) {
+      const bw = 30 + random() * 70
+      const bh = h * (0.15 + random() * 0.42)
+      const x = random() * w
+      ctx.fillStyle = `rgba(${8 + random() * 14}, ${20 + random() * 22}, ${52 + random() * 34}, 0.92)`
+      ctx.fillRect(x, h - bh, bw, bh)
+      for (let k = 0; k < bh / 3; k++) {
+        ctx.fillStyle = `rgba(${random() < 0.7 ? '255, 214, 150' : '180, 214, 255'}, ${random() * 0.75})`
+        ctx.fillRect(x + 4 + Math.floor((random() * (bw - 8)) / 7) * 7, h - bh + 6 + Math.floor((random() * bh) / 10) * 10, 4, 5)
+      }
+    }
+    // 背景のピントが外れた見え方
+    ctx.filter = 'blur(2.5px)'
+    ctx.drawImage(ctx.canvas, 0, 0)
+    ctx.filter = 'none'
+    for (let i = 0; i < 26; i++) {
+      const x = random() * w
+      const y = h * (0.6 + random() * 0.4)
+      const r = 16 + random() * 40
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r)
+      g.addColorStop(0, 'rgba(255, 210, 150, 0.35)')
+      g.addColorStop(1, 'rgba(255, 210, 150, 0)')
+      ctx.fillStyle = g
+      ctx.fillRect(x - r, y - r, r * 2, r * 2)
+    }
+  })
+  addMesh(set, worldBox(3.5, 1.86, 0.1), dark, [-0.35, 1.72, -1.95])
+  addMesh(set, new PlaneGeometry(3.36, 1.7), glow(0xffffff, 0.6, picture), [-0.35, 1.72, -1.895])
+
+  // 机: 艶のある天板と、青く光る縁
+  const top = library.material('paintedMetal', 0x2a3246, 0.2).clone()
+  top.roughness = 0.6
+  addMesh(set, new CylinderGeometry(1.5, 1.5, 0.045, 96, 1, false, -0.85, 1.7), top, [0, 0.76, -0.72])
+  const front = library.material('paintedMetal', 0xc4cede, 0.15).clone()
+  front.side = DoubleSide
+  addMesh(set, new CylinderGeometry(1.42, 1.3, 0.74, 96, 1, true, -0.85, 1.7), front, [0, 0.37, -0.72])
+  const edge = glow(0x3f86ff, 5)
+  edge.side = DoubleSide
+  const led = addMesh(set, new CylinderGeometry(1.505, 1.505, 0.016, 96, 1, true, -0.85, 1.7), edge, [0, 0.727, -0.72])
+  led.castShadow = false
+
+  // 原稿・マイク・卓上の小物
+  const script = createPicture(256, 360, 72, (ctx, w, h, random) => {
+    ctx.fillStyle = '#a9a8a2'
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = '#2a2a2c'
+    for (let x = 226; x > 24; x -= 20) ctx.fillRect(x, 26, 6, 120 + random() * 190)
+  })
+  const paper = new MeshStandardNodeMaterial({ map: script, roughness: 0.9, side: DoubleSide })
+  for (let i = 0; i < 3; i++) {
+    addMesh(set, new PlaneGeometry(0.21, 0.297), paper, [0.01 * i, 0.785 + i * 0.0015, 0.37], [-Math.PI / 2, 0, 0.05 - i * 0.045])
+  }
+  const black = new MeshStandardNodeMaterial({ color: 0x101113, roughness: 0.5 })
+  for (const x of [-0.3, 0.3]) {
+    addMesh(set, new CylinderGeometry(0.045, 0.05, 0.02, 28), black, [x, 0.793, 0.43])
+    addMesh(set, new CylinderGeometry(0.005, 0.005, 0.2, 10), black, [x, 0.89, 0.43])
+    addMesh(set, new CylinderGeometry(0.011, 0.011, 0.05, 14), black, [x, 0.99, 0.42], [-0.4, 0, 0])
+  }
+
+  const floor = library.material('paintedMetal', 0x1a2338, 0.3)
+  addMesh(set, worldBox(12, 0.1, 12, 2.5), floor, [0, -0.05, 0])
+  return set
+}
+
+export function createStudio(library: SurfaceLibrary, aspect: number): Studio {
+  const scene = new Scene()
+  scene.background = new Color(0x060a16)
+  const set = createSet(library)
+  mergeStatic(set)
+  scene.add(set)
+  const anchor: AnchorModel = createAnchorModel(library)
+  scene.add(anchor.object)
+
+  // 三点照明: 正面やや上の主光源、反対側の補助光、背後からの縁取り
+  scene.add(new HemisphereLight(0xbcd0ff, 0x3a3430, 0.75))
+  const key = createSpot(scene, 0xfff1e2, 19, [-1.5, 2.9, 2.7], [0, 1.25, 0], 0.5, 12)
+  key.shadow.radius = 6
+  createSpot(scene, 0xdce8ff, 8, [2.1, 2.2, 2.6], [0, 1.25, 0], 0.55, 12, false)
+  createSpot(scene, 0xb8ccff, 13, [1.3, 3, -1.6], [0, 1.35, 0], 0.5, 9)
+  createSpot(scene, 0xffffff, 8, [-1.5, 3, -1.5], [0, 1.35, 0], 0.5, 9, false)
+  // 天板からの照り返し。顎の下の影を和らげる
+  const bounce = new PointLight(0xffeedd, 1.1, 4)
+  bounce.position.set(0, 0.95, 1.3)
+  scene.add(bounce)
+  const wash = new PointLight(0x3a74ff, 5, 7)
+  wash.position.set(0, 0.6, -1.2)
+  scene.add(wash)
+
+  const camera = new PerspectiveCamera(18.8, aspect, 0.1, 40)
+  let nextBlink: number = ANCHOR_MOTION.blinkMinInterval
+  let mouth = 0
+  let previous = 0
+
+  return {
+    scene,
+    camera,
+    update({ time, distortSeconds }) {
+      const delta = Math.min(Math.max(time - previous, 0), 0.1)
+      previous = time
+      if (time >= nextBlink + ANCHOR_MOTION.blinkSeconds) {
+        const { blinkMinInterval: min, blinkMaxInterval: max } = ANCHOR_MOTION
+        nextBlink = time + min + Math.random() * (max - min)
+      }
+      const blink = time >= nextBlink ? Math.sin(((time - nextBlink) / ANCHOR_MOTION.blinkSeconds) * Math.PI) : 0
+      const { phraseSeconds, pauseSeconds, syllableRate } = ANCHOR_MOTION
+      const speaking = time % phraseSeconds < phraseSeconds - pauseSeconds
+      // 音節ごとに開き具合を変え、口が目標へ遅れて追いつくようにする
+      const syllable = time * syllableRate
+      const target = speaking ? hash(Math.floor(syllable)) * Math.sin((syllable % 1) * Math.PI) ** 0.6 : 0
+      mouth += (target - mouth) * (1 - Math.exp(-delta * 26))
+      const warp = distortSeconds === null
+        ? 0
+        : smooth(0, 1, clamp01((distortSeconds - ANOMALY_TIMING.anchorDelay) / ANOMALY_TIMING.anchorSeconds))
+      anchor.setPose({
+        breath: Math.sin((time * Math.PI * 2) / ANCHOR_MOTION.breathSeconds),
+        blink: blink * (1 - warp),
+        mouth: mouth * (1 - warp),
+        warp,
+        gaze: Math.sin(time * 0.37) * 0.25,
+        nod: (Math.sin(time * 1.7) * 0.022 + Math.sin(time * 0.6) * 0.02 + mouth * 0.012) * (1 - warp * 0.7) + 0.03,
+        turn: Math.sin(time * 0.43) * 0.05 * (1 - warp),
+      })
+      camera.position.set(Math.sin(time * 0.31) * 0.006, 1.36 + Math.sin(time * 0.23) * 0.004, 3.35)
+      camera.lookAt(0, 1.272, 0)
+    },
+  }
+}
