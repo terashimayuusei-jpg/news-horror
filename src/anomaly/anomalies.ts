@@ -1,7 +1,40 @@
 import type { NewsContent } from '../broadcast/newsFeed.ts'
 import type { Rect, RegionId, TvEffect } from '../broadcast/tvCanvas.ts'
 
-export type OutcomeKind = 'world' | 'player_fatal' | 'player_erode'
+/** 放置の瞬間に字幕で出す文面は、どの結果も message に書く。 */
+export interface WorldOutcome {
+  kind: 'world'
+  message: string
+  /** 被害を受けた地域。以降のテロップからこの地域の情報が欠ける。 */
+  region: string
+  /** 以降のテロップに流れ続ける続報 */
+  bulletin: string
+  /** クリア時の「世界の被害状況」に載せる文 */
+  report: string
+}
+
+/** 部屋に残り続ける異常。redDarkness: 赤暗い視界と心拍 / surroundHum: 全方位の唸りと明滅 */
+export type HauntId = 'redDarkness' | 'surroundHum'
+
+export interface ErodeOutcome {
+  kind: 'player_erode'
+  message: string
+  haunt: HauntId
+}
+
+/**
+ * windowIntruder: 窓を破って転がり込み、明滅の中で立ち上がって飛びかかってくる
+ * doorIntruder: 玄関からの襲来（ANM-16 / 27 用） / tvShadow: TV から影が溢れて停電
+ */
+export type FatalEnding = 'windowIntruder' | 'doorIntruder' | 'tvShadow'
+
+export interface FatalOutcome {
+  kind: 'player_fatal'
+  message: string
+  ending: FatalEnding
+}
+
+export type Outcome = WorldOutcome | ErodeOutcome | FatalOutcome
 
 export interface Anomaly extends NewsContent {
   kind: 'anomaly'
@@ -12,8 +45,8 @@ export interface Anomaly extends NewsContent {
   extraHitRect?: Rect
   /** 専用描画。文面だけで成立する異変は null。 */
   effect: TvEffect | null
-  /** 放置時の結果。message は Phase 3 の演出が入るまでの仮表示。 */
-  outcome: { kind: OutcomeKind; message: string }
+  /** 放置時の結果。適用と演出は escalation.ts が行う。 */
+  outcome: Outcome
 }
 
 export const ANOMALIES: readonly Anomaly[] = [
@@ -30,7 +63,8 @@ export const ANOMALIES: readonly Anomaly[] = [
     caption: { kind: 'live', place: '北区 住宅街 防犯カメラ' },
     outcome: {
       kind: 'player_fatal',
-      message: '玄関のドアを引っ掻く音がする。……鍵が、開いた。',
+      message: '窓から、何かが転がり込んできた。',
+      ending: 'windowIntruder',
     },
   },
   {
@@ -47,6 +81,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     outcome: {
       kind: 'player_fatal',
       message: '画面が暗転し、長い影が部屋へ溢れ出した。',
+      ending: 'tvShadow',
     },
   },
   {
@@ -63,6 +98,9 @@ export const ANOMALIES: readonly Anomaly[] = [
     outcome: {
       kind: 'world',
       message: '窓の外、遠くの空が赤く染まっている。東区の方角だ。',
+      region: '東区',
+      bulletin: '東区全域で火災 生存者の情報なし',
+      report: '全域が焼失。生存者なし。',
     },
   },
   {
@@ -80,6 +118,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     outcome: {
       kind: 'player_erode',
       message: '視界の端がちらつく。部屋が、赤黒く見える。',
+      haunt: 'redDarkness',
     },
   },
   {
@@ -96,6 +135,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     outcome: {
       kind: 'player_erode',
       message: 'テレビの低い唸りが、部屋のあちこちから聞こえる。',
+      haunt: 'surroundHum',
     },
   },
 ]

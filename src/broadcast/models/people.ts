@@ -203,6 +203,8 @@ export function createAnchorModel(library: SurfaceLibrary): AnchorModel {
 
 export interface FigureModel {
   object: Group
+  /** 襲来の演出で、顔の向きと表情を直接動かすために使う */
+  head: Head
   /** walk は歩行の位相（ラジアン） */
   setWalk(walk: number): void
 }
@@ -303,6 +305,7 @@ export function createZombieModel(library: SurfaceLibrary): FigureModel {
 
   return {
     object,
+    head,
     setWalk(walk) {
       const s = Math.sin(walk)
       const jerk = Math.max(0, Math.sin(walk * 2 + 0.6)) ** 6

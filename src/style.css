@@ -29,13 +29,14 @@ body {
 
 .debug-panel {
   position: fixed;
+  z-index: 10;
   left: 12px;
   bottom: 12px;
   margin: 0;
   padding: 8px 12px;
-  background: rgb(0 0 0 / 70%);
+  background: rgb(0 0 0 / 55%);
   color: #8f8;
-  font: 13px/1.5 Consolas, monospace;
+  font: 12px/1.5 Consolas, monospace;
   pointer-events: none;
 }
 
@@ -62,11 +63,133 @@ body {
 
 .hud-message {
   position: fixed;
-  inset: auto 0 12%;
+  inset: auto 0 14%;
   text-align: center;
   white-space: pre-line;
   font-size: 24px;
   line-height: 1.7;
   text-shadow: 0 0 8px #000, 0 0 3px #000;
   pointer-events: none;
+}
+
+/* 視界の端の走査線。中央は番組を読めるように抜く */
+.hud-edge {
+  position: fixed;
+  inset: 0;
+  opacity: 0;
+  background:
+    repeating-linear-gradient(0deg, rgb(190 20 16 / 45%) 0 1px, transparent 1px 4px),
+    radial-gradient(ellipse at center, transparent 45%, rgb(70 0 0 / 80%) 100%);
+  mask-image: radial-gradient(ellipse at center, transparent 48%, #000 85%);
+  animation: edge-glitch 0.35s steps(3) infinite;
+  pointer-events: none;
+}
+
+@keyframes edge-glitch {
+  50% {
+    transform: translate(3px, -5px) scale(1.02);
+  }
+  100% {
+    transform: translate(-2px, 4px);
+  }
+}
+
+.hud-blackout {
+  position: fixed;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.hud-screen {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  text-align: center;
+  line-height: 1.8;
+}
+
+.hud-screen:empty {
+  display: none;
+}
+
+.hud-screen[data-phase='title'] {
+  background: rgb(2 3 6 / 72%);
+}
+
+/* 就寝待ちはベッドもクリックできるよう、ボタン以外を素通しにする */
+.hud-screen[data-phase='finished'] {
+  justify-content: flex-end;
+  padding-bottom: 5vh;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+.hud-screen[data-phase='finished'] button {
+  pointer-events: auto;
+}
+
+.hud-screen h1 {
+  margin: 0;
+  font-size: 40px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+}
+
+.hud-screen h2 {
+  margin: 12px 0 0;
+  font-size: 18px;
+  font-weight: 600;
+  opacity: 0.8;
+}
+
+.hud-screen p {
+  margin: 0;
+}
+
+.hud-screen ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hud-rules {
+  opacity: 0.8;
+}
+
+.hud-reports {
+  color: #e58a78;
+}
+
+.hud-record {
+  font-size: 14px;
+  opacity: 0.7;
+}
+
+.hud-actions {
+  display: flex;
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.hud-actions button {
+  padding: 10px 32px;
+  border: 1px solid rgb(216 220 228 / 45%);
+  background: rgb(8 11 18 / 80%);
+  color: inherit;
+  font: inherit;
+  font-size: 17px;
+  cursor: pointer;
+}
+
+.hud-actions button:hover,
+.hud-actions button:focus-visible {
+  border-color: #d8dce4;
+  background: rgb(44 54 74 / 85%);
+  outline: none;
 }

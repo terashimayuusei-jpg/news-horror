@@ -14,6 +14,7 @@ import { ANCHOR_MOTION, ANOMALY_TIMING } from './broadcastConfig.ts'
 import { addMesh, clamp01, createSpot, glow, mergeStatic, smooth, type SurfaceLibrary, worldBox } from './kit.ts'
 import { type AnchorModel, createAnchorModel } from './models/people.ts'
 import { createPicture } from './textures.ts'
+import { speechLevel } from './tvCanvas.ts'
 
 export interface StudioState {
   time: number
@@ -25,12 +26,6 @@ export interface Studio {
   scene: Scene
   camera: PerspectiveCamera
   update(state: StudioState): void
-}
-
-/** 整数ごとに決まる 0〜1 の疑似乱数。 */
-function hash(n: number): number {
-  const v = Math.sin(n * 127.1) * 43758.5453
-  return v - Math.floor(v)
 }
 
 /** 番組セット。背面の大型モニター・発光パネル・机。 */
@@ -166,12 +161,8 @@ export function createStudio(library: SurfaceLibrary, aspect: number): Studio {
         nextBlink = time + min + Math.random() * (max - min)
       }
       const blink = time >= nextBlink ? Math.sin(((time - nextBlink) / ANCHOR_MOTION.blinkSeconds) * Math.PI) : 0
-      const { phraseSeconds, pauseSeconds, syllableRate } = ANCHOR_MOTION
-      const speaking = time % phraseSeconds < phraseSeconds - pauseSeconds
       // 音節ごとに開き具合を変え、口が目標へ遅れて追いつくようにする
-      const syllable = time * syllableRate
-      const target = speaking ? hash(Math.floor(syllable)) * Math.sin((syllable % 1) * Math.PI) ** 0.6 : 0
-      mouth += (target - mouth) * (1 - Math.exp(-delta * 26))
+      mouth += (speechLevel(time) - mouth) * (1 - Math.exp(-delta * 26))
       const warp = distortSeconds === null
         ? 0
         : smooth(0, 1, clamp01((distortSeconds - ANOMALY_TIMING.anchorDelay) / ANOMALY_TIMING.anchorSeconds))

@@ -1,65 +1,163 @@
-import { ALL_NEWS, type Game, GAME, type GameOverReason } from '../core/gameState.ts'
+import { type Atmosphere, type Ending, TIMELINE } from '../anomaly/escalation.ts'
+import { ALL_NEWS, type Game, GAME, type Phase } from '../core/gameState.ts'
 import type { TvClick } from '../core/input.ts'
 
 const HUD = {
   mistakeNoticeSeconds: 1.5,
 } as const
 
-const GAME_OVER_TEXT: Record<Exclude<GameOverReason, 'fatal'>, string> = {
+const TITLE = {
+  name: '報道違和感ホラー（仮）',
+  lead: '仕事を終えた深夜。寝る前に、最後のニュースを観ている。',
+  rules: [
+    'おかしいと感じた箇所を、テレビの画面かスピーカーで直接クリックする',
+    'おかしな所のないニュースは、何もせずに見送る',
+    '放送が終わるまで無事なら、眠ることができる',
+  ],
+} as const
+
+const ENDING_TEXT: Record<Ending, string> = {
   mistakes: '何が本当か、もう分からない。',
   erosion: 'この部屋は、もう自分の部屋ではない。',
+  windowIntruder: '立ち上がったそれと、目が合った。',
+  doorIntruder: '鍵は、閉めたはずだった。',
+  tvShadow: 'それは、画面の向こうにはもういない。',
 }
 
 function setText(element: HTMLElement, text: string): void {
   if (element.textContent !== text) element.textContent = text
 }
 
+function createElement(tag: 'div' | 'h1' | 'h2' | 'p' | 'li' | 'ul', className: string, text = ''): HTMLElement {
+  const element = document.createElement(tag)
+  element.className = className
+  element.textContent = text
+  return element
+}
+
+function createButton(text: string, onClick: () => void): HTMLButtonElement {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.textContent = text
+  button.addEventListener('click', onClick)
+  return button
+}
+
 export interface Hud {
-  update(): void
+  update(atmosphere: Atmosphere): void
   dispose(): void
 }
 
 export function createHud(game: Game): Hud {
   const { state } = game
-  const status = document.createElement('div')
-  status.className = 'hud-status'
-  const message = document.createElement('div')
-  message.className = 'hud-message'
-  document.body.append(status, message)
+  const edge = createElement('div', 'hud-edge')
+  const blackout = createElement('div', 'hud-blackout')
+  const status = createElement('div', 'hud-status')
+  const message = createElement('div', 'hud-message')
+  const screen = createElement('div', 'hud-screen')
+  document.body.append(edge, blackout, status, message, screen)
+
+  const actions = (...buttons: HTMLButtonElement[]): HTMLElement => {
+    const row = createElement('div', 'hud-actions')
+    row.append(...buttons)
+    return row
+  }
+  const retryActions = (): HTMLElement =>
+    actions(createButton('もう一度観る', () => game.start()), createButton('タイトルへ', () => game.toTitle()))
+
+  const list = (className: string, items: readonly string[]): HTMLElement => {
+    const element = createElement('ul', className)
+    element.append(...items.map((item) => createElement('li', '', item)))
+    return element
+  }
+
+  const recordText = (): string => {
+    const anomalies = state.program.filter((item) => item.kind === 'anomaly').length
+    return `指摘した異変 ${state.corrects} / ${anomalies}　　誤指摘 ${state.mistakes}　　侵食 ${state.damage.haunts.length}`
+  }
+
+  /** 画面全体を覆う案内。放送中は何も出さない。 */
+  const screenContent = (phase: Phase): HTMLElement[] => {
+    switch (phase) {
+      case 'title':
+        return [
+          createElement('h1', '', TITLE.name),
+          createElement('p', '', TITLE.lead),
+          list('hud-rules', TITLE.rules),
+          actions(createButton('ニュースを観る', () => game.start())),
+        ]
+      case 'finished':
+        return [actions(createButton('寝る', () => game.sleep()))]
+      case 'cleared': {
+        const { scars, haunts } = state.damage
+        const reports = scars.map(({ outcome }) => `${outcome.region}　${outcome.report}`)
+        const morning = haunts.length > 0 ? '眠りに落ちる直前まで、部屋の異変は続いていた。' : '静かに、眠りに落ちた。'
+        return [
+          createElement('h1', '', '就寝'),
+          createElement('p', '', morning),
+          createElement('h2', '', '世界の被害状況'),
+          reports.length > 0 ? list('hud-reports', reports) : createElement('p', '', '被害の報告はありません。'),
+          createElement('p', 'hud-record', recordText()),
+          retryActions(),
+        ]
+      }
+      case 'gameover':
+        return [
+          createElement('h1', '', 'GAME OVER'),
+          createElement('p', '', state.ending ? ENDING_TEXT[state.ending] : ''),
+          createElement('p', 'hud-record', recordText()),
+          retryActions(),
+        ]
+      default:
+        return []
+    }
+  }
 
   const messageText = (): string => {
-    const item = game.current()
-    const outcome = item.kind === 'anomaly' ? item.outcome.message : ''
     switch (state.phase) {
       case 'airing':
         return state.sinceMistake < HUD.mistakeNoticeSeconds ? '……気のせいだったようだ。' : ''
       case 'resolved':
         return '異変を指摘した。'
       case 'missed':
-        return outcome
-      case 'finished':
-        return '今夜の放送は終わった。\nもう、眠れる。'
-      case 'gameover': {
-        const reason = state.gameOverReason
-        const text = reason && reason !== 'fatal' ? GAME_OVER_TEXT[reason] : outcome
-        return `${text}\nGAME OVER`
+        return state.lastOutcome?.message ?? ''
+      case 'dying': {
+        const fatal = state.ending && state.ending !== 'mistakes' && state.ending !== 'erosion' ? TIMELINE[state.ending] : null
+        const shown = fatal && state.phaseSeconds >= fatal.message && state.phaseSeconds < fatal.messageEnd
+        return shown ? (state.lastOutcome?.message ?? '') : ''
       }
+      case 'finished':
+        return '今夜の放送は終わった。もう、眠れる。'
+      default:
+        return ''
     }
   }
 
+  let shownPhase: Phase | null = null
+
   return {
-    update() {
-      const remaining =
-        state.phase === 'finished' ? 0 : state.program.length - state.slotIndex
+    update(atmosphere) {
+      const { phase } = state
+      if (phase !== shownPhase) {
+        shownPhase = phase
+        screen.replaceChildren(...screenContent(phase))
+        screen.dataset.phase = phase
+        // 前の画面のボタンにフォーカスが残らないよう、主な操作へ移す
+        screen.querySelector('button')?.focus()
+      }
+      const onAir = phase === 'airing' || phase === 'resolved' || phase === 'missed'
       setText(
         status,
-        `残り ${remaining} 枠　誤指摘 ${state.mistakes}/${GAME.maxMistakes}　侵食 ${state.erosion}/${GAME.maxErosion}`,
+        onAir
+          ? `残り ${state.program.length - state.slotIndex} 枠　誤指摘 ${state.mistakes}/${GAME.maxMistakes}　侵食 ${state.damage.haunts.length}/${GAME.maxErosion}`
+          : '',
       )
       setText(message, messageText())
+      edge.style.opacity = atmosphere.edgeGlitch.toFixed(3)
+      blackout.style.opacity = atmosphere.blackout.toFixed(3)
     },
     dispose() {
-      status.remove()
-      message.remove()
+      for (const element of [edge, blackout, status, message, screen]) element.remove()
     },
   }
 }
@@ -75,18 +173,31 @@ export function createDebugPanel(game: Game, onToggleRegions: () => void): Debug
   const panel = document.createElement('div')
   panel.className = 'debug-panel'
   const info = document.createElement('pre')
-  const buttons = document.createElement('div')
-  for (const { id } of ALL_NEWS) {
-    const button = document.createElement('button')
-    button.type = 'button'
-    button.textContent = id
-    button.addEventListener('click', () => {
-      game.debugPlay(id)
-      button.blur()
-    })
-    buttons.append(button)
+  const row = (label: string, entries: readonly (readonly [string, () => void])[]): HTMLElement => {
+    const element = createElement('div', '', `${label} `)
+    for (const [text, action] of entries) {
+      const button = createButton(text, () => {
+        action()
+        button.blur()
+      })
+      element.append(button)
+    }
+    return element
   }
-  panel.append(info, buttons)
+  const anomalies = ALL_NEWS.filter((news) => news.kind === 'anomaly')
+  panel.append(
+    info,
+    row('放送', ALL_NEWS.map(({ id }) => [id, () => game.debugPlay(id)] as const)),
+    row('放置', anomalies.map(({ id, outcome }) => [`${outcome.kind} ${id}`, () => game.debugMiss(id)] as const)),
+    row('進行', [
+      ['放送終了', () => game.debugFinish()],
+      ['就寝クリア', () => {
+        game.debugFinish()
+        game.sleep()
+      }],
+      ['タイトル', () => game.toTitle()],
+    ]),
+  )
   document.body.append(panel)
   let clickText = 'click: -'
 

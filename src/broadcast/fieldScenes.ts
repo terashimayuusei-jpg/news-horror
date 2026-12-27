@@ -20,7 +20,7 @@ import { ANOMALY_TIMING } from './broadcastConfig.ts'
 import { addCable, addMesh, clamp01, createSpot, FieldCamera, freezeShadows, markDynamic, mergeStatic, type SurfaceLibrary, type Vec3, worldBox } from './kit.ts'
 import { createCity } from './models/city.ts'
 import { createBareTree, createBrokenBench, createParkFence } from './models/park.ts'
-import { createZombieModel } from './models/people.ts'
+import type { ZombieFactory } from './models/zombie.ts'
 import {
   addPowerLines,
   createBlockWall,
@@ -209,7 +209,7 @@ function createShoppingStreet(library: SurfaceLibrary): FieldScene {
 }
 
 /** ANM-01: 防犯カメラが見下ろす住宅街。人影は左端の電柱の陰から現れる。 */
-function createResidential(library: SurfaceLibrary): FieldScene {
+function createResidential(library: SurfaceLibrary, createZombie: ZombieFactory): FieldScene {
   const scene = baseScene(0x11151d, 0.026)
   addSky(scene, 0x030509, 0x171a22, 0.4)
   scene.add(new HemisphereLight(0x5a6c90, 0x2a2620, 1.7))
@@ -267,7 +267,7 @@ function createResidential(library: SurfaceLibrary): FieldScene {
   // 防犯カメラ自身の投光器。人影の正面を浮かび上がらせる
   createSpot(scene, 0xe8f2ff, 150, [2.4, 3.9, 5.2], [-1.8, 0.8, -3], 0.62, 30)
 
-  const zombie = createZombieModel(library)
+  const zombie = createZombie(library)
   zombie.object.traverse((part) => {
     part.frustumCulled = false
   })
@@ -378,7 +378,7 @@ function createPark(library: SurfaceLibrary): FieldScene {
   }
 }
 
-const FACTORIES: Readonly<Record<SceneId, (library: SurfaceLibrary) => FieldScene>> = {
+const FACTORIES: Readonly<Record<SceneId, (library: SurfaceLibrary, createZombie: ZombieFactory) => FieldScene>> = {
   cityNight: (library) => createCityScene(library, false),
   office: (library) => createCityScene(library, true),
   shoppingStreet: createShoppingStreet,
@@ -386,8 +386,8 @@ const FACTORIES: Readonly<Record<SceneId, (library: SurfaceLibrary) => FieldScen
   park: createPark,
 }
 
-export function createFieldScene(id: SceneId, library: SurfaceLibrary): FieldScene {
-  const field = FACTORIES[id](library)
+export function createFieldScene(id: SceneId, library: SurfaceLibrary, createZombie: ZombieFactory): FieldScene {
+  const field = FACTORIES[id](library, createZombie)
   // 反射の弱い素材が真っ黒に潰れないための最低限の明るさ
   field.scene.add(new AmbientLight(0x8090b0, 0.12))
   mergeStatic(field.scene)

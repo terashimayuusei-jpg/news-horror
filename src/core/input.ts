@@ -17,7 +17,7 @@ const VIEW = {
 } as const
 
 export interface TvClick {
-  source: 'screen' | 'speaker' | 'none'
+  source: 'screen' | 'speaker' | 'bed' | 'none'
   region: RegionId | null
   /** Canvas 座標。画面以外のクリックでは null。 */
   point: CanvasPoint | null
@@ -28,8 +28,18 @@ export function uvToCanvas(uv: Vector2): CanvasPoint {
   return { x: uv.x * TV_CANVAS_SIZE.width, y: (1 - uv.y) * TV_CANVAS_SIZE.height }
 }
 
+/** 演出による視線の向き。freedom はマウスで見回せる割合（0〜1）、haste は追従の速さの倍率。 */
+export interface ViewPose {
+  yaw: number
+  pitch: number
+  freedom: number
+  haste: number
+}
+
 export interface Input {
-  update(deltaSeconds: number): void
+  update(deltaSeconds: number, view: ViewPose): void
+  /** 視線を正面へ即座に戻す */
+  reset(): void
   dispose(): void
 }
 
@@ -38,10 +48,11 @@ interface InputOptions {
   camera: PerspectiveCamera
   scene: Scene
   tv: Tv
+  bed: Object3D
   onClick: (click: TvClick) => void
 }
 
-export function createInput({ canvas, camera, scene, tv, onClick }: InputOptions): Input {
+export function createInput({ canvas, camera, scene, tv, bed, onClick }: InputOptions): Input {
   const raycaster = new Raycaster()
   const pointer = new Vector2()
   camera.rotation.set(VIEW.basePitch, 0, 0, 'YXZ')
@@ -68,6 +79,7 @@ export function createInput({ canvas, camera, scene, tv, onClick }: InputOptions
       if (tv.speakers.some((speaker) => speaker === node)) {
         return { source: 'speaker', region: 'audio', point: null }
       }
+      if (node === bed) return { source: 'bed', region: null, point: null }
       node = node.parent
     }
     return { source: 'none', region: null, point: null }
@@ -88,15 +100,23 @@ export function createInput({ canvas, camera, scene, tv, onClick }: InputOptions
   canvas.addEventListener('click', handleClick)
 
   return {
-    update(deltaSeconds) {
+    update(deltaSeconds, view) {
       const { rotation } = camera
-      rotation.y = MathUtils.damp(rotation.y, -pointer.x * VIEW.maxYaw, VIEW.damping, deltaSeconds)
-      rotation.x = MathUtils.damp(
-        rotation.x,
-        VIEW.basePitch + pointer.y * VIEW.maxPitch,
-        VIEW.damping,
+      rotation.y = MathUtils.damp(
+        rotation.y,
+        view.yaw - pointer.x * VIEW.maxYaw * view.freedom,
+        VIEW.damping * view.haste,
         deltaSeconds,
       )
+      rotation.x = MathUtils.damp(
+        rotation.x,
+        VIEW.basePitch + view.pitch + pointer.y * VIEW.maxPitch * view.freedom,
+        VIEW.damping * view.haste,
+        deltaSeconds,
+      )
+    },
+    reset() {
+      camera.rotation.set(VIEW.basePitch, 0, 0, 'YXZ')
     },
     dispose() {
       canvas.removeEventListener('pointermove', handleMove)

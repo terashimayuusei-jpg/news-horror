@@ -34,7 +34,8 @@ const TV_LIGHT = {
 export interface Tv {
   screen: Mesh
   speakers: readonly Group[]
-  update(elapsedSeconds: number): void
+  /** power は画面が部屋を照らす強さ（0〜1） */
+  update(elapsedSeconds: number, power: number): void
 }
 
 /** picture は番組の完成映像（broadcast/program.ts の出力）。 */
@@ -100,9 +101,9 @@ export function createTv(scene: Scene, picture: Texture): Tv {
   return {
     screen,
     speakers,
-    update(elapsedSeconds) {
+    update(elapsedSeconds, power) {
       const flicker =
-        1 + TV_LIGHT.flicker * Math.sin(elapsedSeconds * 5.3) * Math.sin(elapsedSeconds * 1.7)
+        power * (1 + TV_LIGHT.flicker * Math.sin(elapsedSeconds * 5.3) * Math.sin(elapsedSeconds * 1.7))
       spot.intensity = TV_LIGHT.spotIntensity * flicker
       bounce.intensity = TV_LIGHT.bounceIntensity * flicker
     },

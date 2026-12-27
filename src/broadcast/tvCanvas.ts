@@ -1,6 +1,6 @@
-import { ANOMALY_TIMING } from './broadcastConfig.ts'
+import { ANCHOR_MOTION, ANOMALY_TIMING } from './broadcastConfig.ts'
 import { clamp01 } from './kit.ts'
-import { type NewsContent, TICKER_ITEMS, type VideoCaption } from './newsFeed.ts'
+import type { NewsContent, VideoCaption } from './newsFeed.ts'
 
 export const TV_CANVAS_SIZE = { width: 1280, height: 720 } as const
 
@@ -45,6 +45,14 @@ const SCREEN = {
 /** 架空局。実在の放送局名・ロゴに似せないこと。 */
 const STATION = { name: '東都放送', program: 'ニュース最終版' } as const
 
+/** 最下部のティッカー。body 領域の一部。 */
+export const TICKER_RECT: Rect = {
+  x: 0,
+  y: REGIONS.body.y + REGIONS.body.h - SCREEN.tickerHeight,
+  w: TV_CANVAS_SIZE.width,
+  h: SCREEN.tickerHeight,
+}
+
 const COLOR = {
   navy: '#0b1f4b',
   navyDark: '#050d24',
@@ -60,14 +68,26 @@ const EFFECT = {
 /** 文面以外の描画で表す異変。 */
 export type TvEffect = 'zombie' | 'distortedAnchor' | 'distortedAudio' | 'corruptedBody'
 
+/** alert は遠方被害の続報が入っている状態。 */
+export interface Ticker {
+  items: readonly string[]
+  alert: boolean
+}
+
+/** standby: 放送開始前（光るだけで何も映さない） / on: 放送中 / ended: 放送終了 / lost: 受信途絶 / off: 電源断 */
+export type Signal = 'standby' | 'on' | 'ended' | 'lost' | 'off'
+
 export interface BroadcastFrame {
   news: NewsContent
   effect: TvEffect | null
   /** 枠が始まってからの秒数 */
   slotSeconds: number
+  /** 番組が始まってからの秒数。時計とティッカーに使う */
+  broadcastSeconds: number
+  ticker: Ticker
   /** 正解直後のノイズ収束（0→1）。それ以外は null。 */
   recovery: number | null
-  signal: 'on' | 'ended' | 'lost'
+  signal: Signal
   /** DEV のヒットボックス表示用 */
   debugHitRect: Rect | null
 }
@@ -94,6 +114,29 @@ function hash(n: number): number {
   return v - Math.floor(v)
 }
 
+/** キャスターの声の大きさ（0〜1）。口の動き・音量メーター・合成音声が同じ値を使う。 */
+export function speechLevel(time: number): number {
+  const { phraseSeconds, pauseSeconds, syllableRate } = ANCHOR_MOTION
+  if (time < 0 || time % phraseSeconds >= phraseSeconds - pauseSeconds) return 0
+  const syllable = time * syllableRate
+  return hash(Math.floor(syllable)) * Math.sin((syllable % 1) * Math.PI) ** 0.6
+}
+
+/** 音量メーターの各バー（0〜1）。soundManager.ts の合成音もこの値に合わせて鳴らす。 */
+export function audioMeter(time: number, distorted: boolean): number[] {
+  // 異常時は振り切れと無音が不規則に入れ替わる
+  if (distorted) {
+    const step = Math.floor(time * 10)
+    const open = hash(step * 7.3) < 0.7
+    return Array.from({ length: SCREEN.waveBars }, (_, i) => (open && hash(step * 31 + i) < 0.8 ? 1 : 0))
+  }
+  const trail = [0, 0.05, 0.1, 0.16]
+  const level = trail.reduce((sum, delay) => sum + speechLevel(time - delay), 0) / trail.length
+  return Array.from({ length: SCREEN.waveBars }, (_, i) =>
+    Math.min(level * (0.8 + 0.9 * Math.abs(Math.sin(time * 6 + i * 1.3))), 1),
+  )
+}
+
 /** 3D 映像の上に重ねる番組 UI。何も描かない部分は透明のまま残す。 */
 export class TvCanvas {
   readonly canvas: HTMLCanvasElement
@@ -117,21 +160,21 @@ export class TvCanvas {
     ctx.clearRect(0, 0, TV_CANVAS_SIZE.width, TV_CANVAS_SIZE.height)
     const { frame } = this
     if (!frame || frame.signal !== 'on') {
-      ctx.fillStyle = '#0a1220'
+      ctx.fillStyle = frame?.signal === 'off' ? '#000' : '#0a1220'
       ctx.fillRect(0, 0, TV_CANVAS_SIZE.width, TV_CANVAS_SIZE.height)
-      if (frame?.signal === 'ended') this.drawEnded()
-      else if (frame) this.drawNoise(1)
+      if (frame?.signal === 'ended') this.drawNotice('本日の放送は終了しました')
+      else if (frame?.signal === 'lost') this.drawNoise(1)
     } else {
-      const { news, effect, slotSeconds, recovery } = frame
+      const { news, effect, slotSeconds, broadcastSeconds, ticker, recovery } = frame
       this.drawTopShade()
       this.drawWipeFrame()
       this.drawStationLogo()
       this.drawCaption(news.caption)
-      this.drawClock(elapsedSeconds)
+      this.drawClock(broadcastSeconds)
       this.drawAudioIcon(elapsedSeconds, effect === 'distortedAudio')
       this.drawHeadline(news.headline)
       this.drawBody(news, effect === 'corruptedBody' ? slotSeconds : null)
-      this.drawTicker(elapsedSeconds)
+      this.drawTicker(broadcastSeconds, ticker)
       if (recovery !== null) {
         this.drawNoise(1 - recovery)
         ctx.fillStyle = `rgba(255, 255, 255, ${EFFECT.recoveryFlash * (1 - recovery)})`
@@ -156,14 +199,14 @@ export class TvCanvas {
     }
   }
 
-  private drawEnded(): void {
+  private drawNotice(text: string): void {
     const { ctx } = this
     ctx.fillStyle = '#aeb9c9'
     ctx.font = `bold 48px ${FONT}`
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     ctx.fillText(
-      '本日の放送は終了しました',
+      text,
       TV_CANVAS_SIZE.width / 2,
       TV_CANVAS_SIZE.height / 2,
     )
@@ -255,9 +298,9 @@ export class TvCanvas {
     ctx.fillText(place, x + badgeWidth + 14, y + h / 2 + 1)
   }
 
-  private drawClock(elapsedSeconds: number): void {
+  private drawClock(broadcastSeconds: number): void {
     const { ctx } = this
-    const total = (SCREEN.clockStartSeconds + Math.floor(elapsedSeconds)) % (24 * 60 * 60)
+    const total = (SCREEN.clockStartSeconds + Math.floor(broadcastSeconds)) % (24 * 60 * 60)
     const pad = (value: number): string => String(value).padStart(2, '0')
     const text = `${pad(Math.floor(total / 3600))}:${pad(Math.floor(total / 60) % 60)}:${pad(total % 60)}`
     ctx.font = `800 40px ${FONT}`
@@ -289,10 +332,7 @@ export class TvCanvas {
     ctx.lineTo(r.x + 12, cy + 7)
     ctx.fill()
     ctx.fillStyle = distorted ? '#e0463c' : '#7fd4c1'
-    for (let i = 0; i < SCREEN.waveBars; i++) {
-      const wave = Math.sin(elapsedSeconds * 7 + i * 1.3) * Math.sin(elapsedSeconds * 3.1 + i * 0.7)
-      // 異常時は振り切れと無音が不規則に入れ替わる
-      const level = distorted ? (hash(Math.floor(elapsedSeconds * 10) * 31 + i) < 0.6 ? 1 : 0) : Math.abs(wave)
+    for (const [i, level] of audioMeter(elapsedSeconds, distorted).entries()) {
       const height = 6 + level * (distorted ? 38 : 28)
       ctx.fillRect(r.x + 50 + i * 12, cy - height / 2, 7, height)
     }
@@ -376,32 +416,30 @@ export class TvCanvas {
     }
   }
 
-  private drawTicker(elapsedSeconds: number): void {
+  private drawTicker(broadcastSeconds: number, { items, alert }: Ticker): void {
     const { ctx } = this
-    const { body } = REGIONS
-    const h = SCREEN.tickerHeight
-    const y = body.y + body.h - h
+    const { x: left, y, w, h } = TICKER_RECT
     const labelWidth = 128
     ctx.fillStyle = COLOR.navyDark
-    ctx.fillRect(body.x, y, body.w, h)
+    ctx.fillRect(left, y, w, h)
     ctx.font = `700 24px ${FONT}`
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
-    const text = TICKER_ITEMS.map((item) => `${item}　　◆　　`).join('')
+    const text = items.map((item) => `${item}　　◆　　`).join('')
     const width = ctx.measureText(text).width
     ctx.fillStyle = '#e8eefb'
     for (
-      let x = labelWidth + 20 - ((elapsedSeconds * SCREEN.tickerSpeed) % width);
-      x < body.w;
+      let x = labelWidth + 20 - ((broadcastSeconds * SCREEN.tickerSpeed) % width);
+      x < w;
       x += width
     ) {
       ctx.fillText(text, x, y + h / 2 + 1)
     }
     ctx.fillStyle = COLOR.accent
-    ctx.fillRect(body.x, y, labelWidth, h)
+    ctx.fillRect(left, y, labelWidth, h)
     ctx.fillStyle = COLOR.white
     ctx.textAlign = 'center'
-    ctx.fillText('お知らせ', labelWidth / 2, y + h / 2 + 1)
+    ctx.fillText(alert ? '被害情報' : 'お知らせ', labelWidth / 2, y + h / 2 + 1)
   }
 
   private drawDebug(): void {

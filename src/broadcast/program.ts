@@ -39,6 +39,7 @@ import { bloom } from 'three/addons/tsl/display/BloomNode.js'
 import { FILTER, QUALITY } from './broadcastConfig.ts'
 import { createFieldScene, type FieldScene } from './fieldScenes.ts'
 import { disposeSceneResources, SurfaceLibrary } from './kit.ts'
+import type { ZombieFactory } from './models/zombie.ts'
 import type { SceneId } from './newsFeed.ts'
 import { createStudio } from './studioScene.ts'
 import { type BroadcastFrame, REGIONS, TV_CANVAS_SIZE, TvCanvas } from './tvCanvas.ts'
@@ -48,6 +49,8 @@ const UI_INTERVAL = 0.03
 
 export interface BroadcastProgram {
   ui: TvCanvas
+  /** 自室に現れる怪異が、中継と同じ質感を使うために共有する */
+  library: SurfaceLibrary
   /** TV 画面に貼る完成映像。左上が原点（V が下向き）。 */
   texture: Texture
   render(elapsedSeconds: number, frame: BroadcastFrame): void
@@ -91,6 +94,7 @@ const nextFrame = (): Promise<void> => new Promise((resolve) => requestAnimation
 export async function createBroadcastProgram(
   renderer: WebGPURenderer,
   sceneIds: readonly SceneId[],
+  createZombie: ZombieFactory,
 ): Promise<BroadcastProgram> {
   const width = Math.round(TV_CANVAS_SIZE.width * QUALITY.resolutionScale)
   const height = Math.round(TV_CANVAS_SIZE.height * QUALITY.resolutionScale)
@@ -122,7 +126,7 @@ export async function createBroadcastProgram(
   await nextFrame()
   const fields = new Map<SceneId, FieldScene>()
   for (const id of new Set(sceneIds)) {
-    const field = createFieldScene(id, library)
+    const field = createFieldScene(id, library, createZombie)
     field.scene.environment = fieldEnvironment
     field.scene.environmentIntensity = 0.5
     fields.set(id, field)
@@ -216,7 +220,7 @@ export async function createBroadcastProgram(
       ui.draw(elapsedSeconds)
       uiTexture.needsUpdate = true
     }
-    // 放送終了と受信途絶は UI 側が画面全体を塗るため、撮影を省く
+    // 放送中以外は UI 側が画面全体を塗るため、撮影を省く
     if (frame.signal === 'on') {
       const field = fields.get(frame.news.scene)
       if (!field) throw new Error(`準備されていない中継シーン: ${frame.news.scene}`)
@@ -238,6 +242,8 @@ export async function createBroadcastProgram(
       news: { id: '', headline: '', body: '', scene: id, caption: { kind: 'live', place: '' } },
       effect: 'zombie',
       slotSeconds: 0,
+      broadcastSeconds: 0,
+      ticker: { items: [], alert: false },
       recovery: null,
       signal: 'on',
       debugHitRect: null,
@@ -248,6 +254,7 @@ export async function createBroadcastProgram(
 
   return {
     ui,
+    library,
     texture: output.texture,
     render,
     async settle() {
