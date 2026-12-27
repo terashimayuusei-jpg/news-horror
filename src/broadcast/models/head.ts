@@ -126,8 +126,13 @@ function createHairGeometry(detail: number): BufferGeometry {
 
 export interface Head {
   group: Group
-  /** すべて 0〜1。warp は目と口が黒く縦に裂ける度合い */
-  setExpression(expression: { blink: number; mouth: number; warp: number; gaze: number }): void
+  /**
+   * blink・mouth・warp は 0〜1。warp は目と口が黒く縦に裂ける度合い、blink は負にすると目を見開く。
+   * gaze・gazeY は瞳の向き（右と上が正）
+   */
+  setExpression(expression: { blink: number; mouth: number; warp: number; gaze: number; gazeY?: number }): void
+  /** 髪と肌がびしょ濡れになった度合い（0〜1） */
+  setSoak(amount: number): void
 }
 
 /** 顔の造作はシェーダーで描き、瞬き・口の動き・裂け目を uniform で動かす。 */
@@ -136,6 +141,8 @@ export function createHead(library: SurfaceLibrary, dead: boolean, detail: numbe
   const mouth = uniform(dead ? 0.9 : 0)
   const warp = uniform(0)
   const gaze = uniform(0)
+  const gazeY = uniform(0)
+  const soak = uniform(0)
 
   const p = positionGeometry
   const front = smoothstep(0.02, 0.05, p.z)
@@ -148,13 +155,14 @@ export function createHead(library: SurfaceLibrary, dead: boolean, detail: numbe
   // 目: まぶたの曲線の内側だけ白目と黒目を見せる
   const curve = float(1).sub(ex.div(0.0152).pow(2)).max(0)
   const upper = curve.mul(mix(0.0068, -0.0032, blink)).add(ex.mul(0.05))
-  const lower = curve.mul(-0.0036).add(ex.mul(0.05))
+  const lower = curve.mul(blink.min(0).mul(0.0034).sub(0.0036)).add(ex.mul(0.05))
   const eyeMask = smoothstep(0.0004, -0.0004, ey.sub(upper))
     .mul(smoothstep(-0.0004, 0.0004, ey.sub(lower)))
     .mul(smoothstep(0, 0.04, curve))
     .mul(front)
   const irisX = p.x.sub(p.x.sign().mul(FACE.eyeX)).sub(gaze.mul(0.003))
-  const iris = vec2(irisX, ey.sub(0.0008)).length()
+  const irisY = ey.sub(gazeY.mul(0.002))
+  const iris = vec2(irisX, irisY.sub(0.0008)).length()
   const lash = smoothstep(0.002, 0.0006, abs(ey.sub(upper)))
     .mul(smoothstep(0, 0.12, curve))
     .mul(front)
@@ -222,11 +230,14 @@ export function createHead(library: SurfaceLibrary, dead: boolean, detail: numbe
   surface = mix(surface, color(0x000000), slit)
 
   const material = new MeshStandardNodeMaterial({ metalness: 0 })
-  material.colorNode = surface
   const wetness = max(eyeMask, lips.mul(0.4))
-  material.roughnessNode = mix(mix(float(dead ? 0.6 : 0.47).add(pores.mul(0.06)), 0.1, wetness), 1, slit)
+  // 水が筋になって顔を伝う
+  const rivulet = smoothstep(-0.25, 0.25, mx_noise_float(p.mul(vec3(210, 22, 210)))).mul(0.55).add(0.45).mul(soak)
+  material.colorNode = surface.mul(float(1).sub(rivulet.mul(0.2)))
+  const dry = mix(float(dead ? 0.6 : 0.47).add(pores.mul(0.06)), 0.1, wetness)
+  material.roughnessNode = mix(mix(dry, 0.13, rivulet), 1, slit)
   // 瞳に写る照明
-  const catchLight = smoothstep(0.0011, 0.0005, vec2(irisX.sub(0.0018), ey.sub(0.0026)).length())
+  const catchLight = smoothstep(0.0011, 0.0005, vec2(irisX.sub(0.0018), irisY.sub(0.0026)).length())
   material.emissiveNode = vec3(1).mul(catchLight).mul(eyeMask).mul(dead ? 0.5 : 0.9).mul(float(1).sub(slit))
 
   const jawDrop = smoothstep(FACE.mouthY + 0.002, -0.075, p.y).mul(front).mul(mouth).mul(0.0055)
@@ -241,7 +252,10 @@ export function createHead(library: SurfaceLibrary, dead: boolean, detail: numbe
     const hairSurface = library.get('hair')
     const hair = new MeshStandardNodeMaterial({ map: hairSurface.map, roughness: 0.42 })
     hair.normalNode = normalMap(texture(hairSurface.normalMap, uv()), vec2(1.2, 1.2))
-    hair.positionNode = positionGeometry.add(vec3(0, positionGeometry.y.mul(warp).mul(0.22), 0))
+    // 濡れると色が沈んで艶が出て、頭に張り付く
+    hair.colorNode = texture(hairSurface.map, uv()).rgb.mul(mix(1, 0.42, soak))
+    hair.roughnessNode = mix(0.42, 0.14, soak)
+    hair.positionNode = positionGeometry.mul(float(1).sub(soak.mul(0.035))).add(vec3(0, positionGeometry.y.mul(warp).mul(0.22), 0))
     addMesh(group, createHairGeometry(detail), hair)
   }
 
@@ -262,6 +276,10 @@ export function createHead(library: SurfaceLibrary, dead: boolean, detail: numbe
       mouth.value = expression.mouth
       warp.value = expression.warp
       gaze.value = expression.gaze
+      gazeY.value = expression.gazeY ?? 0
+    },
+    setSoak(amount) {
+      soak.value = amount
     },
   }
 }

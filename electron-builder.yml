@@ -1,0 +1,17 @@
+# 名称は仮。Steam へは release/win-unpacked の中身をアップロードする
+appId: com.newshorror.game
+productName: news-horror
+directories:
+  output: release
+files:
+  - dist
+  - dist-electron
+  - package.json
+  # three は vite が dist にまとめ済み
+  - '!node_modules'
+electronLanguages: [ja, en-US]
+publish: null
+win:
+  target:
+    - target: dir
+      arch: x64

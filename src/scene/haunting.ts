@@ -7,6 +7,7 @@ import {
   InstancedMesh,
   Mesh,
   MeshBasicNodeMaterial,
+  MeshStandardNodeMaterial,
   type Object3D,
   PlaneGeometry,
   PointLight,
@@ -15,8 +16,9 @@ import {
   Vector3,
 } from 'three/webgpu'
 import { color, float, max, mx_fractal_noise_float, smoothstep, step, uniform, uv, vec2, vec3 } from 'three/tsl'
-import { type Atmosphere, TIMELINE } from '../anomaly/escalation.ts'
+import { type Atmosphere, ESCALATION, TIMELINE } from '../anomaly/escalation.ts'
 import { addMesh, clamp01, loft, type Ring, smooth, type SurfaceLibrary } from '../broadcast/kit.ts'
+import { createFacelessFigure, createPedestrian, TURNING_PEDESTRIAN } from '../broadcast/models/people.ts'
 import type { ZombieFactory } from '../broadcast/models/zombie.ts'
 import { DOOR, ROOM, WINDOW } from './room.ts'
 
@@ -42,6 +44,25 @@ const HAUNTING = {
   /** 窓の外にいる間、窓際を照らす強さ */
   windowGlare: 0.35,
   shards: 110,
+  /** 窓に張り付く人物。原点の高さと、離れて立つ位置・顔を押し付ける位置の Z */
+  peeperX: WINDOW.x + 0.11,
+  peeperY: 0.1,
+  peeperFrom: ROOM.backZ - 0.6,
+  peeperTo: ROOM.backZ - 0.39,
+  peeperGlare: 0.5,
+  /** 窓に浮かぶ白い顔。原点の位置（X, Y）と、離れた位置・顔を押し付ける位置・割れた後の Z */
+  paleAt: [WINDOW.x - 0.045, 0.1],
+  paleFrom: ROOM.backZ - 0.62,
+  paleTo: ROOM.backZ + 0.15,
+  paleInside: ROOM.backZ + 0.75,
+  paleGlare: 0.42,
+  /** 叩かれるドアに当たる、TV の照り返しの強さ */
+  doorGlare: 1.5,
+  /** 玄関の隙間に立つ影の足元（X, Z） */
+  visitorAt: [0.24, ROOM.frontZ + 0.95],
+  /** 天井から水滴が落ちる位置（X, Z）と、水溜まりが広がりきった大きさ（m） */
+  leakAt: [0.12, -1.02],
+  puddleSize: [1.9, 1.35],
   /** 影が立ち上がる位置（TV の手前）と、覆いかぶさる位置 */
   shadowFrom: -1.62,
   shadowTo: -0.45,
@@ -133,7 +154,11 @@ export function createHaunting(scene: Scene, library: SurfaceLibrary, createZomb
   scene.add(shards.mesh)
   const shadow = createShadowFigure()
   const glare = new PointLight(HAUNTING.glareColor, 0, 3.5, 2)
-  scene.add(intruder.object, shadow, glare)
+  // ANM-07 で振り向いた人物と同じ姿。玄関の影と、窓に張り付く人物を兼ねる
+  const visitor = createPedestrian(library, TURNING_PEDESTRIAN)
+  // ANM-10 と同じ、造作のない白い人影
+  const pale = createFacelessFigure(library)
+  scene.add(intruder.object, shadow, glare, visitor.object, pale.object)
 
   const face = new Vector3()
   const bite = new Vector3()
@@ -188,6 +213,51 @@ export function createHaunting(scene: Scene, library: SurfaceLibrary, createZomb
     }
   }
 
+  /** 窓の外に立ち、ガラスに両手と顔を押し付けるまで。 */
+  const updatePeeper = (t: number, time: number): void => {
+    const line = TIMELINE.windowPeeper
+    const present = t >= line.appear
+    setPresent(visitor.object, present)
+    if (!present) return
+    const press = smooth(line.press, line.press + 0.5, t)
+    const { peeperFrom, peeperTo, peeperX, peeperY } = HAUNTING
+    const knock = Math.max(0, ...line.knocks.map((at) => (t >= at ? Math.exp((at - t) * 12) : 0)))
+    visitor.object.position.set(peeperX, peeperY, peeperFrom + (peeperTo - peeperFrom) * press)
+    visitor.object.rotation.set(0, -0.1, 0)
+    // 肩をすぼめ、窓の開口に収める
+    visitor.object.scale.x = 0.78
+    visitor.setWalk(0)
+    visitor.press(0.92 + knock * 0.08)
+    const open = smooth(line.press + 0.6, line.blackout - 0.2, t)
+    visitor.turnHead(-0.1)
+    visitor.head.group.rotation.z = -0.35 * press + Math.sin(time * 31) * 0.02 * open
+    visitor.head.setExpression({ blink: 0, mouth: 0, warp: open, gaze: 0 })
+  }
+
+  /** 暗がりから浮かんだ白い顔がガラスに張り付き、割って入ってくるまで。 */
+  const updatePaleFace = (t: number, time: number, brightness: number): void => {
+    const line = TIMELINE.windowFace
+    const { paleAt, paleFrom, paleTo, paleInside, paleGlare } = HAUNTING
+    const enter = smooth(line.shatter, line.blackout, t)
+    setPresent(pale.object, t >= line.appear)
+    if (t >= line.appear) {
+      const near = smooth(line.appear, line.press, t)
+      const crack = Math.max(0, ...line.cracks.map((at) => (t >= at ? Math.exp((at - t) * 10) : 0)))
+      pale.object.position.set(paleAt[0], paleAt[1], paleFrom + (paleTo - paleFrom) * near - crack * 0.05 + (paleInside - paleTo) * enter)
+      pale.object.rotation.z = Math.sin(time * 0.9) * 0.012 * near
+      pale.setReach(t >= line.shatter)
+    }
+    const broken = t >= line.shatter
+    setPresent(shards.mesh, broken)
+    if (broken) {
+      shards.mesh.position.y = 0
+      shards.scatter(t - line.shatter, brightness)
+    }
+    // 顔の高さから照らし、体は暗がりに沈める
+    glare.intensity = paleGlare * smooth(line.appear, line.press, t)
+    glare.position.set(WINDOW.x - 0.1, WINDOW.y + 0.3, ROOM.backZ + 0.3 + enter * 0.75)
+  }
+
   // TV の裏の壁から滲み出し、下へ垂れる黒い染み
   const spread = uniform(0)
   const at = uv()
@@ -205,13 +275,36 @@ export function createHaunting(scene: Scene, library: SurfaceLibrary, createZomb
   stain.position.set(0, ROOM.height / 2, ROOM.backZ + 0.005)
   scene.add(stain)
 
+  // 天井から落ちる水滴と、床に広がる黒い水溜まり。TV へのクリックは遮らない
+  const pool = uniform(0)
+  const poolMaterial = new MeshStandardNodeMaterial({ color: 0x020203, roughness: 0.06, transparent: true, depthWrite: false })
+  const wave = mx_fractal_noise_float(vec3(at.x.mul(4), at.y.mul(3), 9), 4).mul(0.16)
+  const poolEdge = at.sub(0.5).length().mul(2).add(wave)
+  poolMaterial.opacityNode = smoothstep(pool, pool.sub(0.07), poolEdge).mul(0.94).mul(smoothstep(0, 0.1, pool))
+  const [leakX, leakZ] = HAUNTING.leakAt
+  const puddle = new Mesh(new PlaneGeometry(...HAUNTING.puddleSize), poolMaterial)
+  puddle.rotation.x = -Math.PI / 2
+  puddle.position.set(leakX, 0.004, leakZ)
+  puddle.raycast = () => {}
+  const drop = new Mesh(new SphereGeometry(0.006, 10, 8), new MeshBasicNodeMaterial({ color: 0x9fb2c8 }))
+  drop.scale.y = 3.2
+  drop.raycast = () => {}
+  scene.add(puddle, drop)
+
   return {
     update(atmosphere, elapsedSeconds, camera) {
+      const { leak } = atmosphere
+      pool.value = leak * 0.8
+      puddle.visible = leak > 0
+      const falling = (elapsedSeconds % ESCALATION.dripEvery) / ESCALATION.dripFall
+      drop.visible = leak > 0 && falling < 1
+      drop.position.set(leakX, ROOM.height * (1 - falling ** 2), leakZ)
+
       spread.value = atmosphere.stain
       stain.visible = atmosphere.stain > 0
 
       const approach = atmosphere.intruder
-      const { breakIn } = atmosphere
+      const { breakIn, peeper, paleFace } = atmosphere
       setPresent(intruder.object, approach !== null || breakIn !== null)
       if (breakIn === null) {
         setPresent(shards.mesh, false)
@@ -234,6 +327,32 @@ export function createHaunting(scene: Scene, library: SurfaceLibrary, createZomb
         intruder.object.rotation.set(0, Math.PI, 0)
         intruder.object.position.set(DOOR.x - approach * 0.3, 0, intruderFrom + (intruderTo - intruderFrom) * approach)
         intruder.setWalk(elapsedSeconds * stepsPerSecond)
+      }
+
+      if (peeper !== null) {
+        updatePeeper(peeper, elapsedSeconds)
+        glare.intensity = peeper < TIMELINE.windowPeeper.appear ? 0 : HAUNTING.peeperGlare
+        glare.position.set(WINDOW.x - 0.1, WINDOW.y - 0.28, ROOM.backZ + 0.3)
+      } else {
+        setPresent(visitor.object, atmosphere.visitor)
+        if (atmosphere.visitor) {
+          const [x, z] = HAUNTING.visitorAt
+          visitor.object.position.set(x, 0, z)
+          visitor.object.rotation.set(0, Math.PI, 0)
+          visitor.object.scale.x = 1
+          visitor.setWalk(0)
+          visitor.turnHead(0)
+          visitor.head.group.rotation.z = 0
+          visitor.head.setExpression({ blink: 0, mouth: 0, warp: 0, gaze: 0 })
+        }
+      }
+
+      if (paleFace === null) setPresent(pale.object, false)
+      else updatePaleFace(paleFace, elapsedSeconds, Math.min(atmosphere.ambient * 2, 1))
+
+      if (atmosphere.doorLight > 0) {
+        glare.intensity = HAUNTING.doorGlare * atmosphere.doorLight
+        glare.position.set(DOOR.x - 0.7, 1.5, ROOM.frontZ - 0.9)
       }
 
       const growth = atmosphere.shadow

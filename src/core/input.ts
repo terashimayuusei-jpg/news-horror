@@ -38,6 +38,8 @@ export interface ViewPose {
 
 export interface Input {
   update(deltaSeconds: number, view: ViewPose): void
+  /** 視線の向き。普段見回せる端が ±1（右と上が正） */
+  gaze(): CanvasPoint
   /** 視線を正面へ即座に戻す */
   reset(): void
   dispose(): void
@@ -114,6 +116,13 @@ export function createInput({ canvas, camera, scene, tv, bed, onClick }: InputOp
         VIEW.damping * view.haste,
         deltaSeconds,
       )
+    },
+    gaze() {
+      const { rotation } = camera
+      return {
+        x: MathUtils.clamp(-rotation.y / VIEW.maxYaw, -1, 1),
+        y: MathUtils.clamp((rotation.x - VIEW.basePitch) / VIEW.maxPitch, -1, 1),
+      }
     },
     reset() {
       camera.rotation.set(VIEW.basePitch, 0, 0, 'YXZ')

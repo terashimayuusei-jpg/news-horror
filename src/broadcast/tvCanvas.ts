@@ -1,6 +1,6 @@
 import { ANCHOR_MOTION, ANOMALY_TIMING } from './broadcastConfig.ts'
-import { clamp01 } from './kit.ts'
-import type { NewsContent, VideoCaption } from './newsFeed.ts'
+import { type CameraIndex, clamp01, smooth } from './kit.ts'
+import type { Forecast, NewsContent, VideoCaption } from './newsFeed.ts'
 
 export const TV_CANVAS_SIZE = { width: 1280, height: 720 } as const
 
@@ -53,6 +53,9 @@ export const TICKER_RECT: Rect = {
   h: SCREEN.tickerHeight,
 }
 
+/** ANM-12 の後、中継に立つ同じ顔のリポーターが映る範囲。program.ts がこの位置に合わせて立たせる。 */
+export const REPORTER_RECT: Rect = { x: 590, y: 170, w: 214, h: 330 }
+
 const COLOR = {
   navy: '#0b1f4b',
   navyDark: '#050d24',
@@ -66,7 +69,39 @@ const EFFECT = {
 } as const
 
 /** 文面以外の描画で表す異変。 */
-export type TvEffect = 'zombie' | 'distortedAnchor' | 'distortedAudio' | 'corruptedBody'
+export type TvEffect =
+  | 'zombie'
+  | 'mushroomCloud'
+  | 'meteor'
+  | 'handprints'
+  | 'ownRoom'
+  | 'redRiver'
+  | 'frozenCrowd'
+  | 'midnightSun'
+  | 'distortedAnchor'
+  | 'distortedAudio'
+  | 'corruptedBody'
+  | 'studioGhost'
+  | 'stareAnchor'
+  | 'twinAnchor'
+  | 'soakedAnchor'
+  | 'censoredAnchor'
+  | 'namedWarning'
+  | 'futureDisaster'
+  | 'impossibleStat'
+  | 'endlessBroadcast'
+  | 'heatForecast'
+  | 'roomReport'
+  | 'burntBuilding'
+  | 'brokenSeason'
+  | 'secondTenant'
+  | 'doorKnock'
+  | 'emergencyAlarm'
+  | 'whisper'
+  | 'cheerfulMourning'
+
+/** 放送中の異変。対象の領域から引く。 */
+export type ActiveEffects = Partial<Record<RegionId, TvEffect>>
 
 /** alert は遠方被害の続報が入っている状態。 */
 export interface Ticker {
@@ -78,22 +113,39 @@ export interface Ticker {
 export type Signal = 'standby' | 'on' | 'ended' | 'lost' | 'off'
 
 export interface BroadcastFrame {
+  /** 異変の文面を重ねた、画面に出す内容 */
   news: NewsContent
-  effect: TvEffect | null
+  /** 異変が書き換える前の見出し */
+  formerHeadline: string
+  effects: ActiveEffects
   /** 枠が始まってからの秒数 */
   slotSeconds: number
+  /** 流れている文の番号。news.body を過ぎたら予想表 */
+  page: number
+  /** 今の異変が現れてからの秒数。異変がなければ 0 */
+  effectSeconds: number
   /** 番組が始まってからの秒数。時計とティッカーに使う */
   broadcastSeconds: number
   ticker: Ticker
   /** 正解直後のノイズ収束（0→1）。それ以外は null。 */
   recovery: number | null
   signal: Signal
+  /** 映像に乗るノイズの強さ（0〜1） */
+  interference: number
+  /** 番組に割り込む一文 */
+  interrupt: string | null
+  /** 中継に、キャスターと同じ顔のリポーターを立たせるか */
+  lookalike: boolean
+  /** 視聴者の視線の向き（-1〜1、右と上が正） */
+  viewer: CanvasPoint
   /** DEV のヒットボックス表示用 */
   debugHitRect: Rect | null
 }
 
 export interface TvDebugOverlay {
   showRegions: boolean
+  /** 固定するカメラ（insert は差し込み映像）。null はカット割りどおり。指摘の判定はカット割りに従ったまま */
+  camera: CameraIndex | 'insert' | null
   lastPoint: CanvasPoint | null
 }
 
@@ -122,25 +174,93 @@ export function speechLevel(time: number): number {
   return hash(Math.floor(syllable)) * Math.sin((syllable % 1) * Math.PI) ** 0.6
 }
 
+/** ANM-27 で扉が鳴る時刻（枠が始まってからの秒数）。 */
+export const KNOCK_TIMES: readonly number[] = ANOMALY_TIMING.knockAt.flatMap((at) => [0, 1, 2].map((i) => at + i * ANOMALY_TIMING.knockGap))
+
+/** 囁き1回分の強さ（0〜1）。seconds は囁き始めてからの秒数。TV と、放置後の耳元の両方で使う。 */
+export function whisperLevel(seconds: number): number {
+  const progress = seconds / ANOMALY_TIMING.whisperSeconds
+  if (progress <= 0 || progress >= 1) return 0
+  const syllable = seconds * 8
+  return Math.sin(progress * Math.PI) ** 0.4 * (0.3 + 0.7 * hash(Math.floor(syllable) + 3) * Math.sin((syllable % 1) * Math.PI) ** 0.5)
+}
+
+/** キャスターの声が別の音に差し替わっているか。口は動き続ける。 */
+export function isVoiceReplaced(effect: TvEffect | null, slotSeconds: number): boolean {
+  if (effect === 'distortedAudio') return true
+  if (effect === 'emergencyAlarm') return slotSeconds >= ANOMALY_TIMING.alarmDelay
+  return effect === 'cheerfulMourning' && slotSeconds >= ANOMALY_TIMING.cheerDelay
+}
+
+/** 音声の異変（ANM-27〜30）が、その時点で声の代わりに、または声に重ねて鳴る強さ（0〜1）。 */
+export function intrusionLevel(effect: TvEffect | null, time: number, slotSeconds: number): number {
+  const { alarmDelay, cheerDelay, whisperDelay, whisperSeconds, audioEnd } = ANOMALY_TIMING
+  const fade = 1 - smooth(audioEnd, audioEnd + 0.4, slotSeconds)
+  switch (effect) {
+    case 'doorKnock':
+      return Math.max(0, ...KNOCK_TIMES.map((at) => (slotSeconds >= at ? Math.exp((at - slotSeconds) * 9) : 0)))
+    case 'emergencyAlarm':
+      return smooth(alarmDelay, alarmDelay + 0.15, slotSeconds) * fade
+    case 'cheerfulMourning':
+      return smooth(cheerDelay, cheerDelay + 0.5, slotSeconds) * fade
+    case 'whisper': {
+      if (slotSeconds < whisperDelay) return 0
+      // 声が途切れる息継ぎの間を中心に、前後の声へ少し重ねる
+      const { phraseSeconds, pauseSeconds } = ANCHOR_MOTION
+      const lead = (whisperSeconds - pauseSeconds) / 2
+      return whisperLevel((time + pauseSeconds + lead) % phraseSeconds) * fade
+    }
+    default:
+      return 0
+  }
+}
+
+/** 音声の異変ごとの、メーターの振れ方。 */
+function intrusionBar(effect: TvEffect | null, time: number, i: number): number {
+  switch (effect) {
+    case 'emergencyAlarm':
+      return 0.8 + 0.2 * Math.sin(time * 17 + i * 0.9)
+    case 'whisper':
+      // 声では出ない、1本おきの鋭い振れ
+      return hash(Math.floor(time * 22) * 13 + i) < 0.5 ? 1 : 0.12
+    case 'cheerfulMourning':
+      return 0.3 + 0.7 * hash(Math.floor(time * 13) * 17 + i)
+    default:
+      return 1
+  }
+}
+
 /** 音量メーターの各バー（0〜1）。soundManager.ts の合成音もこの値に合わせて鳴らす。 */
-export function audioMeter(time: number, distorted: boolean): number[] {
+export function audioMeter(time: number, effect: TvEffect | null, slotSeconds: number): number[] {
   // 異常時は振り切れと無音が不規則に入れ替わる
-  if (distorted) {
+  if (effect === 'distortedAudio') {
     const step = Math.floor(time * 10)
     const open = hash(step * 7.3) < 0.7
     return Array.from({ length: SCREEN.waveBars }, (_, i) => (open && hash(step * 31 + i) < 0.8 ? 1 : 0))
   }
   const trail = [0, 0.05, 0.1, 0.16]
-  const level = trail.reduce((sum, delay) => sum + speechLevel(time - delay), 0) / trail.length
+  const level = isVoiceReplaced(effect, slotSeconds) ? 0 : trail.reduce((sum, delay) => sum + speechLevel(time - delay), 0) / trail.length
+  const intrusion = intrusionLevel(effect, time, slotSeconds)
   return Array.from({ length: SCREEN.waveBars }, (_, i) =>
-    Math.min(level * (0.8 + 0.9 * Math.abs(Math.sin(time * 6 + i * 1.3))), 1),
+    Math.min(Math.max(level * (0.8 + 0.9 * Math.abs(Math.sin(time * 6 + i * 1.3))), intrusion * intrusionBar(effect, time, i)), 1),
   )
+}
+
+/** 放送中に書き換わる見出しの、その時点の文面。 */
+function headlineAt(formerHeadline: string, headline: string, seconds: number): string {
+  const { headlineDelay, headlineSeconds } = ANOMALY_TIMING
+  const progress = clamp01((seconds - headlineDelay) / headlineSeconds)
+  const before = [...formerHeadline]
+  const after = [...headline]
+  return Array.from({ length: Math.max(before.length, after.length) }, (_, i) =>
+    (hash(i * 5.7) < progress ? after[i] : before[i]) ?? '',
+  ).join('')
 }
 
 /** 3D 映像の上に重ねる番組 UI。何も描かない部分は透明のまま残す。 */
 export class TvCanvas {
   readonly canvas: HTMLCanvasElement
-  readonly debug: TvDebugOverlay = { showRegions: false, lastPoint: null }
+  readonly debug: TvDebugOverlay = { showRegions: false, camera: null, lastPoint: null }
   frame: BroadcastFrame | null = null
   private readonly ctx: CanvasRenderingContext2D
 
@@ -165,16 +285,23 @@ export class TvCanvas {
       if (frame?.signal === 'ended') this.drawNotice('本日の放送は終了しました')
       else if (frame?.signal === 'lost') this.drawNoise(1)
     } else {
-      const { news, effect, slotSeconds, broadcastSeconds, ticker, recovery } = frame
+      const { news, formerHeadline, effects, page, effectSeconds, broadcastSeconds, ticker, recovery, interference, interrupt } = frame
       this.drawTopShade()
       this.drawWipeFrame()
       this.drawStationLogo()
       this.drawCaption(news.caption)
       this.drawClock(broadcastSeconds)
-      this.drawAudioIcon(elapsedSeconds, effect === 'distortedAudio')
-      this.drawHeadline(news.headline)
-      this.drawBody(news, effect === 'corruptedBody' ? slotSeconds : null)
+      this.drawAudioIcon(elapsedSeconds, effects.audio ?? null, effectSeconds)
+      this.drawHeadline(effects.headline === 'namedWarning' ? headlineAt(formerHeadline, news.headline, effectSeconds) : news.headline)
+      if (news.forecast && page >= news.body.length) this.drawForecast(news.forecast)
+      else this.drawBody(news.body[page], news.corruptedTail, effects.body === 'corruptedBody' ? effectSeconds : null)
       this.drawTicker(broadcastSeconds, ticker)
+      if (interference > 0) this.drawNoise(interference ** 2 * 0.3 * Math.random())
+      if (interrupt !== null) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.9)'
+        ctx.fillRect(0, 0, TV_CANVAS_SIZE.width, TV_CANVAS_SIZE.height)
+        this.drawNotice(interrupt)
+      }
       if (recovery !== null) {
         this.drawNoise(1 - recovery)
         ctx.fillStyle = `rgba(255, 255, 255, ${EFFECT.recoveryFlash * (1 - recovery)})`
@@ -316,8 +443,9 @@ export class TvCanvas {
     }
   }
 
-  private drawAudioIcon(elapsedSeconds: number, distorted: boolean): void {
+  private drawAudioIcon(elapsedSeconds: number, effect: TvEffect | null, slotSeconds: number): void {
     const { ctx } = this
+    const distorted = effect === 'distortedAudio'
     const r = REGIONS.audio
     const cy = r.y + r.h / 2
     ctx.fillStyle = 'rgba(5, 13, 36, 0.72)'
@@ -332,7 +460,7 @@ export class TvCanvas {
     ctx.lineTo(r.x + 12, cy + 7)
     ctx.fill()
     ctx.fillStyle = distorted ? '#e0463c' : '#7fd4c1'
-    for (const [i, level] of audioMeter(elapsedSeconds, distorted).entries()) {
+    for (const [i, level] of audioMeter(elapsedSeconds, effect, slotSeconds).entries()) {
       const height = 6 + level * (distorted ? 38 : 28)
       ctx.fillRect(r.x + 50 + i * 12, cy - height / 2, 7, height)
     }
@@ -358,8 +486,8 @@ export class TvCanvas {
     this.drawTelop(text, x, r.y + r.h / 2 + 3, r.w - x - SCREEN.margin, COLOR.white, COLOR.navyDark, 8)
   }
 
-  /** corruptSeconds は本文が崩れ始めてからの経過秒。正常時は null。 */
-  private drawBody({ body, corruptedTail }: NewsContent, corruptSeconds: number | null): void {
+  /** 本文と予想表の下地。高さを返す。 */
+  private drawBodyBand(): number {
     const { ctx } = this
     const r = REGIONS.body
     const height = r.h - SCREEN.tickerHeight
@@ -368,13 +496,48 @@ export class TvCanvas {
     band.addColorStop(1, 'rgba(208, 217, 231, 0.95)')
     ctx.fillStyle = band
     ctx.fillRect(r.x, r.y, r.w, height)
+    return height
+  }
+
+  /** 地域を横に並べた、あすの予想表。 */
+  private drawForecast(columns: readonly Forecast[]): void {
+    const { ctx } = this
+    const r = REGIONS.body
+    const rowHeight = this.drawBodyBand() / 3
+    const labelWidth = 176
+    const width = (r.w - labelWidth) / columns.length
+    ctx.fillStyle = '#1c3f86'
+    ctx.fillRect(r.x, r.y, r.w, rowHeight)
+    ctx.fillStyle = 'rgba(28, 63, 134, 0.14)'
+    ctx.fillRect(r.x, r.y + rowHeight, labelWidth, rowHeight * 2)
+    ctx.fillRect(r.x, r.y + rowHeight * 2 - 1, r.w, 2)
+    for (const [i] of columns.entries()) ctx.fillRect(labelWidth + i * width - 1, r.y, 2, rowHeight * 3)
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    const cell = (text: string, x: number, row: number, maxWidth: number): void => {
+      ctx.fillStyle = row === 0 ? COLOR.white : '#0a1633'
+      ctx.fillText(text, x, r.y + (row + 0.5) * rowHeight + 1, maxWidth - 14)
+    }
+    ctx.font = `800 22px ${FONT}`
+    for (const [row, text] of ['あすの予想', '天気・気温', '降水確率'].entries()) cell(text, labelWidth / 2, row, labelWidth)
+    ctx.font = `700 24px ${FONT}`
+    for (const [i, { area, weather, temperature, rain }] of columns.entries()) {
+      for (const [row, text] of [area, `${weather}　${temperature}`, rain].entries()) cell(text, labelWidth + (i + 0.5) * width, row, width)
+    }
+  }
+
+  /** 原稿の1文。corruptSeconds はその文が崩れ始めてからの経過秒。正常時は null。 */
+  private drawBody(sentence: string, corruptedTail: string | undefined, corruptSeconds: number | null): void {
+    const { ctx } = this
+    const r = REGIONS.body
+    const height = this.drawBodyBand()
     ctx.font = `700 30px ${FONT}`
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
     const x0 = SCREEN.margin + 28
     const maxWidth = r.w - x0 - SCREEN.margin
 
-    const chars = [...body]
+    const chars = [...sentence]
     const tail = corruptSeconds === null ? [] : [...(corruptedTail ?? '')]
     const progress = clamp01(((corruptSeconds ?? 0) - ANOMALY_TIMING.bodyDelay) / ANOMALY_TIMING.bodySeconds)
     const start = chars.length - tail.length

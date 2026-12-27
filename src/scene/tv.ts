@@ -5,13 +5,15 @@ import {
   Mesh,
   MeshBasicNodeMaterial,
   MeshStandardMaterial,
+  type Node,
   PlaneGeometry,
   PointLight,
   type Scene,
   SpotLight,
   type Texture,
 } from 'three/webgpu'
-import { texture, uv } from 'three/tsl'
+import { color, float, mix, rotate, step, texture, uniform, uv, vec2 } from 'three/tsl'
+import { QUALITY } from '../broadcast/broadcastConfig.ts'
 import { ROOM } from './room.ts'
 
 const TV = {
@@ -34,12 +36,20 @@ const TV_LIGHT = {
 export interface Tv {
   screen: Mesh
   speakers: readonly Group[]
-  /** power は画面が部屋を照らす強さ（0〜1） */
-  update(elapsedSeconds: number, power: number): void
+  /** power は画面が部屋を照らす強さ、handprints は画面に付いた手形の濃さ（いずれも 0〜1） */
+  update(elapsedSeconds: number, power: number, handprints: number): void
 }
 
-/** picture は番組の完成映像（broadcast/program.ts の出力）。 */
-export function createTv(scene: Scene, picture: Texture): Tv {
+/** 画面の外側に付く手形（画面の UV。左下が原点）。文字を読む邪魔にならない位置に置く。 */
+const PRINTS = [
+  { x: 0.13, y: 0.57, roll: 0.3, mirror: 1 },
+  { x: 0.52, y: 0.47, roll: -0.22, mirror: -1 },
+] as const
+/** 手形の大きさ（m） */
+const PRINT_SIZE = [0.17, 0.255] as const
+
+/** picture は番組の完成映像（broadcast/program.ts の出力）、handprint は手形の一枚絵。 */
+export function createTv(scene: Scene, picture: Texture, handprint: Texture): Tv {
   const plastic = new MeshStandardMaterial({ color: 0x0c0c0e, roughness: 0.35 })
   const grille = new MeshStandardMaterial({ color: 0x4a4c52, roughness: 0.9 })
   const cone = new MeshStandardMaterial({ color: 0x08080a, roughness: 0.6 })
@@ -66,7 +76,16 @@ export function createTv(scene: Scene, picture: Texture): Tv {
 
   // RenderTarget は左上が原点のため、V を反転して貼る
   const screenMaterial = new MeshBasicNodeMaterial({ fog: false })
-  screenMaterial.colorNode = texture(picture, uv().flipY())
+  // 手形は別の板にせず画面の材質に重ね、クリック判定を遮らないようにする
+  const grime = uniform(0)
+  let shown: Node<'vec3'> = texture(picture, uv().flipY()).rgb
+  for (const { x, y, roll, mirror } of PRINTS) {
+    const at = uv().sub(vec2(x, y)).mul(vec2(TV.screenWidth, TV.screenHeight))
+    const local = rotate(at, float(-roll)).div(vec2(PRINT_SIZE[0] * mirror, PRINT_SIZE[1])).add(0.5)
+    const inside = step(0, local.x).mul(step(local.x, 1)).mul(step(0, local.y)).mul(step(local.y, 1))
+    shown = mix(shown, color(0x040304), texture(handprint, local).level(float(0)).a.mul(inside).mul(grime).mul(0.88))
+  }
+  screenMaterial.colorNode = shown
   const screen = new Mesh(new PlaneGeometry(TV.screenWidth, TV.screenHeight), screenMaterial)
   screen.position.set(0, centerY, TV.centerZ + TV.bodyDepth / 2 + 0.002)
   scene.add(screen)
@@ -90,7 +109,7 @@ export function createTv(scene: Scene, picture: Texture): Tv {
   spot.position.set(0, centerY, TV.centerZ + 0.1)
   spot.target.position.set(0, 0.6, 1)
   spot.castShadow = true
-  spot.shadow.mapSize.set(1024, 1024)
+  spot.shadow.mapSize.set(QUALITY.roomShadowMapSize, QUALITY.roomShadowMapSize)
   spot.shadow.camera.near = 0.05
   spot.shadow.bias = -0.0005
   spot.shadow.normalBias = 0.02
@@ -101,7 +120,8 @@ export function createTv(scene: Scene, picture: Texture): Tv {
   return {
     screen,
     speakers,
-    update(elapsedSeconds, power) {
+    update(elapsedSeconds, power, handprints) {
+      grime.value = handprints
       const flicker =
         power * (1 + TV_LIGHT.flicker * Math.sin(elapsedSeconds * 5.3) * Math.sin(elapsedSeconds * 1.7))
       spot.intensity = TV_LIGHT.spotIntensity * flicker

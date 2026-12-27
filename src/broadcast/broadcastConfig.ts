@@ -1,14 +1,17 @@
 /**
- * 番組映像の調整値をまとめたファイル。
- * 重いときは QUALITY の値を上から順に下げる。
+ * 番組映像の調整値と、自室も含めた画質・負荷の設定（QUALITY）をまとめたファイル。
+ * 重いときは QUALITY の値を、番組・自室それぞれ上から順に下げる。
  */
 export const QUALITY = {
+  // ---- 番組映像 ----
   /** 番組映像の解像度倍率。1 で 1280x720 */
   resolutionScale: 1.5,
   /** スタジオワイプの解像度倍率（ワイプの表示サイズに対する倍率） */
   studioScale: 2,
   /** 濡れた路面の反射の解像度倍率。番組映像の解像度に対する比率 */
   reflectionScale: 0.6,
+  /** 光の滲みの解像度倍率。番組映像の解像度に対する比率（ワイプはこの半分） */
+  bloomScale: 0.5,
   /** 影の解像度（px）。1024 / 2048 / 4096 */
   shadowMapSize: 2048,
   /** 雨粒の数の倍率。0 で雨なし */
@@ -17,6 +20,16 @@ export const QUALITY = {
   textureSize: 1024,
   /** アンチエイリアス。0 または 4 */
   msaa: 4,
+  /** 斜めから見たテクスチャの鮮明さ。1〜16 */
+  anisotropy: 8,
+
+  // ---- 自室 ----
+  /** 画面の画素密度の上限。高 DPI の画面で重いときは 1 まで下げる */
+  roomPixelRatio: 2,
+  /** TV の光が落とす影の解像度（px）。512 / 1024 / 2048 */
+  roomShadowMapSize: 1024,
+  /** 自室のアンチエイリアス */
+  roomAntialias: true,
 } as const
 
 /** 中継カメラ（手持ち風）の動き。 */
@@ -24,9 +37,15 @@ export const CAMERA = {
   /** 手ブレの角度（ラジアン）と位置（m） */
   shakeAngle: 0.0022,
   shakePosition: 0.012,
-  /** 1枠のあいだに狭める画角の割合 */
+  /** 1カットの長さ（秒、最短・最長）。異変の有無とは関係なく切り替わる */
+  cutSeconds: [7, 12.5],
+  /** 差し込み映像の長さ（秒、最短・最長）。この間、映像の異変は見えず、指摘もできない */
+  insertSeconds: [4, 5.5],
+  /** 中継のカットの後に差し込み映像を挟む確率。2種を1度ずつ見せるまでは必ず挟む */
+  insertChance: 0.6,
+  /** 1カットのあいだに狭める画角の割合。zoomSeconds は最長のカットに合わせる */
   zoomIn: 0.07,
-  zoomSeconds: 18,
+  zoomSeconds: 12.5,
 } as const
 
 export const ANCHOR_MOTION = {
@@ -39,6 +58,9 @@ export const ANCHOR_MOTION = {
   phraseSeconds: 3.4,
   pauseSeconds: 0.6,
   breathSeconds: 4.2,
+  /** 手元の原稿へ目を落とす間隔と、その長さ */
+  scriptInterval: 6.8,
+  scriptSeconds: 1.3,
 } as const
 
 /** 異変の進み方（秒）。 */
@@ -48,8 +70,52 @@ export const ANOMALY_TIMING = {
   anchorSeconds: 9,
   /** 首が伸びる長さ（m） */
   anchorNeckStretch: 0.17,
-  bodyDelay: 2,
-  bodySeconds: 7,
+  /** ANM-20: 文が出てから崩れ始めるまでと、崩れきるまで。1文が流れ去る前（GAME.pageSeconds）に収める */
+  bodyDelay: 0.6,
+  bodySeconds: 4,
+  /** ANM-02: 閃光が走る時刻と、キノコ雲が立ち上るまで */
+  blastDelay: 2.2,
+  blastFlashSeconds: 1.6,
+  cloudSeconds: 13,
+  /** ANM-03: 地表へ達する時刻 */
+  meteorSeconds: 17.4,
+  /** ANM-04: 左右の手形が付く時刻と、滴が垂れきるまで */
+  handprintAt: [2.4, 3.7],
+  handprintDripSeconds: 9,
+  /** ANM-05: 自室の窓へ寄りきるまで */
+  ownRoomZoomSeconds: 18,
+  /** ANM-06: 増水が始まる時刻と、橋を飲み込むまで */
+  riverDelay: 2,
+  riverSeconds: 11,
+  /** ANM-07: 群衆が止まる時刻と、1人が振り向く時間 */
+  crowdFreeze: 3.2,
+  crowdTurnDelay: 6,
+  crowdTurnSeconds: 5.5,
+  /** ANM-10: 人影が壁際に立つ時刻と、真後ろで肩に手を置く時刻。直前に照明が落ちる */
+  ghostAppear: 2.4,
+  ghostTouch: 5,
+  ghostFlickerSeconds: 0.45,
+  /** ANM-11: 目を見開き、視聴者を追い始めるまで */
+  stareDelay: 1.2,
+  stareSeconds: 2,
+  /** ANM-12: 2人目が遅れる秒数 */
+  twinLag: 0.5,
+  /** ANM-16: 見出しが書き換わり始める時刻と、書き換わりきるまで */
+  headlineDelay: 2.4,
+  headlineSeconds: 1.1,
+  /** ANM-27: 扉を3度ずつ叩き始める時刻と、3度の間隔 */
+  knockAt: [2.6, 6.4, 10.2, 14],
+  knockGap: 0.52,
+  /** ANM-28: 警報が声を断ち切る時刻と、音の高さが一巡する秒数 */
+  alarmDelay: 1.2,
+  alarmCycle: 4.2,
+  /** ANM-29: 囁きが混ざり始める時刻と、一度の長さ */
+  whisperDelay: 2.5,
+  whisperSeconds: 1.15,
+  /** ANM-30: 歓声が声に取って代わる時刻 */
+  cheerDelay: 0.8,
+  /** ANM-27〜30: 枠の終わりに合わせて音を引く時刻 */
+  audioEnd: 17.4,
 } as const
 
 /** 放送画質フィルター。0 でそれぞれ無効。 */
@@ -63,6 +129,11 @@ export const FILTER = {
   /** 暗部ほど強く出る粒子 */
   grain: 0.05,
   vignette: 0.34,
+  /** ANM-04 の赤い横ノイズ。ずれの幅（画面幅に対する比率）と赤みの強さ */
+  tearShift: 0.09,
+  tearRed: 0.5,
+  /** 侵食（ANM-11）で映像が乱れたときに増える粒子 */
+  interferenceGrain: 0.3,
   /** 光の滲み */
   bloomStrength: 0.55,
   bloomRadius: 0.65,

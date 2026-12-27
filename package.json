@@ -6,14 +6,20 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "build:electron": "tsc -p electron",
+    "desktop": "npm run build && npm run build:electron && electron .",
+    "package": "npm run build && npm run build:electron && electron-builder --win"
   },
   "devDependencies": {
     "@types/three": "^0.188.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "typescript": "~7.1.2",
     "vite": "^8.4.5"
   },
   "dependencies": {
     "three": "^0.188.0"
-  }
+  },
+  "main": "dist-electron/main.js"
 }

@@ -2,7 +2,7 @@ import { clamp01, smooth } from '../broadcast/kit.ts'
 import { TICKER_ITEMS } from '../broadcast/newsFeed.ts'
 import type { Signal, Ticker } from '../broadcast/tvCanvas.ts'
 import type { GameState } from '../core/gameState.ts'
-import type { ErodeOutcome, FatalEnding, Outcome, WorldOutcome } from './anomalies.ts'
+import type { ErodeOutcome, FatalEnding, HauntId, Outcome, WorldOmen, WorldOutcome } from './anomalies.ts'
 
 /** 失敗の種類。fatal 系は異変ごとに決まり、残りは誤指摘と侵食の上限到達。 */
 export type Ending = FatalEnding | 'mistakes' | 'erosion'
@@ -28,6 +28,60 @@ export const TIMELINE = {
     blackout: 9.4,
     end: 10.8,
   },
+  windowPeeper: {
+    /** ガラスを叩く時刻。二度目は姿が見えている */
+    knocks: [0.5, 0.86, 1.22, 3.5, 3.78, 4.06],
+    message: 0.9,
+    messageEnd: 3.6,
+    glance: 1.1,
+    /** 明かりが途切れた一瞬の後、窓の外に立っている */
+    flicker: 2.3,
+    appear: 2.55,
+    /** ガラスに顔を押し付け、口を開く */
+    press: 4.5,
+    blackout: 7.2,
+    end: 8.6,
+  },
+  windowFace: {
+    message: 1.6,
+    messageEnd: 4.2,
+    glance: 0.5,
+    /** 明かりが沈み、暗がりから白い輪郭が浮かぶ */
+    dim: 0.9,
+    appear: 1.5,
+    /** ガラスに顔を押し付け、ひびが走って割れる */
+    press: 3.8,
+    cracks: [4.6, 5.3, 5.8],
+    shatter: 6.3,
+    blackout: 7,
+    end: 8.2,
+  },
+  doorKnocker: {
+    message: 1.5,
+    messageEnd: 4.6,
+    /** 番組と同じ3度のノックの後、激しい連打に変わる */
+    knocks: [0.4, 0.92, 1.44],
+    turn: 1.6,
+    pounds: [3, 3.34, 3.66, 3.96, 4.24, 4.5, 4.75, 4.98, 5.2],
+    /** 静まり返ってからノブが回り、開く */
+    knob: 5.9,
+    open: 7.7,
+    blackout: 8.2,
+    end: 9.6,
+  },
+  /** 遠方被害・侵食が起きた瞬間の演出（放置直後の数秒間） */
+  omen: { flash: 0.7, quake: 0.5, quakeEnd: 3.8 },
+  doorVisitor: { creak: 0.2, turn: 0.35, away: 2.9 },
+  /** watched: 画面に一文が割り込む間 */
+  watched: { show: 0.5, hide: 1.5 },
+  /** leak: 水滴の音に気づき、床へ目を落とす間 */
+  leak: { look: 0.5, away: 3 },
+  /** heatwave: 赤い光が窓を走る時刻 */
+  heatwave: { flash: 0.6 },
+  /** underBed: 物音のしたベッドへ目を向ける間 */
+  underBed: { look: 0.8, away: 3.1 },
+  /** breathBehind: 背後で息を吐く時刻 */
+  breathBehind: { exhale: 0.7 },
   doorIntruder: { message: 3.5, messageEnd: 8.1, turn: 1.9, unlock: 3.5, open: 4.2, enter: 5, lunge: 7.6, blackout: 8.1, end: 9.4 },
   tvShadow: { message: 1.3, messageEnd: 6, lost: 0.8, rise: 1.3, reach: 4.6, blackout: 6, end: 7.4 },
   mistakes: { blackout: 2.6, end: 4 },
@@ -59,8 +113,35 @@ export const ESCALATION = {
   strobeOn: 0.62,
   /** 暗い側の明るさ（0〜1） */
   strobeDark: 0.12,
-  /** 玄関を振り向く角度（ラジアン） */
+  /** 玄関を振り向く角度（ラジアン）。gapYaw は少しだけ開いた隙間を見る向き */
   doorYaw: -2.86,
+  gapYaw: -3.03,
+  /** doorVisitor: 影が見える間と、その後のドアの開き具合 */
+  gapOpen: 0.5,
+  gapRemain: 0.12,
+  /** 地鳴りによる視界の揺れ（m） */
+  quakeShake: 0.014,
+  /** daylight が窓に残る強さ（0〜1）。発生直後は 1 まで明るくなる */
+  daylightRemain: 0.45,
+  /** breathBehind で上乗せされる霧の濃さ */
+  breathFog: 1.6,
+  /** rewind で部屋と電気スタンドの明かりが失われる割合 */
+  rewindDim: 0.22,
+  rewindLampDim: 0.45,
+  /** watched の後に残る TV のノイズ（0〜1）。割り込みの間は 1 になる */
+  interferenceRemain: 0.4,
+  /** leak の水溜まりを見る向き（ラジアン） */
+  leakView: { yaw: -0.08, pitch: -0.3 },
+  /** 水滴が落ちる間隔と、天井から床へ届くまで（秒） */
+  dripEvery: 2.3,
+  dripFall: 0.7,
+  /** underBed のベッドを見る向き（ラジアン）と、一呼吸の長さ（秒） */
+  bedView: { yaw: 0.6, pitch: -0.2 },
+  bedBreathEvery: 4.4,
+  /** earWhisper が耳元で繰り返される間隔（秒） */
+  whisperEvery: 8.5,
+  /** doorKnocker でドアへ寄ってノブを見る向き（ラジアン） */
+  knobView: { yaw: -2.95, pitch: -0.02 },
 } as const
 
 interface Aged<T> {
@@ -93,6 +174,10 @@ export function ageDamage({ scars, haunts }: Damage, deltaSeconds: number): void
   for (const entry of [...scars, ...haunts]) entry.age += deltaSeconds
 }
 
+export function hasOmen({ scars }: Damage, id: WorldOmen): boolean {
+  return scars.some(({ outcome }) => outcome.omen === id)
+}
+
 /** 被害地域の情報を欠落させ、通常の項目の合間に続報を挟んだティッカー。 */
 export function createTicker({ scars }: Damage): Ticker {
   const items = scars.reduce<string[]>(
@@ -111,16 +196,46 @@ export interface Atmosphere {
   ambient: number
   lamp: number
   redness: number
-  /** 窓の外の火災の赤み */
+  /** 窓の外の火災の赤み・白い閃光・昼の光 */
   fire: number
+  flash: number
+  daylight: number
+  /** 窓の外の明かりが消えた度合いと、すべての部屋に明かりが点いた度合い */
+  darkness: number
+  crowded: number
+  /** 窓の外を走る赤い光・流れていく人の明かり・舞う花びら */
+  heat: number
+  procession: number
+  petals: number
   stain: number
+  /** ベッドの布団が、下からの息で持ち上がる度合い */
+  bedSwell: number
+  /** 天井からの水滴と、床の水溜まりの広がり */
+  leak: number
+  /** TV 画面に付いた手形の濃さ */
+  handprints: number
   signal: Signal
+  /** 番組映像に乗るノイズの強さ */
+  interference: number
+  /** 番組に割り込む一文。null は割り込みなし */
+  interrupt: string | null
   /** 玄関ドアの開き具合 */
   door: number
+  /** 叩かれたドアの震えと、ノブの回り具合（0〜1） */
+  doorShake: number
+  knob: number
+  /** 振り向いたときに、ドアへ当たる TV の照り返し（0〜1） */
+  doorLight: number
   /** 侵入者の進み具合。null は不在 */
   intruder: number | null
   /** 窓からの侵入が始まってからの秒数。null は不在 */
   breakIn: number | null
+  /** 窓に張り付く人物が現れる演出の秒数。null は不在 */
+  peeper: number | null
+  /** 白い顔が窓に現れる演出の秒数。null は不在 */
+  paleFace: number | null
+  /** 玄関先に影が立っているか */
+  visitor: boolean
   /** TV から溢れる影の大きさ。null は不在 */
   shadow: number | null
   /** haste は視線が向きに追いつく速さの倍率 */
@@ -137,6 +252,12 @@ function blink(time: number, seed: number, onRatio: number): number {
   return v - Math.floor(v) < onRatio ? 1 : 0
 }
 
+/** ベッドの下の一呼吸。吸って膨らみ、吐いて沈む。age は発生してからの秒数。 */
+function bedBreath(age: number): number {
+  const phase = (age % ESCALATION.bedBreathEvery) / ESCALATION.bedBreathEvery
+  return smooth(0, 0.36, phase) * (1 - smooth(0.42, 0.86, phase))
+}
+
 /**
  * ゲーム状態だけから部屋の様子を求める。値を持ち越さないため、
  * 状態を作り直せば部屋・放送・演出もすべて初期状態に戻る。
@@ -145,20 +266,42 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
   const { scars, haunts } = state.damage
   const rise = ({ age }: { age: number }): number => smooth(0, ESCALATION.riseSeconds, age)
   const erosion = haunts.reduce((sum, haunt) => sum + rise(haunt), 0)
-  const red = Math.max(0, ...haunts.filter((h) => h.outcome.haunt === 'redDarkness').map(rise))
+  const hauntLevel = (id: HauntId): number => Math.max(0, ...haunts.filter((h) => h.outcome.haunt === id).map(rise))
+  const omenLevel = (id: WorldOmen): number => Math.max(0, ...scars.filter((s) => s.outcome.omen === id).map(rise))
+  const red = hauntLevel('redDarkness')
+  const rewound = hauntLevel('rewind')
+  const underBed = haunts.find(({ outcome }) => outcome.haunt === 'underBed')
   const t = state.phaseSeconds
 
   const a: Atmosphere = {
-    fog: 1 + erosion * ESCALATION.fogPerErosion,
-    ambient: Math.max(1 - erosion * ESCALATION.dimPerErosion, 0.3),
-    lamp: 1,
+    fog: 1 + erosion * ESCALATION.fogPerErosion + hauntLevel('breathBehind') * ESCALATION.breathFog,
+    ambient: Math.max(1 - erosion * ESCALATION.dimPerErosion - rewound * ESCALATION.rewindDim, 0.3),
+    lamp: 1 - rewound * ESCALATION.rewindLampDim,
     redness: red * ESCALATION.redness,
-    fire: Math.max(0, ...scars.map(rise)),
+    fire: omenLevel('fire'),
+    flash: 0,
+    daylight: omenLevel('daylight') * ESCALATION.daylightRemain,
+    darkness: omenLevel('dark'),
+    crowded: omenLevel('crowded'),
+    heat: 0,
+    procession: omenLevel('procession'),
+    petals: omenLevel('season'),
     stain: clamp01(erosion * ESCALATION.stainPerErosion),
+    bedSwell: underBed ? bedBreath(underBed.age) : 0,
+    leak: hauntLevel('leak'),
+    handprints: hauntLevel('handprints'),
     signal: 'on',
-    door: 0,
+    interference: hauntLevel('watched') * ESCALATION.interferenceRemain,
+    interrupt: null,
+    door: hauntLevel('doorVisitor') * ESCALATION.gapRemain,
+    doorShake: 0,
+    knob: 0,
+    doorLight: 0,
     intruder: null,
     breakIn: null,
+    peeper: null,
+    paleFace: null,
+    visitor: false,
     shadow: null,
     view: { yaw: 0, pitch: 0, freedom: 1, haste: 1 },
     eyeOffset: [0, 0, 0],
@@ -170,7 +313,7 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
   if (haunts.length > 0) {
     const fresh = haunts.some(({ age }) => age < ESCALATION.riseSeconds)
     const unstable = fresh || Math.sin(time * 0.9) + Math.sin(time * 2.3) > 1.75 - haunts.length * 0.3
-    if (unstable) a.lamp = 0.15 + 0.85 * blink(time, 3, 0.5)
+    if (unstable) a.lamp *= 0.15 + 0.85 * blink(time, 3, 0.5)
   }
 
   switch (state.phase) {
@@ -183,7 +326,38 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
     case 'missed': {
       const outcome = state.lastOutcome
       if (outcome?.kind === 'world') {
-        a.view.yaw = ESCALATION.glanceYaw * smooth(0.2, 1, t) * (1 - smooth(2.8, 3.8, t))
+        // double だけは窓の外ではなく、TV の中で起きる
+        if (outcome.omen !== 'double') a.view.yaw = ESCALATION.glanceYaw * smooth(0.2, 1, t) * (1 - smooth(2.8, 3.8, t))
+        applyOmen(a, outcome.omen, t, time)
+      } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'doorVisitor') {
+        applyVisitor(a, t)
+      } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'watched') {
+        const { show, hide } = TIMELINE.watched
+        if (t >= show && t < hide) a.interrupt = '見ているのが分かります'
+        a.interference = Math.max(a.interference, smooth(show - 0.3, show, t) * (1 - smooth(hide, hide + 1.2, t)))
+      } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'leak') {
+        const { look, away } = TIMELINE.leak
+        const down = smooth(look, look + 0.8, t) * (1 - smooth(away, away + 0.8, t))
+        a.view = { yaw: down * ESCALATION.leakView.yaw, pitch: down * ESCALATION.leakView.pitch, freedom: 1 - down, haste: 1.4 }
+      } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'underBed') {
+        const { look, away } = TIMELINE.underBed
+        const toBed = smooth(look, look + 0.7, t) * (1 - smooth(away, away + 0.7, t))
+        const { yaw, pitch } = ESCALATION.bedView
+        a.view = { yaw: toBed * yaw, pitch: toBed * pitch, freedom: 1 - toBed, haste: 1.6 }
+      } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'earWhisper') {
+        // 囁かれた耳（右）から、思わず身を引く
+        const flinch = smooth(0.15, 0.5, t) * (1 - smooth(1.6, 2.8, t))
+        a.view = { yaw: flinch * 0.1, pitch: 0, freedom: 1 - flinch, haste: 1.6 }
+        a.eyeOffset = [flinch * -0.07, flinch * -0.015, 0]
+      } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'breathBehind') {
+        // 振り向けずに身を固くする
+        const { exhale } = TIMELINE.breathBehind
+        const tense = smooth(exhale, exhale + 0.4, t) * (1 - smooth(exhale + 1.8, exhale + 2.8, t))
+        a.view.freedom = 1 - tense
+        a.eyeOffset = [Math.sin(time * 41) * 0.0025 * tense, tense * -0.02, tense * -0.06]
+      } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'rewind') {
+        // 巻き戻しのように映像が乱れる
+        a.interference = Math.max(a.interference, 1 - smooth(0.9, 1.6, t))
       } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'surroundHum') {
         // TV の電源が勝手に入り切りを繰り返す
         if (t > 0.3 && t < 3 && blink(time * 0.45, 9, 0.5) === 0) a.signal = 'off'
@@ -203,6 +377,56 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
       break
   }
   return a
+}
+
+/** 遠方被害が起きた瞬間に、自室へ届くもの。 */
+function applyOmen(a: Atmosphere, omen: WorldOmen, t: number, time: number): void {
+  const line = TIMELINE.omen
+  switch (omen) {
+    case 'flash':
+      a.flash = smooth(line.flash, line.flash + 0.08, t) * (1 - smooth(line.flash + 0.35, line.flash + 2.2, t))
+      break
+    case 'quake': {
+      const strength = smooth(line.quake, line.quake + 0.9, t) * (1 - smooth(line.quakeEnd - 1.5, line.quakeEnd, t))
+      const shake = strength * ESCALATION.quakeShake
+      a.eyeOffset = [Math.sin(time * 37) * shake, Math.sin(time * 53) * shake * 0.7, Math.sin(time * 29) * shake * 0.5]
+      if (strength > 0.3) a.lamp *= 0.35 + 0.65 * blink(time, 13, 0.7)
+      break
+    }
+    case 'daylight':
+      a.daylight = Math.max(a.daylight, smooth(0.4, 1.6, t) * (1 - (1 - ESCALATION.daylightRemain) * smooth(2.6, 4, t)))
+      break
+    case 'crowded':
+      // 一部屋ずつ、次々に点いていく
+      a.crowded = smooth(0.6, 3, t)
+      break
+    case 'heatwave': {
+      const { flash } = TIMELINE.heatwave
+      a.heat = smooth(flash, flash + 0.12, t) * (1 - smooth(flash + 0.4, flash + 2, t))
+      break
+    }
+    case 'laughter':
+      // 明かりが一斉に点き、笑い声が遠ざかるにつれて消えていく
+      a.crowded = Math.max(a.crowded, smooth(0.4, 1.1, t) * (1 - smooth(1.8, 3.6, t)))
+      break
+    case 'fire':
+    case 'siren':
+    case 'double':
+    case 'dark':
+    case 'procession':
+    case 'season':
+      break
+  }
+}
+
+/** 物音に振り向くと、開いた隙間に影が立っている。向き直ると、もういない。 */
+function applyVisitor(a: Atmosphere, t: number): void {
+  const { creak, turn, away } = TIMELINE.doorVisitor
+  const back = smooth(turn, turn + 0.7, t) * (1 - smooth(away, away + 0.6, t))
+  a.view = { yaw: back * ESCALATION.gapYaw, pitch: back * 0.05, freedom: 1 - back, haste: 2.4 }
+  a.eyeOffset = [back * -0.05, back * 0.12, back * -0.3]
+  a.door = Math.max(smooth(creak, creak + 0.9, t) * ESCALATION.gapOpen * (1 - smooth(away + 0.2, away + 0.9, t)), a.door)
+  a.visitor = t < away + 0.6
 }
 
 function applySleep(a: Atmosphere, t: number): void {
@@ -259,6 +483,67 @@ function applyEnding(a: Atmosphere, ending: Ending, t: number, time: number): vo
           a.ambient *= strobeDark
         }
       }
+      break
+    }
+    case 'windowPeeper': {
+      const line = TIMELINE.windowPeeper
+      const { windowView } = ESCALATION
+      a.peeper = t
+      const look = smooth(line.glance, line.glance + 0.6, t)
+      // 目を離せないまま、窓へ引き寄せられる
+      const drawn = smooth(line.press, blackout - 0.6, t)
+      const lean = 0.55 * smooth(line.glance + 0.3, line.appear, t) + 0.45 * drawn
+      a.view = {
+        yaw: look * windowView.yaw + drawn * 0.22,
+        pitch: look * windowView.pitch + drawn * 0.06,
+        freedom: 1 - look,
+        haste: 1.8,
+      }
+      a.eyeOffset = [lean * 1.25, lean * 0.42, lean * -1.5]
+      if (t > line.flicker && t < line.appear) {
+        a.signal = 'off'
+        a.lamp = 0
+        a.ambient *= 0.1
+      } else if (t >= line.appear) a.lamp *= 0.35 + 0.35 * blink(time, 5, 0.8)
+      break
+    }
+    case 'windowFace': {
+      const line = TIMELINE.windowFace
+      const { windowView } = ESCALATION
+      a.paleFace = t
+      const look = smooth(line.glance, line.glance + 0.8, t)
+      // 正体を確かめようと、窓へ近づいてしまう
+      const lean = smooth(line.appear, line.press + 0.6, t)
+      const recoil = smooth(line.shatter, line.shatter + 0.2, t)
+      a.view = {
+        yaw: look * windowView.yaw + lean * 0.16,
+        pitch: look * windowView.pitch + lean * 0.04,
+        freedom: 1 - look,
+        haste: 1.5,
+      }
+      a.eyeOffset = [lean * 1.15, lean * 0.5, lean * -1.6 + recoil * 0.25]
+      const dimmed = smooth(line.dim, line.appear, t)
+      a.lamp *= 1 - dimmed * 0.75
+      a.ambient *= 1 - dimmed * 0.55
+      break
+    }
+    case 'doorKnocker': {
+      const line = TIMELINE.doorKnocker
+      const { doorYaw, knobView } = ESCALATION
+      const turn = smooth(line.turn, line.turn + 1.2, t)
+      // 音が止むと、確かめるようにノブへ目を寄せる
+      const near = smooth(line.knob - 0.5, line.knob + 0.7, t)
+      a.view = { yaw: turn * (doorYaw + (knobView.yaw - doorYaw) * near), pitch: turn * 0.05 + near * knobView.pitch, freedom: 1 - smooth(0.4, line.turn, t), haste: 1.5 }
+      const hit = (times: readonly number[], fade: number): number => Math.max(0, ...times.map((at) => (t >= at ? Math.exp((at - t) * fade) : 0)))
+      const pound = hit(line.pounds, 9)
+      a.doorShake = Math.max(pound, hit(line.knocks, 14) * 0.25) * Math.sin(time * 74)
+      a.doorLight = turn
+      // 一度戻してから、ゆっくり最後まで回す
+      const test = smooth(line.knob, line.knob + 0.35, t) * (1 - smooth(line.knob + 0.45, line.knob + 0.7, t))
+      a.knob = Math.max(test * 0.45, smooth(line.knob + 0.85, line.open - 0.1, t))
+      a.door = smooth(line.open, blackout + 0.15, t)
+      a.eyeOffset = [turn * -0.05, turn * 0.12 - near * 0.1 + pound * Math.sin(time * 61) * 0.004, turn * -0.45 + near * 0.6]
+      if (t > line.pounds[0]) a.lamp *= 0.3 + 0.7 * blink(time, 5, 0.75)
       break
     }
     case 'doorIntruder': {

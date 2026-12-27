@@ -1,5 +1,8 @@
 import { type Atmosphere, type Ending, TIMELINE } from '../anomaly/escalation.ts'
-import { ALL_NEWS, type Game, GAME, type Phase } from '../core/gameState.ts'
+import { ANOMALIES } from '../anomaly/anomalies.ts'
+import { CAMERA_INDEXES, type CameraIndex } from '../broadcast/kit.ts'
+import { NEWS } from '../broadcast/newsFeed.ts'
+import { type Game, GAME, type Phase } from '../core/gameState.ts'
 import type { TvClick } from '../core/input.ts'
 
 const HUD = {
@@ -11,6 +14,8 @@ const TITLE = {
   lead: '仕事を終えた深夜。寝る前に、最後のニュースを観ている。',
   rules: [
     'おかしいと感じた箇所を、テレビの画面かスピーカーで直接クリックする',
+    'おかしな所は、放送の途中で突然現れることも、指摘した後にまた現れることもある',
+    '文章のおかしな所は、その文が流れ去ると見逃したことになる',
     'おかしな所のないニュースは、何もせずに見送る',
     '放送が終わるまで無事なら、眠ることができる',
   ],
@@ -20,8 +25,11 @@ const ENDING_TEXT: Record<Ending, string> = {
   mistakes: '何が本当か、もう分からない。',
   erosion: 'この部屋は、もう自分の部屋ではない。',
   windowIntruder: '立ち上がったそれと、目が合った。',
+  windowPeeper: '映っていたのは、この部屋の窓だった。',
   doorIntruder: '鍵は、閉めたはずだった。',
   tvShadow: 'それは、画面の向こうにはもういない。',
+  windowFace: '帰宅したときから、ずっと見られていた。',
+  doorKnocker: 'ノックは、番組の中からではなかった。',
 }
 
 function setText(element: HTMLElement, text: string): void {
@@ -72,7 +80,8 @@ export function createHud(game: Game): Hud {
   }
 
   const recordText = (): string => {
-    const anomalies = state.program.filter((item) => item.kind === 'anomaly').length
+    // 現れないまま枠が終わった異変は数えない
+    const anomalies = state.corrects + state.missed
     return `指摘した異変 ${state.corrects} / ${anomalies}　　誤指摘 ${state.mistakes}　　侵食 ${state.damage.haunts.length}`
   }
 
@@ -118,7 +127,7 @@ export function createHud(game: Game): Hud {
       case 'airing':
         return state.sinceMistake < HUD.mistakeNoticeSeconds ? '……気のせいだったようだ。' : ''
       case 'resolved':
-        return '異変を指摘した。'
+        return '異変を指摘した。その箇所が、元に戻っていく。'
       case 'missed':
         return state.lastOutcome?.message ?? ''
       case 'dying': {
@@ -169,7 +178,11 @@ export interface DebugPanel {
 }
 
 /** DEV 専用。呼び出し側で import.meta.env.DEV を確認すること。 */
-export function createDebugPanel(game: Game, onToggleRegions: () => void): DebugPanel {
+export function createDebugPanel(
+  game: Game,
+  onToggleRegions: () => void,
+  onSelectCamera: (camera: CameraIndex | 'insert' | null) => void,
+): DebugPanel {
   const panel = document.createElement('div')
   panel.className = 'debug-panel'
   const info = document.createElement('pre')
@@ -184,12 +197,19 @@ export function createDebugPanel(game: Game, onToggleRegions: () => void): Debug
     }
     return element
   }
-  const anomalies = ALL_NEWS.filter((news) => news.kind === 'anomaly')
   panel.append(
     info,
-    row('放送', ALL_NEWS.map(({ id }) => [id, () => game.debugPlay(id)] as const)),
-    row('放置', anomalies.map(({ id, outcome }) => [`${outcome.kind} ${id}`, () => game.debugMiss(id)] as const)),
+    row('正常', NEWS.map(({ id }) => [id, () => game.debugPlay(id)] as const)),
+    row('異変', ANOMALIES.map(({ id }) => [id, () => game.debugPlay(id)] as const)),
+    row('連続', [1, 2, 3].map((count) => [`最大${count}回`, () => game.debugPlayMany(count)] as const)),
+    row('放置', ANOMALIES.map(({ id, outcome }) => [`${outcome.kind} ${id}`, () => game.debugMiss(id)] as const)),
+    row('カメラ', [
+      ['自動', () => onSelectCamera(null)],
+      ...CAMERA_INDEXES.map((index) => [`${index + 1}カメ`, () => onSelectCamera(index)] as const),
+      ['差し込み', () => onSelectCamera('insert')],
+    ]),
     row('進行', [
+      ['枠を終える', () => game.debugEndSlot()],
       ['放送終了', () => game.debugFinish()],
       ['就寝クリア', () => {
         game.debugFinish()
@@ -213,11 +233,11 @@ export function createDebugPanel(game: Game, onToggleRegions: () => void): Debug
     },
     update() {
       const { state } = game
-      const item = game.current()
-      const target = item.kind === 'anomaly' ? item.target : '正常'
+      const { news, anomalies } = game.current()
+      const targets = anomalies.map((anomaly, index) => `${anomaly.id}:${anomaly.target}${index < state.solvedCount ? '(済)' : anomaly === game.activeAnomaly() ? '(出現中)' : ''}`)
       setText(
         info,
-        `${item.id} [${target}] ${state.phase} ${state.phaseSeconds.toFixed(1)}s\n${clickText}\n[H] 領域枠の表示切替`,
+        `${news.id} [${targets.join(' ') || '正常'}] ${state.phase} ${state.phaseSeconds.toFixed(1)}s\n${clickText}\n[H] 領域枠の表示切替`,
       )
     },
     dispose() {

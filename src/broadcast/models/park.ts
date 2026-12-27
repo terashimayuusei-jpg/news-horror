@@ -1,6 +1,6 @@
-import { type BufferGeometry, CylinderGeometry, Group, Vector3 } from 'three/webgpu'
+import { type BufferGeometry, ConeGeometry, CylinderGeometry, Group, MeshStandardNodeMaterial, SphereGeometry, Vector3 } from 'three/webgpu'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { addMesh, loft, type Ring, type SurfaceLibrary, worldBox } from '../kit.ts'
+import { addMesh, glow, loft, mergeStatic, type Ring, type SurfaceLibrary, worldBox } from '../kit.ts'
 import { createRandom } from '../textures.ts'
 import { addRod } from './street.ts'
 
@@ -89,4 +89,70 @@ export function createParkFence(library: SurfaceLibrary, length: number): Group 
   addMesh(fence, mergeGeometries(parts), iron)
   for (const part of parts) part.dispose()
   return fence
+}
+
+export interface Capybara {
+  object: Group
+  /** 首を上げ下げする支点 */
+  head: Group
+}
+
+/** カピバラ。原点は足元、正面は +Z。体長は約 1.1m で、子は縮尺を下げて使う。 */
+export function createCapybara(library: SurfaceLibrary): Capybara {
+  const object = new Group()
+  const fur = library.material('suit', 0x68431f)
+  const dark = new MeshStandardNodeMaterial({ color: 0x120d0a, roughness: 0.35 })
+  const nose = new MeshStandardNodeMaterial({ color: 0x3a2a20, roughness: 0.7 })
+  const slab = (y: number, z: number, rx: number, rz: number): Ring => ({ center: [0, y, z], rx, rz })
+  const body = new Group()
+  addMesh(body, loft([slab(0.36, -0.47, 0.02, 0.03), slab(0.37, -0.42, 0.13, 0.15), slab(0.37, -0.22, 0.19, 0.205), slab(0.36, 0.05, 0.19, 0.2), slab(0.4, 0.28, 0.15, 0.17), slab(0.48, 0.42, 0.11, 0.13), slab(0.5, 0.5, 0.03, 0.04)], 0.5, 0.004), fur)
+  for (const [x, z, splay] of [[-0.11, 0.24, 0.02], [0.11, 0.24, -0.02], [-0.13, -0.3, 0], [0.13, -0.3, 0]] as const) {
+    addMesh(body, loft([{ center: [x, 0.32, z], rx: 0.065, rz: 0.08 }, { center: [x, 0.16, z + 0.01], rx: 0.045, rz: 0.05 }, { center: [x + splay, 0.03, z + 0.01], rx: 0.034, rz: 0.036 }], 0.4), fur)
+    addMesh(body, new SphereGeometry(1, 14, 10), nose, [x + splay, 0.022, z + 0.035]).scale.set(0.042, 0.024, 0.065)
+  }
+  mergeStatic(body)
+  object.add(body)
+
+  // 四角く長い鼻先・小さな耳・高い位置の目
+  const head = new Group()
+  head.position.set(0, 0.5, 0.4)
+  addMesh(head, loft([slab(-0.02, -0.06, 0.09, 0.11), slab(0.03, 0.04, 0.1, 0.115), slab(0.035, 0.14, 0.088, 0.1), slab(0.012, 0.25, 0.076, 0.088), slab(0, 0.32, 0.066, 0.074), slab(-0.004, 0.345, 0.02, 0.025)], 0.4), fur)
+  addMesh(head, new SphereGeometry(1, 18, 12), nose, [0, 0.03, 0.325]).scale.set(0.045, 0.03, 0.026)
+  for (const s of [-1, 1]) {
+    addMesh(head, new SphereGeometry(0.014, 14, 10), dark, [s * 0.083, 0.082, 0.13])
+    addMesh(head, new SphereGeometry(1, 14, 10), fur, [s * 0.072, 0.142, 0.005], [0, 0, s * -0.3]).scale.set(0.022, 0.034, 0.016)
+    addMesh(head, new SphereGeometry(0.007, 8, 6), dark, [s * 0.02, 0.036, 0.347])
+  }
+  mergeStatic(head)
+  object.add(head)
+  return { object, head }
+}
+
+/** 慰霊碑と、白い花と蝋燭を並べた献花台。原点は碑の正面の足元。 */
+export function createMemorial(library: SurfaceLibrary): Group {
+  const memorial = new Group()
+  const random = createRandom(83)
+  const granite = library.material('concrete', 0x5c6066)
+  const plinth = library.material('concrete', 0x9b9a96)
+  addMesh(memorial, worldBox(2.6, 0.16, 1.3, 1.2), plinth, [0, 0.08, -0.6])
+  addMesh(memorial, worldBox(1.7, 0.24, 0.7, 1.2), plinth, [0, 0.28, -0.75])
+  addMesh(memorial, worldBox(0.95, 1.75, 0.26, 1.4), granite, [0, 1.27, -0.75])
+  addMesh(memorial, worldBox(0.62, 1.2, 0.02, 1.4), library.material('concrete', 0x3c4046), [0, 1.35, -0.612])
+
+  addMesh(memorial, worldBox(2.3, 0.62, 0.5), library.material('suit', 0x9a9da0), [0, 0.31, 0.32])
+  const petal = new MeshStandardNodeMaterial({ color: 0xa8a69c, roughness: 0.8 })
+  const leaf = new MeshStandardNodeMaterial({ color: 0x24402a, roughness: 0.8 })
+  const flame = glow(0xffb255, 4)
+  for (let i = 0; i < 44; i++) {
+    const x = -1.02 + (i / 43) * 2.04
+    const z = 0.2 + (i % 3) * 0.1 + random() * 0.03
+    const y = 0.7 + random() * 0.09
+    addMesh(memorial, new SphereGeometry(0.036 + random() * 0.012, 10, 7), petal, [x, y, z]).scale.y = 0.65
+    addMesh(memorial, new ConeGeometry(0.03, 0.12, 6), leaf, [x, y - 0.06, z], [Math.PI, 0, 0])
+  }
+  for (const x of [-0.98, -0.66, 0.66, 0.98]) {
+    addMesh(memorial, new CylinderGeometry(0.02, 0.02, 0.17, 12), petal, [x, 0.7, 0.52])
+    addMesh(memorial, new SphereGeometry(1, 10, 8), flame, [x, 0.81, 0.52]).scale.set(0.009, 0.022, 0.009)
+  }
+  return memorial
 }

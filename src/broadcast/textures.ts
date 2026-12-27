@@ -35,7 +35,7 @@ function toTexture(ctx: Ctx, colorSpace: ColorSpace): CanvasTexture {
   texture.wrapS = RepeatWrapping
   texture.wrapT = RepeatWrapping
   texture.colorSpace = colorSpace
-  texture.anisotropy = 8
+  texture.anisotropy = QUALITY.anisotropy
   return texture
 }
 
@@ -191,6 +191,91 @@ export function createPicture(
   const ctx = createContext(width, height)
   paint(ctx, width, height, createRandom(seed))
   return toTexture(ctx, SRGBColorSpace)
+}
+
+/** 濡れた右手の黒い手形。背景は透明で、上 6 割が手、下が垂れた滴。 */
+export function createHandprint(): Texture {
+  return createPicture(512, 768, 404, (ctx, w, h, random) => {
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    const ink = (alpha: number): string => `rgba(6, 4, 5, ${alpha})`
+    // 指: 付け根から先へ、節ごとに太さと濃さを変えて押し付ける
+    const fingers = [
+      { from: [168, 262], to: [92, 100], width: 47 },
+      { from: [222, 236], to: [196, 40], width: 50 },
+      { from: [280, 236], to: [302, 34], width: 50 },
+      { from: [334, 262], to: [400, 92], width: 43 },
+      { from: [142, 372], to: [36, 262], width: 54 },
+    ] as const
+    const drips: [number, number, number][] = []
+    for (const { from, to, width } of fingers) {
+      const dx = to[0] - from[0]
+      const dy = to[1] - from[1]
+      for (const [start, end, scale] of [[0.08, 0.32, 0.86], [0.42, 0.66, 0.94], [0.78, 1, 1]] as const) {
+        ctx.strokeStyle = ink(0.9)
+        ctx.lineWidth = width * scale
+        ctx.beginPath()
+        ctx.moveTo(from[0] + dx * start, from[1] + dy * start)
+        ctx.lineTo(from[0] + dx * end, from[1] + dy * end)
+        ctx.stroke()
+      }
+      ctx.strokeStyle = ink(0.55)
+      ctx.lineWidth = width * 0.66
+      ctx.beginPath()
+      ctx.moveTo(from[0], from[1])
+      ctx.lineTo(to[0], to[1])
+      ctx.stroke()
+      drips.push([to[0] + (random() - 0.5) * 14, to[1] + 10, 5 + random() * 5])
+    }
+    // 掌: 指の付け根・親指の丘・小指側の丘
+    ctx.fillStyle = ink(0.92)
+    for (const [x, y, rx, ry, angle] of [[250, 284, 116, 48, 0.02], [190, 366, 72, 86, 0.45], [312, 372, 66, 92, -0.2], [250, 420, 92, 42, 0]] as const) {
+      ctx.beginPath()
+      ctx.ellipse(x, y, rx, ry, angle, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.fillStyle = ink(0.6)
+    ctx.beginPath()
+    ctx.ellipse(252, 346, 86, 80, 0, 0, Math.PI * 2)
+    ctx.fill()
+    // 皮膚の筋とかすれで、べた塗りを崩す
+    ctx.globalCompositeOperation = 'destination-out'
+    for (let i = 0; i < 1500; i++) {
+      ctx.fillStyle = `rgba(0, 0, 0, ${random() * 0.4})`
+      ctx.beginPath()
+      ctx.arc(random() * w, random() * 480, random() ** 3 * 8 + 0.6, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.45)'
+    for (const [x0, y0, cx, cy, x1, y1] of [[150, 330, 250, 300, 350, 318], [168, 352, 262, 350, 322, 408], [214, 300, 176, 380, 222, 452]] as const) {
+      ctx.lineWidth = 5
+      ctx.beginPath()
+      ctx.moveTo(x0, y0)
+      ctx.quadraticCurveTo(cx, cy, x1, y1)
+      ctx.stroke()
+    }
+    ctx.globalCompositeOperation = 'source-over'
+    // 滴: 途中で細くなり、先に玉ができる
+    for (let i = 0; i < 9; i++) drips.push([160 + random() * 190, 420 + random() * 30, 4 + random() * 7])
+    for (const [x, y, width] of drips) {
+      const end = Math.min(y + 180 + random() * 330, h - 20)
+      const sway = (random() - 0.5) * 16
+      ctx.strokeStyle = ink(0.86)
+      ctx.lineWidth = width
+      ctx.beginPath()
+      ctx.moveTo(x, y)
+      ctx.bezierCurveTo(x + sway, y + (end - y) * 0.3, x - sway, y + (end - y) * 0.7, x + sway * 0.4, end)
+      ctx.stroke()
+      ctx.fillStyle = ink(0.95)
+      ctx.beginPath()
+      ctx.ellipse(x + sway * 0.4, end, width * 0.8, width * 1.3, 0, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.fillStyle = 'rgba(190, 200, 214, 0.5)'
+      ctx.beginPath()
+      ctx.arc(x + sway * 0.4 - width * 0.25, end - width * 0.4, width * 0.22, 0, Math.PI * 2)
+      ctx.fill()
+    }
+  })
 }
 
 const fill = (ctx: Ctx, size: number, style: string): void => {

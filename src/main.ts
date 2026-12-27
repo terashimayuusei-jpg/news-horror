@@ -1,21 +1,22 @@
 import './style.css'
 import {
   ACESFilmicToneMapping,
-  Light,
-  type Material,
-  Mesh,
   PCFShadowMap,
   PerspectiveCamera,
   Scene,
   Timer,
   WebGPURenderer,
 } from 'three/webgpu'
-import { type Atmosphere, computeAtmosphere, createTicker, ESCALATION, TIMELINE } from './anomaly/escalation.ts'
+import { ANOMALIES, effectsOf } from './anomaly/anomalies.ts'
+import { type Atmosphere, computeAtmosphere, createTicker, ESCALATION, hasOmen, TIMELINE } from './anomaly/escalation.ts'
 import { createSoundManager } from './audio/soundManager.ts'
+import { QUALITY } from './broadcast/broadcastConfig.ts'
+import { disposeSceneResources } from './broadcast/kit.ts'
 import { createBroadcastProgram } from './broadcast/program.ts'
 import { loadZombieFactory } from './broadcast/models/zombie.ts'
-import type { BroadcastFrame, Signal } from './broadcast/tvCanvas.ts'
-import { ALL_NEWS, createGame, GAME, type Game } from './core/gameState.ts'
+import type { BroadcastFrame, CanvasPoint, Signal } from './broadcast/tvCanvas.ts'
+import { NEWS } from './broadcast/newsFeed.ts'
+import { createGame, GAME, type Game } from './core/gameState.ts'
 import { createInput } from './core/input.ts'
 import { createHaunting } from './scene/haunting.ts'
 import { createRoom } from './scene/room.ts'
@@ -23,7 +24,6 @@ import { createTv } from './scene/tv.ts'
 import { createDebugPanel, createHud } from './ui/hud.ts'
 
 const RENDER = {
-  maxPixelRatio: 2,
   exposure: 1.1,
   fov: 40,
   /** ベッド脇に座った目線 */
@@ -33,31 +33,34 @@ const RENDER = {
 /** 番組の状態ごとに、画面が部屋を照らす強さ。 */
 const SCREEN_LIGHT: Record<Signal, number> = { standby: 0.45, on: 1, ended: 0.45, lost: 0.6, off: 0 }
 
-function disposeScene(scene: Scene): void {
-  const materials = new Set<Material>()
-  scene.traverse((object) => {
-    if (object instanceof Mesh) {
-      object.geometry.dispose()
-      for (const material of [object.material].flat()) materials.add(material)
-    } else if (object instanceof Light) {
-      object.dispose()
-    }
-  })
-  for (const material of materials) material.dispose()
-}
-
-function toBroadcastFrame(game: Game, { signal }: Atmosphere): BroadcastFrame {
+function toBroadcastFrame(game: Game, { signal, interference, interrupt }: Atmosphere, viewer: CanvasPoint): BroadcastFrame {
   const { phase, phaseSeconds, slotSeconds, broadcastSeconds, damage } = game.state
-  const item = game.current()
-  const anomaly = item.kind === 'anomaly' ? item : null
+  const { news } = game.current()
+  const page = game.page()
+  // 指摘されると外れ、ニュース本来の内容に戻る
+  const anomaly = game.activeAnomaly()
+  const effects = effectsOf(anomaly)
+  // 放置の結果が始まったら、音声の異変は自室の音に譲る
+  if (phase === 'missed' || phase === 'dying') delete effects.audio
   return {
-    news: item,
-    effect: phase === 'resolved' ? null : (anomaly?.effect ?? null),
+    news: {
+      ...news,
+      ...anomaly?.patch,
+      body: news.body.map((sentence, i) => (i === page ? (anomaly?.sentence ?? sentence) : sentence)),
+    },
+    formerHeadline: news.headline,
+    effects,
     slotSeconds,
+    page,
+    effectSeconds: anomaly ? slotSeconds - game.state.appearAt : 0,
     broadcastSeconds,
     ticker: createTicker(damage),
     recovery: phase === 'resolved' ? Math.min(phaseSeconds / GAME.resolvedSeconds, 1) : null,
     signal,
+    interference,
+    interrupt,
+    lookalike: hasOmen(damage, 'double'),
+    viewer,
     debugHitRect: anomaly?.extraHitRect ?? null,
   }
 }
@@ -72,7 +75,7 @@ function showLoading(container: HTMLElement): () => void {
 }
 
 async function start(container: HTMLElement): Promise<() => Promise<void>> {
-  const renderer = new WebGPURenderer({ antialias: true })
+  const renderer = new WebGPURenderer({ antialias: QUALITY.roomAntialias })
   await renderer.init()
   renderer.toneMapping = ACESFilmicToneMapping
   renderer.toneMappingExposure = RENDER.exposure
@@ -88,10 +91,16 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
   const createZombie = await loadZombieFactory()
   const program = await createBroadcastProgram(
     renderer,
-    ALL_NEWS.map((news) => news.scene),
+    [
+      ...NEWS.map((news) => ({ news, effects: {} })),
+      ...ANOMALIES.flatMap((anomaly) => {
+        const news = NEWS.find(anomaly.fits)
+        return news ? [{ news, effects: effectsOf(anomaly) }] : []
+      }),
+    ],
     createZombie,
   )
-  const tv = createTv(scene, program.texture)
+  const tv = createTv(scene, program.texture, program.handprint)
   const haunting = createHaunting(scene, program.library, createZombie)
   const sound = createSoundManager()
 
@@ -108,9 +117,15 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
 
   const { debug } = program.ui
   const debugPanel = import.meta.env.DEV
-    ? createDebugPanel(game, () => {
-        debug.showRegions = !debug.showRegions
-      })
+    ? createDebugPanel(
+        game,
+        () => {
+          debug.showRegions = !debug.showRegions
+        },
+        (camera) => {
+          debug.camera = camera
+        },
+      )
     : null
 
   const input = createInput({
@@ -134,7 +149,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     if (width === 0 || height === 0) return
     camera.aspect = width / height
     camera.updateProjectionMatrix()
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, RENDER.maxPixelRatio))
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY.roomPixelRatio))
     renderer.setSize(width, height)
   }
   resize()
@@ -142,7 +157,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
 
   const stage = (atmosphere: Atmosphere, elapsedSeconds: number): void => {
     room.update(atmosphere)
-    tv.update(elapsedSeconds, SCREEN_LIGHT[atmosphere.signal])
+    tv.update(elapsedSeconds, SCREEN_LIGHT[atmosphere.signal], atmosphere.handprints)
     const [x, y, z] = atmosphere.eyeOffset
     camera.position.set(RENDER.eye[0] + x, RENDER.eye[1] + y, RENDER.eye[2] + z)
     haunting.update(atmosphere, elapsedSeconds, camera)
@@ -151,11 +166,13 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
   // 初回の描画準備で止まる時間を、番組の経過時間に含めない。
   // 怪異が現れる瞬間にも止まらないよう、玄関側と TV 側を一度ずつ描いておく
   const opening = computeAtmosphere(game.state, 0)
-  program.render(0, toBroadcastFrame(game, opening))
+  program.render(0, toBroadcastFrame(game, opening, input.gaze()))
   const previews = [
     { yaw: ESCALATION.doorYaw, scene: { door: 1, intruder: 0.5 } },
-    { yaw: 0, scene: { shadow: 0.5, stain: 1 } },
+    { yaw: 0, scene: { shadow: 0.5, stain: 1, leak: 1 } },
     { yaw: 0, scene: { breakIn: TIMELINE.windowIntruder.aware } },
+    { yaw: ESCALATION.windowView.yaw, scene: { peeper: TIMELINE.windowPeeper.press } },
+    { yaw: ESCALATION.windowView.yaw, scene: { paleFace: TIMELINE.windowFace.shatter } },
   ]
   for (const { yaw, scene: preview } of previews) {
     camera.rotation.y = yaw
@@ -176,12 +193,12 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     const elapsed = timer.getElapsed()
     game.update(delta)
     const atmosphere = computeAtmosphere(game.state, elapsed)
-    const frame = toBroadcastFrame(game, atmosphere)
+    const frame = toBroadcastFrame(game, atmosphere, input.gaze())
     input.update(delta, atmosphere.view)
     stage(atmosphere, elapsed)
     hud.update(atmosphere)
     debugPanel?.update()
-    sound.update(elapsed, game.state, atmosphere, frame.effect === 'distortedAudio')
+    sound.update(elapsed, game.state, atmosphere, frame)
     program.render(elapsed, frame)
     renderer.render(scene, camera)
   })
@@ -194,7 +211,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     hud.dispose()
     sound.dispose()
     debugPanel?.dispose()
-    disposeScene(scene)
+    disposeSceneResources(scene)
     program.dispose()
     await renderer.dispose()
     renderer.domElement.remove()

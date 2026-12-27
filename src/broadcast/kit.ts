@@ -4,6 +4,7 @@ import {
   CatmullRomCurve3,
   Color,
   type ColorRepresentation,
+  DirectionalLight,
   Float32BufferAttribute,
   InstancedMesh,
   Light,
@@ -13,6 +14,7 @@ import {
   type Object3D,
   PerspectiveCamera,
   Scene,
+  SkinnedMesh,
   SpotLight,
   Texture,
   TubeGeometry,
@@ -56,6 +58,16 @@ export class SurfaceLibrary {
       this.materials.set(key, material)
     }
     return material
+  }
+
+  /** ノードからだけ参照されるテクスチャは、シーンをたどっても見つからないためここで解放する。 */
+  dispose(): void {
+    for (const material of this.materials.values()) material.dispose()
+    for (const surface of this.cache.values()) {
+      for (const value of Object.values(surface)) if (value instanceof Texture) value.dispose()
+    }
+    this.materials.clear()
+    this.cache.clear()
   }
 }
 
@@ -149,7 +161,7 @@ export function mergeStatic(root: Object3D): void {
 /** 影を落とすものが動かない照明は、影を一度だけ描いて使い回す。 */
 export function freezeShadows(root: Object3D): void {
   root.traverse((object) => {
-    if (object instanceof SpotLight && object.castShadow) {
+    if ((object instanceof SpotLight || object instanceof DirectionalLight) && object.castShadow) {
       object.shadow.autoUpdate = false
       object.shadow.needsUpdate = true
     }
@@ -282,18 +294,30 @@ export class FieldCamera {
   private readonly position: Vector3
   private readonly target: Vector3
   private readonly handheld: number
+  private readonly zoomIn: number
+  private readonly zoomSeconds: number
 
-  constructor(fov: number, position: Vec3, target: Vec3, handheld = 1) {
+  constructor(
+    fov: number,
+    position: Vec3,
+    target: Vec3,
+    handheld = 1,
+    zoomIn: number = CAMERA.zoomIn,
+    zoomSeconds: number = CAMERA.zoomSeconds,
+  ) {
     this.fov = fov
     this.position = new Vector3(...position)
     this.target = new Vector3(...target)
     this.handheld = handheld
+    this.zoomIn = zoomIn
+    this.zoomSeconds = zoomSeconds
     this.camera = new PerspectiveCamera(fov, 16 / 9, 0.1, 900)
     this.camera.setViewOffset(1280, 720, 1280 * (0.5 - 0.33), 720 * (0.5 - 0.37), 1280, 720)
     this.update(0, 0)
   }
 
-  update(time: number, slotSeconds: number): void {
+  /** cutSeconds はこのカメラに切り替わってからの秒数。 */
+  update(time: number, cutSeconds: number): void {
     const { camera, handheld } = this
     const wave = (a: number, b: number, phase: number): number =>
       (Math.sin(time * a + phase) + Math.sin(time * b + phase * 2.3)) / 2
@@ -307,17 +331,66 @@ export class FieldCamera {
     camera.rotation.x += (wave(1.1, 2.7, 3) + wave(6.3, 9.1, 4) * 0.18) * angle
     camera.rotation.y += (wave(0.8, 2.2, 5) + wave(5.7, 8.3, 6) * 0.18) * angle
     camera.rotation.z += wave(0.7, 1.7, 7) * angle * 0.5
-    camera.fov = this.fov * (1 - CAMERA.zoomIn * smooth(0, CAMERA.zoomSeconds, slotSeconds))
+    camera.fov = this.fov * (1 - this.zoomIn * smooth(0, this.zoomSeconds, cutSeconds))
     camera.updateProjectionMatrix()
   }
 }
 
-/** シーン内の geometry / material / texture / light をまとめて解放する。 */
+/** 1つの構図を撮る 1カメ・2カメ・3カメ。1カメは枠の始まりに使う全景。 */
+export type CameraSet = readonly [FieldCamera, FieldCamera, FieldCamera]
+
+export type CameraIndex = 0 | 1 | 2
+
+export const CAMERA_INDEXES: readonly CameraIndex[] = [0, 1, 2]
+
+/** いま放送に出ているカメラと、切り替わってからの秒数。 */
+export interface Cut {
+  camera: CameraIndex
+  seconds: number
+  /** 差し込み映像なら、枠の中で何回目か（0始まり）。中継なら null */
+  insert: number | null
+}
+
+/** どのニュースも、用意した差し込み映像（2種）を必ず1度ずつ見せる。 */
+const INSERTS_PER_NEWS = 2
+
+/**
+ * 枠の経過時間から決まるカット割り。ニュースごとに決まった並びで、同じカメラも差し込み映像も続かない。
+ * 異変の手がかりにならないよう、異変の有無や時刻は渡さない。
+ */
+export function cutAt(newsId: string, slotSeconds: number): Cut {
+  let seed = [...newsId].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) % 9973, 7)
+  const random = (): number => {
+    seed = (seed * 16807 + 11) % 2147483647
+    return seed / 2147483647
+  }
+  random()
+  const lengthIn = ([min, max]: readonly [number, number]): number => min + random() * (max - min)
+  let camera: CameraIndex = 0
+  let start = 0
+  let inserts = 0
+  for (;;) {
+    const length = lengthIn(CAMERA.cutSeconds)
+    if (slotSeconds < start + length) return { camera, seconds: slotSeconds - start, insert: null }
+    start += length
+    if (inserts < INSERTS_PER_NEWS || random() < CAMERA.insertChance) {
+      const insertLength = lengthIn(CAMERA.insertSeconds)
+      if (slotSeconds < start + insertLength) return { camera, seconds: slotSeconds - start, insert: inserts }
+      start += insertLength
+      inserts++
+    }
+    const others: CameraIndex[] = CAMERA_INDEXES.filter((index) => index !== camera)
+    camera = others[random() < 0.5 ? 0 : 1]
+  }
+}
+
+/** シーン内の geometry / material / texture / 骨 / light をまとめて解放する。environment は作った側が解放する。 */
 export function disposeSceneResources(scene: Scene): void {
   const resources = new Set<Material | Texture>()
   scene.traverse((object) => {
     if (object instanceof Mesh) {
       object.geometry.dispose()
+      if (object instanceof SkinnedMesh) object.skeleton.dispose()
       for (const material of [object.material].flat()) resources.add(material)
     } else if (object instanceof Light) {
       object.dispose()
@@ -326,6 +399,5 @@ export function disposeSceneResources(scene: Scene): void {
   for (const resource of [...resources]) {
     for (const value of Object.values(resource)) if (value instanceof Texture) resources.add(value)
   }
-  if (scene.environment) resources.add(scene.environment)
   for (const resource of resources) resource.dispose()
 }

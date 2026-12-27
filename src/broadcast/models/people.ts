@@ -1,6 +1,7 @@
 import {
   BufferGeometry,
   CapsuleGeometry,
+  ConeGeometry,
   CylinderGeometry,
   DoubleSide,
   Float32BufferAttribute,
@@ -22,6 +23,9 @@ export interface AnchorPose {
   /** 首の伸びと顔の裂け（0〜1） */
   warp: number
   gaze: number
+  gazeY: number
+  /** びしょ濡れの度合い（0〜1） */
+  soak: number
   /** うなずき・首の傾き（ラジアン） */
   nod: number
   turn: number
@@ -34,6 +38,8 @@ export interface AnchorPose {
 export interface AnchorModel {
   object: Group
   setPose(pose: AnchorPose): void
+  /** 顔の中心の現在位置（object の座標系）。検閲の黒塗りを重ねるために使う */
+  readonly head: Group
 }
 
 const TORSO: readonly Ring[] = [
@@ -123,8 +129,8 @@ function addHand(parent: Group, side: number, skin: Material, sleeve: Material):
   parent.add(hand)
 }
 
-/** スタジオのキャスター。原点は床、机に着席した高さ。 */
-export function createAnchorModel(library: SurfaceLibrary): AnchorModel {
+/** スタジオのキャスター。原点は床、机に着席した高さ。detail は頭部の細かさ。 */
+export function createAnchorModel(library: SurfaceLibrary, detail = 256): AnchorModel {
   const object = new Group()
   const upper = new Group()
   object.add(upper)
@@ -183,20 +189,101 @@ export function createAnchorModel(library: SurfaceLibrary): AnchorModel {
     48,
   )
   const neck = addMesh(upper, neckGeometry, skin, [0, neckBase, 0])
-  const head: Head = createHead(library, false, 256)
+  const head: Head = createHead(library, false, detail)
   head.group.scale.setScalar(1.12)
   upper.add(head.group)
 
+  // 濡れた布は色が沈み、わずかに光る
+  const cloths = [suit, shirt, tie].map((material, i) => ({
+    material,
+    color: material.color.clone(),
+    roughness: material.roughness,
+    dark: i === 1 ? 0.62 : 0.4,
+  }))
+
   return {
     object,
-    setPose({ breath, blink, mouth, warp, gaze, nod, turn }) {
+    head: head.group,
+    setPose({ breath, blink, mouth, warp, gaze, gazeY, soak, nod, turn }) {
+      for (const { material, color, roughness, dark } of cloths) {
+        material.color.copy(color).multiplyScalar(1 - (1 - dark) * soak)
+        material.roughness = roughness * (1 - 0.42 * soak)
+      }
+      head.setSoak(soak)
       const stretch = warp * ANOMALY_TIMING.anchorNeckStretch
       upper.position.y = breath * 0.0022
       upper.scale.z = 1 + breath * 0.006
       neck.scale.set(1 - warp * 0.24, 1 + stretch / neckLength, 1 - warp * 0.24)
       head.group.position.set(warp * 0.012, 1.45 + stretch, 0.012)
       head.group.rotation.set(nod, turn, warp * -0.16 + turn * 0.2)
-      head.setExpression({ blink, mouth, warp, gaze })
+      head.setExpression({ blink, mouth, warp, gaze, gazeY })
+    },
+  }
+}
+
+export interface FacelessModel {
+  object: Group
+  /** true で片手を前へ伸ばし、false で両腕を垂らす */
+  setReach(reaching: boolean): void
+}
+
+/** ANM-10 の顔のない白い人影。原点は、手を置く相手（キャスター）の足元。 */
+export function createFacelessFigure(library: SurfaceLibrary): FacelessModel {
+  const object = new Group()
+  const cloth = library.material('suit', 0xe9ebe6)
+  const skin = new MeshStandardNodeMaterial({ color: 0xd9dbd4, roughness: 0.75 })
+  const [x, z] = [0.2, -0.36]
+  addMesh(
+    object,
+    loft(
+      [
+        ring(x, 0.1, z, 0.2, 0.15),
+        ring(x, 0.7, z, 0.16, 0.12),
+        ring(x, 1.1, z, 0.15, 0.1),
+        ring(x, 1.36, z, 0.176, 0.09),
+        ring(x, 1.46, z, 0.13, 0.066),
+        ring(x, 1.51, z, 0.05, 0.05),
+      ],
+      0.5,
+      0.006,
+    ),
+    cloth,
+  )
+  // 長すぎる首と、造作のない頭
+  addMesh(object, loft([ring(x, 1.47, z, 0.045), ring(x - 0.006, 1.56, z + 0.012, 0.037), ring(x - 0.018, 1.65, z + 0.035, 0.044)], 0.3), skin)
+  const head = addMesh(object, new SphereGeometry(1, 48, 36), skin, [x - 0.028, 1.71, z + 0.05], [0.24, -0.12, 0.2])
+  head.scale.set(0.078, 0.118, 0.092)
+
+  const hanging = (s: number): Group => {
+    const arm = new Group()
+    addMesh(arm, loft([ring(x + s * 0.15, 1.42, z, 0.045), ring(x + s * 0.2, 1.3, z, 0.046), ring(x + s * 0.215, 1.08, z, 0.038), ring(x + s * 0.21, 0.8, z + 0.03, 0.03)], 0.5, 0.004), cloth)
+    addMesh(arm, loft([ring(x + s * 0.21, 0.82, z + 0.03, 0.022), ring(x + s * 0.21, 0.7, z + 0.04, 0.026, 0.014), ring(x + s * 0.205, 0.52, z + 0.05, 0.01)], 0.4), skin)
+    object.add(arm)
+    return arm
+  }
+  hanging(1)
+  const rest = hanging(-1)
+
+  // 肩越しに伸び、指が胸元へ垂れる手
+  const reach = new Group()
+  addMesh(reach, loft([ring(x - 0.13, 1.42, z, 0.045), ring(x - 0.1, 1.4, z + 0.1, 0.044), ring(x - 0.06, 1.35, z + 0.22, 0.036), ring(x - 0.045, 1.3, z + 0.3, 0.03)], 0.5, 0.004), cloth)
+  addMesh(reach, loft([ring(x - 0.046, 1.305, z + 0.28, 0.021), ring(x - 0.044, 1.285, z + 0.34, 0.024, 0.015), ring(x - 0.043, 1.275, z + 0.4, 0.036, 0.014)], 0.4), skin)
+  for (let i = 0; i < 4; i++) {
+    const fx = x - 0.043 + (i - 1.5) * 0.019
+    const spread = (i - 1.5) * 0.007
+    addMesh(
+      reach,
+      loft([ring(fx, 1.275, z + 0.39, 0.0095), ring(fx + spread, 1.262, z + 0.435, 0.0088), ring(fx + spread * 1.6, 1.215, z + 0.462, 0.0078), ring(fx + spread * 1.8, 1.158 + Math.abs(i - 1.3) * 0.009, z + 0.468, 0.004)], 0.4, 0, 12),
+      skin,
+    )
+  }
+  object.add(reach)
+
+  return {
+    object,
+    setReach(reaching) {
+      reach.visible = reaching
+      rest.visible = !reaching
     },
   }
 }
@@ -214,6 +301,18 @@ interface Limb {
   joint: Group
 }
 
+const limb = (parent: Group, at: Vec3, upper: Ring[], lower: Ring[], jointY: number, upperMaterial: Material, lowerMaterial: Material): Limb => {
+  const root = new Group()
+  root.position.set(...at)
+  addMesh(root, loft(upper, 0.5, 0.006), upperMaterial)
+  const joint = new Group()
+  joint.position.y = jointY
+  addMesh(joint, loft(lower, 0.5, 0.005), lowerMaterial)
+  root.add(joint)
+  parent.add(root)
+  return { root, joint }
+}
+
 /** ANM-01 の人影。首と肘が折れ、片足を引きずる。原点は足元。 */
 export function createZombieModel(library: SurfaceLibrary): FigureModel {
   const object = new Group()
@@ -221,18 +320,6 @@ export function createZombieModel(library: SurfaceLibrary): FigureModel {
   const shirt = library.material('rag', 0xfffaf0).clone()
   shirt.side = DoubleSide
   const trousers = library.material('rag', 0x747986)
-
-  const limb = (parent: Group, at: Vec3, upper: Ring[], lower: Ring[], jointY: number, upperMaterial: Material, lowerMaterial: Material): Limb => {
-    const root = new Group()
-    root.position.set(...at)
-    addMesh(root, loft(upper, 0.5, 0.006), upperMaterial)
-    const joint = new Group()
-    joint.position.y = jointY
-    addMesh(joint, loft(lower, 0.5, 0.005), lowerMaterial)
-    root.add(joint)
-    parent.add(root)
-    return { root, joint }
-  }
 
   const hips = new Group()
   hips.position.y = 0.86
@@ -324,6 +411,138 @@ export function createZombieModel(library: SurfaceLibrary): FigureModel {
       arms[1].root.rotation.set(0.35 - s * 0.16, 0, 0.42 + jerk * 0.1)
       arms[1].joint.rotation.set(1.15, 0.3, 0.75)
       head.group.rotation.z = -1.75 + s * 0.1 + jerk * 0.2
+    },
+  }
+}
+
+export interface PedestrianOptions {
+  coat: number
+  umbrella: boolean
+  /** 頭部の細かさ。遠くの人は小さくする */
+  detail: number
+}
+
+export interface PedestrianModel {
+  object: Group
+  head: Head
+  /** walk は歩行の位相（ラジアン） */
+  setWalk(walk: number): void
+  /** 両足を揃え、腕を下ろして立つ */
+  stand(): void
+  /** 首だけを横へ回す（ラジアン） */
+  turnHead(angle: number): void
+  /** 両手を顔の横へ上げ、正面のガラスに突く度合い（0〜1） */
+  press(amount: number): void
+}
+
+/** ANM-07 で振り向く人物。放置すると、同じ姿が自室の玄関先に立つ。 */
+export const TURNING_PEDESTRIAN: PedestrianOptions = { coat: 0x3b3a40, umbrella: false, detail: 128 }
+
+/** 冬のコートを着た通行人。原点は足元、正面は +Z。 */
+export function createPedestrian(library: SurfaceLibrary, { coat, umbrella, detail }: PedestrianOptions): PedestrianModel {
+  const object = new Group()
+  const body = new Group()
+  object.add(body)
+  const cloth = library.material('suit', coat)
+  const trousers = library.material('suit', 0x23242a)
+  const skin = new MeshStandardNodeMaterial({ color: 0xb98468, roughness: 0.6 })
+  const leather = new MeshStandardNodeMaterial({ color: 0x0d0c0c, roughness: 0.45 })
+
+  addMesh(
+    body,
+    loft(
+      [
+        ring(0, 0.62, 0, 0.205, 0.16),
+        ring(0, 0.86, 0, 0.188, 0.142),
+        ring(0, 1.08, 0, 0.18, 0.13),
+        ring(0, 1.27, -0.004, 0.2, 0.124),
+        ring(0, 1.38, -0.01, 0.176, 0.1),
+        ring(0, 1.44, -0.014, 0.094, 0.08),
+        ring(0, 1.49, -0.014, 0.082, 0.08),
+      ],
+      0.3,
+      0.006,
+    ),
+    cloth,
+  )
+  addMesh(body, loft([ring(0, 1.4, -0.012, 0.055), ring(0, 1.47, -0.008, 0.052), ring(0, 1.56, 0, 0.054)], 0.2), skin)
+
+  const legs = [-1, 1].map((s) => {
+    const leg = limb(
+      body,
+      [s * 0.088, 0.85, 0],
+      [ring(0, 0.03, 0, 0.085, 0.092), ring(0, -0.2, 0, 0.074, 0.08), ring(0, -0.41, 0, 0.06, 0.063)],
+      [ring(0, 0.03, 0, 0.06, 0.063), ring(0, -0.18, -0.01, 0.058, 0.064), ring(0, -0.38, 0, 0.054, 0.062)],
+      -0.41,
+      trousers,
+      trousers,
+    )
+    const shoe = addMesh(leg.joint, new SphereGeometry(1, 16, 12), leather, [0, -0.4, 0.05])
+    shoe.scale.set(0.047, 0.038, 0.13)
+    return leg
+  })
+  const arms = [-1, 1].map((s) => {
+    const arm = limb(
+      body,
+      [s * 0.196, 1.345, -0.008],
+      [ring(0, 0.04, 0, 0.046, 0.05), ring(0, -0.05, 0, 0.064, 0.066), ring(0, -0.29, 0, 0.049, 0.051)],
+      [ring(0, 0.03, 0, 0.049, 0.051), ring(0, -0.22, 0, 0.04, 0.042)],
+      -0.29,
+      cloth,
+      cloth,
+    )
+    const palm = addMesh(arm.joint, new SphereGeometry(1, 16, 12), skin, [0, -0.27, 0])
+    palm.scale.set(0.038, 0.05, 0.02)
+    for (let i = 0; i < 4; i++) addMesh(arm.joint, new CapsuleGeometry(0.0085, 0.05, 4, 8), skin, [-0.027 + i * 0.018, -0.34, 0], [0, 0, (i - 1.5) * 0.12])
+    return arm
+  })
+  const head = createHead(library, false, detail)
+  head.group.scale.setScalar(1.12)
+  head.group.position.set(0, 1.62, 0.012)
+  body.add(head.group)
+
+  if (umbrella) {
+    const fabric = new MeshStandardNodeMaterial({ color: coat, roughness: 0.5, side: DoubleSide })
+    addMesh(body, new ConeGeometry(0.56, 0.24, 8, 1, true), fabric, [0.12, 2.02, 0.12])
+    addMesh(body, new CylinderGeometry(0.008, 0.008, 0.9, 6), leather, [0.12, 1.64, 0.2], [0.18, 0, 0])
+  }
+
+  return {
+    object,
+    head,
+    setWalk(walk) {
+      const s = Math.sin(walk)
+      body.position.y = Math.abs(Math.cos(walk)) * 0.018 - 0.01
+      body.rotation.y = s * 0.05
+      legs.forEach((leg, i) => {
+        const swing = i ? s : -s
+        leg.root.rotation.x = swing * 0.44
+        leg.joint.rotation.x = 0.1 + Math.max(0, Math.cos(walk) * (i ? 1 : -1)) * 0.6
+      })
+      arms.forEach((arm, i) => {
+        const swing = i ? -s : s
+        const holding = umbrella && i === 1
+        arm.root.rotation.set(holding ? -0.65 : swing * 0.36, 0, (i ? 1 : -1) * 0.07)
+        arm.joint.rotation.x = holding ? -1.75 : -0.25
+      })
+    },
+    stand() {
+      body.position.y = 0
+      body.rotation.y = 0
+      for (const { root, joint } of [...legs, ...arms]) {
+        root.rotation.set(0, 0, 0)
+        joint.rotation.set(0, 0, 0)
+      }
+    },
+    turnHead(angle) {
+      head.group.rotation.y = angle
+    },
+    press(amount) {
+      arms.forEach((arm, i) => {
+        const s = i ? 1 : -1
+        arm.root.rotation.set(-0.9 * amount, 0, s * 0.07 * (1 - amount))
+        arm.joint.rotation.set(-0.25 - 1.65 * amount, 0, 0)
+      })
     },
   }
 }

@@ -13,7 +13,7 @@ import {
   PointLight,
   type Scene,
 } from 'three/webgpu'
-import { color, float, floor as floorNode, hash, mix, step, uniform, uv } from 'three/tsl'
+import { color, float, floor as floorNode, fract, hash, mix, sin, smoothstep, step, time as timeNode, uniform, uv, vec2 } from 'three/tsl'
 import type { Atmosphere } from '../anomaly/escalation.ts'
 
 /** 単位はメートル。TV は奥の壁（-Z 側）に置く。 */
@@ -48,6 +48,20 @@ const MOOD = {
   erosionTint: 0x8a1410,
   fireColor: 0xff3a12,
   fireIntensity: 1.6,
+  /** 遠方の爆発の閃光と、真夜中の窓に差す昼の光 */
+  flashColor: 0xf4f8ff,
+  flashIntensity: 26,
+  daylightColor: 0xffe2b0,
+  daylightIntensity: 5,
+  /** 向かいの建物の、部屋の明かり */
+  neighborColor: 0xffd9a0,
+  neighborIntensity: 0.9,
+  /** ANM-21 の後に窓を走る赤い光 */
+  heatColor: 0xff2408,
+  heatIntensity: 8,
+  /** ANM-23 の後に窓の外を流れる、人の持つ明かり */
+  processionColor: 0xffc477,
+  petalColor: 0xe6a9bf,
   corridorColor: 0xa9c4d8,
   corridorIntensity: 5,
 } as const
@@ -127,7 +141,7 @@ export function createRoom(scene: Scene): Room {
   door.position.set(doorRight, 0, frontZ)
   const steel = new MeshStandardMaterial({ color: 0x3c4a4c, roughness: 0.55, metalness: 0.3 })
   box([DOOR.width, DOOR.height, 0.04], [-DOOR.width / 2, DOOR.height / 2, 0], steel, door)
-  box([0.03, 0.14, 0.05], [0.09 - DOOR.width, 1.0, -0.035], metal, door)
+  const knob = box([0.03, 0.14, 0.05], [0.09 - DOOR.width, 1.0, -0.035], metal, door)
   room.add(door)
 
   // テレビ台
@@ -142,7 +156,7 @@ export function createRoom(scene: Scene): Room {
   const bed = new Group()
   box([0.96, 0.22, 2.0], [-1.3, 0.11, -0.7], wood, bed)
   box([0.92, 0.2, 1.94], [-1.3, 0.32, -0.7], linen, bed)
-  box([0.98, 0.1, 1.3], [-1.3, 0.45, -0.37], fabric, bed)
+  const blanket = box([0.98, 0.1, 1.3], [-1.3, 0.45, -0.37], fabric, bed)
   const pillow = box([0.6, 0.12, 0.36], [-1.3, 0.47, -1.4], linen, bed)
   pillow.rotation.x = 0.12
   room.add(bed)
@@ -163,10 +177,39 @@ export function createRoom(scene: Scene): Room {
   // 窓と半開きのカーテン（奥の壁の右側）
   // 遠方被害の後は、街並みの影の向こうで空が赤く燃える
   const fire = uniform(0)
+  const daylight = uniform(0)
+  const flash = uniform(0)
+  const darkness = uniform(0)
+  const crowded = uniform(0)
+  const heat = uniform(0)
+  const procession = uniform(0)
+  const petals = uniform(0)
   const skyline = hash(floorNode(uv().x.mul(11))).mul(0.16).add(0.1)
   const burning = step(skyline, uv().y).mul(float(1).sub(uv().y).pow(1.6)).mul(fire)
   const glassMaterial = new MeshBasicNodeMaterial()
-  glassMaterial.colorNode = mix(color(MOOD.windowGlass), color(MOOD.fireColor), burning)
+  // 昼の光と閃光は、街並みの影だけを残して空を塗り替える
+  const above = step(skyline, uv().y).mul(0.75).add(0.25)
+  // 建物の窓が一部屋ずつ点く。crowded が 1 で、残らず点いた状態になる
+  const cell = uv().mul(vec2(33, 60))
+  const pane = step(0.3, fract(cell.x)).mul(step(0.42, fract(cell.y))).mul(float(1).sub(step(skyline, uv().y)))
+  const roomId = floorNode(cell.x).add(floorNode(cell.y).mul(57))
+  const lit = pane.mul(step(hash(roomId), crowded.mul(1.01).sub(0.005))).mul(hash(roomId.add(911)).mul(0.5).add(0.2))
+  const dusk = mix(color(MOOD.windowGlass), color(MOOD.fireColor), burning)
+  const night = mix(dusk, color(MOOD.neighborColor), lit).mul(float(1).sub(darkness.mul(0.93)))
+  // 通りを同じ方角へ流れていく明かりの列。3列がそれぞれの速さで歩く
+  const lane = uv().y.mul(34)
+  const street = vec2(uv().x.mul(17).add(timeNode.mul(floorNode(lane).mul(0.13).add(0.45))), lane)
+  const walker = hash(floorNode(street.x).add(floorNode(lane).mul(57)))
+  const torch = smoothstep(0.34, 0.08, fract(street).sub(0.5).length()).mul(step(walker, 0.62)).mul(step(1, lane)).mul(step(lane, 4))
+  const walked = mix(night, color(MOOD.processionColor), torch.mul(procession))
+  // 下から上へ舞う花びら
+  const drift = vec2(uv().x.mul(10).add(sin(uv().y.mul(7).add(timeNode.mul(0.7))).mul(0.5)).add(timeNode.mul(0.3)), uv().y.mul(16).add(100).sub(timeNode.mul(0.8).mod(100)))
+  const petal = hash(floorNode(drift.x).add(floorNode(drift.y).mul(131)))
+  const blossom = smoothstep(0.3, 0.2, fract(drift).sub(0.5).mul(vec2(1, 1.5)).length()).mul(step(petal, 0.16))
+  const strewn = mix(walked, color(MOOD.petalColor).mul(petal.mul(3).add(0.35)), blossom.mul(petals))
+  const noon = mix(strewn, color(MOOD.daylightColor), daylight.mul(above))
+  const scorched = mix(noon, color(MOOD.heatColor).mul(1.6), heat.mul(above))
+  glassMaterial.colorNode = mix(scorched, color(MOOD.flashColor).mul(3), flash.mul(above))
   const glass = new Mesh(new PlaneGeometry(WINDOW.width, WINDOW.height), glassMaterial)
   glass.position.set(WINDOW.x, WINDOW.y, ROOM.backZ + 0.01)
   room.add(glass)
@@ -201,6 +244,9 @@ export function createRoom(scene: Scene): Room {
   const erosionTint = new Color(MOOD.erosionTint)
   const windowColor = new Color(MOOD.windowColor)
   const fireColor = new Color(MOOD.fireColor)
+  const daylightColor = new Color(MOOD.daylightColor)
+  const flashColor = new Color(MOOD.flashColor)
+  const heatColor = new Color(MOOD.heatColor)
   const ambient = new HemisphereLight(MOOD.ambientSky, MOOD.ambientGround, MOOD.ambientIntensity)
   const windowLight = new PointLight(MOOD.windowColor, MOOD.windowIntensity, 4, 2)
   windowLight.position.set(1.4, 1.7, ROOM.backZ + 0.35)
@@ -221,12 +267,33 @@ export function createRoom(scene: Scene): Room {
       ambient.groundColor.copy(ambientGround).lerp(erosionTint, redness * 0.3)
       lampLight.intensity = MOOD.lampIntensity * atmosphere.lamp
       shade.color.copy(shadeColor).multiplyScalar(0.03 + 0.97 * atmosphere.lamp)
-      glass.visible = atmosphere.breakIn === null
+      glass.visible = atmosphere.breakIn === null && atmosphere.peeper === null && atmosphere.paleFace === null
       outside.visible = !glass.visible
       fire.value = atmosphere.fire
-      windowLight.color.copy(windowColor).lerp(fireColor, atmosphere.fire)
-      windowLight.intensity = MOOD.windowIntensity + (MOOD.fireIntensity - MOOD.windowIntensity) * atmosphere.fire
-      door.rotation.y = atmosphere.door * 1.75
+      daylight.value = atmosphere.daylight
+      flash.value = atmosphere.flash
+      darkness.value = atmosphere.darkness
+      crowded.value = atmosphere.crowded
+      heat.value = atmosphere.heat
+      procession.value = atmosphere.procession
+      petals.value = atmosphere.petals
+      // 下から押されるように、布団の上面だけが持ち上がる
+      blanket.scale.y = 1 + atmosphere.bedSwell * 0.7
+      windowLight.color
+        .copy(windowColor)
+        .lerp(fireColor, atmosphere.fire)
+        .lerp(daylightColor, atmosphere.daylight)
+        .lerp(heatColor, atmosphere.heat)
+        .lerp(flashColor, atmosphere.flash)
+      windowLight.intensity =
+        MOOD.windowIntensity * (1 - 0.95 * atmosphere.darkness) +
+        MOOD.neighborIntensity * atmosphere.crowded +
+        (MOOD.fireIntensity - MOOD.windowIntensity) * atmosphere.fire +
+        MOOD.daylightIntensity * atmosphere.daylight +
+        MOOD.heatIntensity * atmosphere.heat +
+        MOOD.flashIntensity * atmosphere.flash
+      door.rotation.y = atmosphere.door * 1.75 + atmosphere.doorShake * 0.012
+      knob.rotation.z = atmosphere.knob * 1.25
       corridorLight.intensity = MOOD.corridorIntensity * atmosphere.door
     },
   }

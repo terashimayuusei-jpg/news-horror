@@ -4,6 +4,7 @@ import {
   DoubleSide,
   Group,
   HemisphereLight,
+  MeshBasicNodeMaterial,
   MeshStandardNodeMaterial,
   PerspectiveCamera,
   PlaneGeometry,
@@ -12,21 +13,31 @@ import {
 } from 'three/webgpu'
 import { ANCHOR_MOTION, ANOMALY_TIMING } from './broadcastConfig.ts'
 import { addMesh, clamp01, createSpot, glow, mergeStatic, smooth, type SurfaceLibrary, worldBox } from './kit.ts'
-import { type AnchorModel, createAnchorModel } from './models/people.ts'
+import { type AnchorModel, type AnchorPose, createAnchorModel, createFacelessFigure } from './models/people.ts'
+import { createDrips } from './models/phenomena.ts'
 import { createPicture } from './textures.ts'
-import { speechLevel } from './tvCanvas.ts'
+import { type CanvasPoint, speechLevel, type TvEffect } from './tvCanvas.ts'
 
 export interface StudioState {
   time: number
-  /** 異形化の経過秒。正常時は null */
-  distortSeconds: number | null
+  /** 枠が始まってからの秒数 */
+  effectSeconds: number
+  effect: TvEffect | null
+  /** 視聴者の視線の向き（-1〜1、右と上が正） */
+  viewer: CanvasPoint
 }
 
 export interface Studio {
   scene: Scene
   camera: PerspectiveCamera
-  update(state: StudioState): void
+  /** 撮影したキャスターの姿勢を返す（同じ顔のリポーターが真似るため） */
+  update(state: StudioState): AnchorPose
 }
+
+/** 2人並ぶときの、中央からのずれ（m） */
+const TWIN_OFFSET = 0.31
+/** 人影が最初に立つ、壁際の位置（肩に手を置く位置からのずれ） */
+const GHOST_FAR = [0.12, 0, -1.15] as const
 
 /** 番組セット。背面の大型モニター・発光パネル・机。 */
 function createSet(library: SurfaceLibrary): Group {
@@ -130,12 +141,26 @@ export function createStudio(library: SurfaceLibrary, aspect: number): Studio {
   const anchor: AnchorModel = createAnchorModel(library)
   scene.add(anchor.object)
 
+  // 異変で現れるもの。普段は隠しておく
+  const twin = createAnchorModel(library)
+  const ghost = createFacelessFigure(library)
+  const drips = createDrips(
+    [
+      [-0.045, 1.5, 0.108], [0.03, 1.505, 0.11], [0.062, 1.49, 0.085], [0, 1.352, 0.098], [-0.086, 1.4, 0.01],
+      [0.086, 1.41, 0.01], [-0.2, 1.13, 0.07], [0.19, 1.14, 0.07], [-0.235, 0.93, 0.09], [0.235, 0.94, 0.09], [0.01, 0.96, 0.15],
+    ],
+    0.785,
+  )
+  const censor = addMesh(scene, new PlaneGeometry(0.2, 0.235), new MeshBasicNodeMaterial({ color: 0x000000 }))
+  censor.castShadow = false
+  scene.add(twin.object, ghost.object, drips.mesh)
+
   // 三点照明: 正面やや上の主光源、反対側の補助光、背後からの縁取り
   scene.add(new HemisphereLight(0xbcd0ff, 0x3a3430, 0.75))
   const key = createSpot(scene, 0xfff1e2, 19, [-1.5, 2.9, 2.7], [0, 1.25, 0], 0.5, 12)
   key.shadow.radius = 6
-  createSpot(scene, 0xdce8ff, 8, [2.1, 2.2, 2.6], [0, 1.25, 0], 0.55, 12, false)
-  createSpot(scene, 0xb8ccff, 13, [1.3, 3, -1.6], [0, 1.35, 0], 0.5, 9)
+  const fill = createSpot(scene, 0xdce8ff, 8, [2.1, 2.2, 2.6], [0, 1.25, 0], 0.55, 12, false)
+  const rim = createSpot(scene, 0xb8ccff, 13, [1.3, 3, -1.6], [0, 1.35, 0], 0.5, 9)
   createSpot(scene, 0xffffff, 8, [-1.5, 3, -1.5], [0, 1.35, 0], 0.5, 9, false)
   // 天板からの照り返し。顎の下の影を和らげる
   const bounce = new PointLight(0xffeedd, 1.1, 4)
@@ -144,16 +169,19 @@ export function createStudio(library: SurfaceLibrary, aspect: number): Studio {
   const wash = new PointLight(0x3a74ff, 5, 7)
   wash.position.set(0, 0.6, -1.2)
   scene.add(wash)
+  const lights = [key, fill, rim, bounce, wash].map((light) => ({ light, intensity: light.intensity }))
 
   const camera = new PerspectiveCamera(18.8, aspect, 0.1, 40)
   let nextBlink: number = ANCHOR_MOTION.blinkMinInterval
   let mouth = 0
   let previous = 0
+  /** 2人目が遅れて真似るための、直近の姿勢 */
+  let history: { time: number; pose: AnchorPose }[] = []
 
   return {
     scene,
     camera,
-    update({ time, distortSeconds }) {
+    update({ time, effectSeconds, effect, viewer }) {
       const delta = Math.min(Math.max(time - previous, 0), 0.1)
       previous = time
       if (time >= nextBlink + ANCHOR_MOTION.blinkSeconds) {
@@ -163,20 +191,55 @@ export function createStudio(library: SurfaceLibrary, aspect: number): Studio {
       const blink = time >= nextBlink ? Math.sin(((time - nextBlink) / ANCHOR_MOTION.blinkSeconds) * Math.PI) : 0
       // 音節ごとに開き具合を変え、口が目標へ遅れて追いつくようにする
       mouth += (speechLevel(time) - mouth) * (1 - Math.exp(-delta * 26))
-      const warp = distortSeconds === null
-        ? 0
-        : smooth(0, 1, clamp01((distortSeconds - ANOMALY_TIMING.anchorDelay) / ANOMALY_TIMING.anchorSeconds))
-      anchor.setPose({
+      const { anchorDelay, anchorSeconds, stareDelay, stareSeconds, twinLag, ghostAppear, ghostTouch, ghostFlickerSeconds } = ANOMALY_TIMING
+      const warp = effect === 'distortedAnchor' ? smooth(0, 1, clamp01((effectSeconds - anchorDelay) / anchorSeconds)) : 0
+      const stare = effect === 'stareAnchor' ? smooth(stareDelay, stareDelay + stareSeconds, effectSeconds) : 0
+      // 普段はときどき手元の原稿へ目を落とす
+      const { scriptInterval, scriptSeconds } = ANCHOR_MOTION
+      const script = time % scriptInterval
+      const reading = smooth(0, 0.3, script) * (1 - smooth(scriptSeconds - 0.3, scriptSeconds, script)) * (1 - warp) * (effect === 'stareAnchor' ? 0 : 1)
+      const sway = (Math.sin(time * 1.7) * 0.022 + Math.sin(time * 0.6) * 0.02 + mouth * 0.012) * (1 - warp * 0.7) + 0.03
+      const pose: AnchorPose = {
         breath: Math.sin((time * Math.PI * 2) / ANCHOR_MOTION.breathSeconds),
-        blink: blink * (1 - warp),
+        // 見つめている間は瞬きをせず、目を見開く
+        blink: Math.max(blink, reading * 0.45) * (1 - warp) * (1 - stare) - stare * 0.75,
         mouth: mouth * (1 - warp),
         warp,
-        gaze: Math.sin(time * 0.37) * 0.25,
-        nod: (Math.sin(time * 1.7) * 0.022 + Math.sin(time * 0.6) * 0.02 + mouth * 0.012) * (1 - warp * 0.7) + 0.03,
-        turn: Math.sin(time * 0.43) * 0.05 * (1 - warp),
-      })
+        gaze: Math.sin(time * 0.37) * 0.25 * (1 - stare) + viewer.x * 1.5 * stare,
+        gazeY: viewer.y * stare - reading,
+        soak: effect === 'soakedAnchor' ? 1 : 0,
+        nod: sway * (1 - stare) + reading * 0.15 - viewer.y * 0.14 * stare,
+        turn: Math.sin(time * 0.43) * 0.05 * (1 - warp) * (1 - stare) + viewer.x * 0.3 * stare,
+      }
+      anchor.setPose(pose)
+
+      twin.object.visible = effect === 'twinAnchor'
+      anchor.object.position.x = twin.object.visible ? -TWIN_OFFSET : 0
+      twin.object.position.x = TWIN_OFFSET
+      history = history.filter((entry) => entry.time > time - twinLag - 0.2 && entry.time < time)
+      history.push({ time, pose })
+      twin.setPose((history.findLast((entry) => entry.time <= time - twinLag) ?? history[0]).pose)
+
+      // 照明が落ちるたびに、人影の位置が変わっている
+      const haunted = effect === 'studioGhost'
+      const touching = effectSeconds >= ghostTouch
+      ghost.object.visible = haunted && effectSeconds >= ghostAppear
+      if (touching) ghost.object.position.set(0, 0, 0)
+      else ghost.object.position.set(...GHOST_FAR)
+      ghost.object.rotation.z = Math.sin(time * 0.8) * 0.004
+      ghost.setReach(touching)
+      const cut = haunted && [ghostAppear, ghostTouch].some((at) => Math.abs(effectSeconds - at) < ghostFlickerSeconds / 2)
+      const dim = cut ? 0.05 : haunted && effectSeconds > ghostAppear ? 0.78 + 0.08 * Math.sin(time * 31) * Math.sin(time * 7) : 1
+      for (const { light, intensity } of lights) light.intensity = intensity * dim
+
+      drips.update(effect === 'soakedAnchor' ? time : null)
+
+      // 黒塗りは顔の動きに合わせて付いていく
+      censor.visible = effect === 'censoredAnchor'
+      censor.position.set(anchor.head.position.x + pose.turn * 0.09, anchor.head.position.y - 0.012 - pose.nod * 0.09, 0.17)
       camera.position.set(Math.sin(time * 0.31) * 0.006, 1.36 + Math.sin(time * 0.23) * 0.004, 3.35)
       camera.lookAt(0, 1.272, 0)
+      return pose
     },
   }
 }

@@ -2,6 +2,7 @@ import {
   AmbientLight,
   BackSide,
   Color,
+  CylinderGeometry,
   DirectionalLight,
   FogExp2,
   Group,
@@ -14,12 +15,39 @@ import {
   PointLight,
   Scene,
   SphereGeometry,
+  type Texture,
 } from 'three/webgpu'
-import { color, float, mix, mx_fractal_noise_float, positionLocal, smoothstep, time as timeNode, vec3 } from 'three/tsl'
-import { ANOMALY_TIMING } from './broadcastConfig.ts'
-import { addCable, addMesh, clamp01, createSpot, FieldCamera, freezeShadows, markDynamic, mergeStatic, type SurfaceLibrary, type Vec3, worldBox } from './kit.ts'
+import {
+  color,
+  float,
+  fract,
+  mix,
+  mx_cell_noise_float,
+  mx_fractal_noise_float,
+  positionLocal,
+  smoothstep,
+  time as timeNode,
+  uniform,
+  vec3,
+} from 'three/tsl'
+import { ANOMALY_TIMING, QUALITY } from './broadcastConfig.ts'
+import { addCable, addMesh, clamp01, type CameraSet, createSpot, type Cut, FieldCamera, freezeShadows, glow, markDynamic, mergeStatic, smooth, type SurfaceLibrary, type Vec3, worldBox } from './kit.ts'
 import { createCity } from './models/city.ts'
-import { createBareTree, createBrokenBench, createParkFence } from './models/park.ts'
+import {
+  createApartment,
+  createBalloonLight,
+  createBridge,
+  createGantry,
+  createPlatform,
+  createRiverWater,
+  createTelescope,
+  createWaterGauge,
+  createWorkTruck,
+  OWN_WINDOW,
+} from './models/infrastructure.ts'
+import { createBareTree, createBrokenBench, createCapybara, createMemorial, createParkFence } from './models/park.ts'
+import { createPedestrian, type PedestrianModel, TURNING_PEDESTRIAN } from './models/people.ts'
+import { createLensPrints, createMeteor, createMushroomCloud } from './models/phenomena.ts'
 import type { ZombieFactory } from './models/zombie.ts'
 import {
   addPowerLines,
@@ -37,15 +65,19 @@ import {
   updateRain,
   type WetGround,
 } from './models/street.ts'
-import type { SceneId } from './newsFeed.ts'
+import type { SceneId, ShotId } from './newsFeed.ts'
+import type { TvEffect } from './tvCanvas.ts'
 
 export interface FieldState {
   time: number
-  /** 枠が始まってからの秒数 */
-  slotSeconds: number
-  zombie: boolean
+  cut: Cut
+  /** 今の異変が現れてからの秒数 */
+  effectSeconds: number
+  shot: ShotId | null
+  effect: TvEffect | null
 }
 
+/** view は放送に出ているカメラ。view・exposure・saturation は、カット割り・構図・異変に応じて update が切り替える。 */
 export interface FieldScene {
   scene: Scene
   view: FieldCamera
@@ -58,18 +90,43 @@ export interface FieldScene {
   dispose(): void
 }
 
+interface Sky {
+  /** いずれも 0〜1。day: 真昼の青空 / stars: 星 / blaze: 地平から広がる炎の色 */
+  set(levels: { day?: number; stars?: number; blaze?: number }): void
+}
+
 /** 街明かりで下側が染まった、雲のある夜空。 */
-function addSky(scene: Scene, zenith: number, horizon: number, cloud: number): void {
+function addSky(scene: Scene, zenith: number, horizon: number, cloud: number): Sky {
+  const day = uniform(0)
+  const stars = uniform(0)
+  const blaze = uniform(0)
   const material = new MeshBasicNodeMaterial({ side: BackSide, fog: false, depthWrite: false })
   const direction = positionLocal.normalize()
   const up = direction.y.max(0)
   const base = mix(color(horizon), color(zenith), smoothstep(0, 0.42, up))
   const noise = mx_fractal_noise_float(vec3(direction.x.mul(3), up.mul(9), direction.z.mul(3)).add(vec3(timeNode.mul(0.006), 0, 0)), 5)
   const clouds = smoothstep(-0.05, 0.55, noise).mul(cloud).mul(float(1).sub(up))
-  material.colorNode = base.add(color(horizon).mul(clouds))
+  // 星は方角を細かい升目に分け、ごく一部の升目の中心にだけ置く
+  const cell = direction.mul(170)
+  const seed = mx_cell_noise_float(cell)
+  const star = smoothstep(0.965, 1, seed)
+    .mul(smoothstep(0.34, 0.05, fract(cell).sub(0.5).length()))
+    .mul(float(1).sub(clouds.min(1)))
+    .mul(stars)
+  const night = base.add(color(horizon).mul(clouds)).add(vec3(0.8, 0.9, 1.1).mul(star).mul(1.6))
+  const burning = night.add(color(0xff5a1c).mul(blaze).mul(smoothstep(0.75, 0, up)).mul(clouds.mul(0.8).add(0.35)))
+  const noon = mix(mix(color(0x86b4dc), color(0x2f74c4), smoothstep(0, 0.5, up)), color(0xffffff), clouds.min(1).mul(0.7))
+  material.colorNode = mix(burning, noon, day)
   const sky = new Mesh(new SphereGeometry(700, 48, 24), material)
   sky.renderOrder = -1
   scene.add(sky)
+  return {
+    set(levels) {
+      day.value = levels.day ?? 0
+      stars.value = levels.stars ?? 0
+      blaze.value = levels.blaze ?? 0
+    },
+  }
 }
 
 function baseScene(fogColor: number, density: number): Scene {
@@ -86,11 +143,17 @@ function flicker(time: number, seed: number): number {
   return Math.sin(time * 43 + seed) * Math.sin(time * 17) > -0.1 ? 1 : 0.15
 }
 
-/** NRM-01 / ANM-26: 屋上から見た市街地。office は高層ビル街。 */
+/** 0→1→0 と変わる閃光。at に始まり、seconds かけて消える。 */
+function flash(seconds: number, at: number, fade: number): number {
+  return smooth(at, at + 0.07, seconds) * (1 - smooth(at + fade * 0.3, at + fade, seconds))
+}
+
+/** NRM-01 / 04 / 05・ANM-02 / 03 / 26 ほか: 屋上から見た市街地。office は高層ビル街。 */
 function createCityScene(library: SurfaceLibrary, office: boolean): FieldScene {
   const scene = baseScene(office ? 0x1a2030 : 0x232430, office ? 0.0036 : 0.0042)
-  addSky(scene, 0x04060d, office ? 0x3a3b4e : 0x4c3f48, 0.9)
-  scene.add(new HemisphereLight(0x55689a, 0x7a5638, 2.1))
+  const sky = addSky(scene, 0x04060d, office ? 0x3a3b4e : 0x4c3f48, 0.9)
+  const ambient = new HemisphereLight(0x55689a, 0x7a5638, 2.1)
+  scene.add(ambient)
   const moon = new DirectionalLight(0x8fa8d8, 0.7)
   moon.position.set(-120, 160, 60)
   scene.add(moon)
@@ -110,27 +173,124 @@ function createCityScene(library: SurfaceLibrary, office: boolean): FieldScene {
   work.position.set(-6, eye + 1.5, 22)
   scene.add(work)
 
-  const view = office
-    ? new FieldCamera(34, [0, eye, 24], [-6, 50, -140], 0.7)
-    : new FieldCamera(36, [0, eye, 24], [-4, 31, -140], 0.7)
-  return {
+  if (office) {
+    const views: CameraSet = [
+      new FieldCamera(34, [0, eye, 24], [-6, 50, -140], 0.7),
+      new FieldCamera(20, [7, eye + 0.4, 21], [-16, 47, -140], 0.5),
+      new FieldCamera(44, [-13, eye + 0.3, 23.6], [8, 44, -140], 0.7),
+    ]
+    const field: FieldScene = {
+      scene,
+      view: views[0],
+      exposure: 1.15,
+      saturation: 1,
+      update({ time, cut }) {
+        field.view = views[cut.camera]
+        field.view.update(time, cut.seconds)
+        city.update(time)
+      },
+      dispose() {},
+    }
+    return field
+  }
+
+  // 望遠鏡ごしに夜空を見上げる構図
+  const telescope = markDynamic(createTelescope(library))
+  mergeStatic(telescope)
+  telescope.position.set(0.72, eye - 1.62, 19.4)
+  scene.add(telescope)
+  const observing = new PointLight(0xffb48a, 0, 6)
+  observing.position.set(0.1, eye + 0.6, 20.6)
+  scene.add(observing)
+  const cityViews: CameraSet = [
+    new FieldCamera(36, [0, eye, 24], [-4, 31, -140], 0.7),
+    new FieldCamera(25, [8, eye + 0.5, 21], [-6, 34, -140], 0.5),
+    new FieldCamera(46, [-13, eye + 0.2, 23.6], [2, 32, -140], 0.7),
+  ]
+  const skyViews: CameraSet = [
+    new FieldCamera(46, [2.2, eye + 0.2, 23.7], [-10, 74, -140], 0.5),
+    new FieldCamera(40, [1.7, eye - 0.7, 22.2], [-32, 84, -140], 0.4),
+    new FieldCamera(56, [3.4, eye + 0.5, 23.8], [-36, 66, -140], 0.6),
+  ]
+
+  const cloud = createMushroomCloud()
+  cloud.object.position.set(-9, 0, -250)
+  const meteor = createMeteor()
+  meteor.object.scale.setScalar(44)
+  scene.add(cloud.object, meteor.object)
+  // 爆発と隕石が街を照らす光
+  const blaze = new DirectionalLight(0xff8038, 0)
+  blaze.position.set(-40, 120, -40)
+  scene.add(blaze)
+
+  const windows: { material: MeshStandardNodeMaterial; intensity: number }[] = []
+  city.object.traverse((part) => {
+    if (part instanceof Mesh && part.material instanceof MeshStandardNodeMaterial && part.material.emissiveMap) {
+      windows.push({ material: part.material, intensity: part.material.emissiveIntensity })
+    }
+  })
+  const fog = new FogExp2(0x232430, 0.0042)
+  scene.fog = fog
+  const [fogNight, fogFire] = [new Color(0x232430), new Color(0x6b2a14)]
+  const [skyNight, skyFire] = [new Color(0x55689a), new Color(0xc06038)]
+
+  const field: FieldScene = {
     scene,
-    view,
-    exposure: office ? 1.15 : 1.3,
+    view: cityViews[0],
+    exposure: 1.3,
     saturation: 1,
-    update({ time, slotSeconds }) {
-      view.update(time, slotSeconds)
+    update({ time, cut, effectSeconds: t, shot, effect }) {
+      const upward = shot === 'sky'
+      field.view = (upward ? skyViews : cityViews)[cut.camera]
+      field.view.update(time, cut.seconds)
       city.update(time)
+      telescope.visible = upward
+      observing.intensity = upward ? 5 : 0
+
+      const { blastDelay, blastFlashSeconds, cloudSeconds, meteorSeconds } = ANOMALY_TIMING
+      const blasted = effect === 'mushroomCloud' && t >= blastDelay
+      cloud.setProgress(blasted ? (t - blastDelay) / cloudSeconds : null)
+      // 落下は次第に速くなり、地表へ真っ直ぐ向かう
+      const fall = effect === 'meteor' ? clamp01(t / meteorSeconds) : null
+      meteor.setProgress(fall)
+      if (fall !== null) meteor.object.position.set(-19, 262 - 226 * fall ** 1.35, -262)
+
+      const fire = blasted ? 0.55 + 0.45 * Math.exp((blastDelay - t) * 0.5) : fall === null ? 0 : fall ** 1.6 * 0.9
+      const burst = blasted ? flash(t, blastDelay, blastFlashSeconds) : fall === null ? 0 : smooth(meteorSeconds - 0.12, meteorSeconds, t)
+      sky.set({ stars: upward ? 1 : 0, blaze: fire })
+      blaze.intensity = fire * 3.2
+      ambient.color.lerpColors(skyNight, skyFire, fire * 0.7)
+      fog.color.lerpColors(fogNight, fogFire, fire * 0.8)
+      // 爆心に近い街は一斉に停電する
+      const power = blasted ? 0.12 : 1
+      for (const { material, intensity } of windows) material.emissiveIntensity = intensity * power
+      field.exposure = 1.3 + burst * 60
     },
     dispose() {},
   }
+  return field
 }
 
-/** NRM-02: 雨上がりの商店街。提灯が揺れ、路面に赤い光が伸びる。 */
+/** ANM-07 の通行人。at は立ち止まる位置（X, Z）、facing は体の向き。先頭の1人だけが振り向く。 */
+const CROWD: readonly { at: readonly [number, number]; facing: number; coat: number; umbrella: boolean }[] = [
+  { at: [0.72, 1.7], facing: 2.95, coat: TURNING_PEDESTRIAN.coat, umbrella: false },
+  { at: [-0.75, -0.3], facing: 3.3, coat: 0x5a4632, umbrella: false },
+  { at: [1.75, -0.9], facing: 0.1, coat: 0x2d3d55, umbrella: false },
+  { at: [-1.9, -2], facing: 0.25, coat: 0x6a5f55, umbrella: true },
+  { at: [0.35, -2.7], facing: 3.05, coat: 0x4c1f24, umbrella: true },
+  { at: [-0.8, -4.4], facing: -0.1, coat: 0x2a2c30, umbrella: false },
+  { at: [1.5, -4.9], facing: 3.2, coat: 0x55606a, umbrella: true },
+  { at: [-2.4, -6.2], facing: 3, coat: 0x31343c, umbrella: false },
+  { at: [0.1, -7.6], facing: 0.15, coat: 0x6b5a3c, umbrella: true },
+  { at: [-1.3, -9.4], facing: 3.3, coat: 0x28333f, umbrella: false },
+]
+
+/** NRM-02・ANM-07 / 08 / 14 / 23: 雨上がりの商店街。提灯が揺れ、路面に赤い光が伸びる。 */
 function createShoppingStreet(library: SurfaceLibrary): FieldScene {
   const scene = baseScene(0x0d0a0e, 0.022)
-  addSky(scene, 0x040509, 0x241a20, 0.5)
-  scene.add(new HemisphereLight(0x36425f, 0x3a1d12, 0.75))
+  const sky = addSky(scene, 0x040509, 0x241a20, 0.5)
+  const ambient = new HemisphereLight(0x36425f, 0x3a1d12, 0.75)
+  scene.add(ambient)
   const ground = createWetGround(library, 9, 90, 0.4, true)
   ground.object.position.z = -32
   scene.add(ground.object)
@@ -162,6 +322,7 @@ function createShoppingStreet(library: SurfaceLibrary): FieldScene {
   const cord = new MeshStandardNodeMaterial({ color: 0x0c0a09, roughness: 0.7 })
   const lanterns: { object: Group; phase: number }[] = []
   const lamps: Vec3[] = []
+  const lanternLights: PointLight[] = []
   for (let row = 0; row < 9; row++) {
     const z = -3 - row * 4
     addCable(scene, [-4.3, 5, z], [4.3, 5, z], 0.55, 0.012, cord)
@@ -179,6 +340,7 @@ function createShoppingStreet(library: SurfaceLibrary): FieldScene {
       const light = new PointLight(0xff7a48, 17, 13, 1.7)
       light.position.set(row % 2 ? 1.4 : -1.4, 3.9, z)
       scene.add(light)
+      lanternLights.push(light)
     }
     lamps.push([0, 4.2, z])
   }
@@ -189,15 +351,91 @@ function createShoppingStreet(library: SurfaceLibrary): FieldScene {
   const rain = createRain(3200, [0, 3.5, -14], [9, 8, 36], [...lamps, [-3.5, 5.4, -11.5]])
   scene.add(rain)
 
-  const view = new FieldCamera(41, [1.3, 1.55, 6.2], [-0.8, 2.5, -12])
-  return {
+  // ANM-07: 途中で歩みを止める通行人
+  const crowd = markDynamic(new Group())
+  const walkers = CROWD.map(({ at, facing, coat, umbrella }, i) => {
+    const person = createPedestrian(library, i === 0 ? TURNING_PEDESTRIAN : { coat, umbrella, detail: 56 })
+    person.object.rotation.y = facing
+    crowd.add(person.object)
+    return { person, at, facing, pace: 0.95 + ((i * 7) % 5) * 0.08 }
+  })
+  scene.add(crowd)
+  // 手前の店先からの明かり。振り向く顔を浮かび上がらせる
+  const fill = new PointLight(0xffe6c4, 0, 9, 1.6)
+  fill.position.set(2.2, 2.3, 4.9)
+  scene.add(fill)
+
+  // ANM-08: 真昼の日差し。照明の数が変わらないよう、普段は明るさ 0 で置いておく
+  const sun = new DirectionalLight(0xfff0d2, 0)
+  sun.position.set(9, 17, 0)
+  sun.target.position.set(0, 0, -12)
+  sun.castShadow = true
+  sun.shadow.mapSize.set(QUALITY.shadowMapSize, QUALITY.shadowMapSize)
+  Object.assign(sun.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, near: 0.5, far: 60 })
+  sun.shadow.bias = -0.0006
+  sun.shadow.normalBias = 0.04
+  scene.add(sun, sun.target)
+  const glowing: { material: MeshStandardNodeMaterial; intensity: number }[] = []
+  for (const { object } of lanterns) {
+    object.traverse((part) => {
+      if (part instanceof Mesh && part.material instanceof MeshStandardNodeMaterial && part.material.emissiveIntensity > 1) {
+        glowing.push({ material: part.material, intensity: part.material.emissiveIntensity })
+      }
+    })
+  }
+  const fog = new FogExp2(0x0d0a0e, 0.022)
+  scene.fog = fog
+  const [fogNight, fogDay] = [new Color(0x0d0a0e), new Color(0x8fb0c8)]
+  const [skyNight, skyDay] = [new Color(0x36425f), new Color(0xbcd8f4)]
+  const [bounceNight, bounceDay] = [new Color(0x3a1d12), new Color(0x8c8274)]
+
+  // どのカメラにも、立ち止まる通行人の先頭が映る
+  const views: CameraSet = [
+    new FieldCamera(41, [1.3, 1.55, 6.2], [-0.8, 2.5, -12]),
+    new FieldCamera(41, [2.4, 3.1, 8.2], [-1.6, 1.2, -8], 0.5),
+    new FieldCamera(30, [-0.5, 1.25, 7.4], [0.7, 2.1, -10], 0.7),
+  ]
+  const field: FieldScene = {
     scene,
-    view,
+    view: views[0],
     exposure: 1.05,
     saturation: 1.02,
-    update({ time, slotSeconds }) {
-      view.update(time, slotSeconds)
+    update({ time, cut, effectSeconds, effect }) {
+      field.view = views[cut.camera]
+      field.view.update(time, cut.seconds)
       updateRain(rain, time, 8)
+
+      const day = effect === 'midnightSun' ? 1 : 0
+      sky.set({ day })
+      sun.intensity = day * 5.2
+      ambient.intensity = 0.75 + day * 1.5
+      ambient.color.lerpColors(skyNight, skyDay, day)
+      ambient.groundColor.lerpColors(bounceNight, bounceDay, day)
+      fog.color.lerpColors(fogNight, fogDay, day)
+      fog.density = day ? 0.008 : 0.022
+      rain.visible = day === 0 && QUALITY.rainScale > 0
+      street.setLevel(1 - day)
+      for (const light of lanternLights) light.intensity = 17 * (1 - day)
+      for (const { material, intensity } of glowing) material.emissiveIntensity = intensity * (1 - day * 0.94)
+
+      crowd.visible = effect === 'frozenCrowd'
+      fill.intensity = crowd.visible ? 26 : 0
+      if (crowd.visible) {
+        const { crowdFreeze, crowdTurnDelay, crowdTurnSeconds } = ANOMALY_TIMING
+        const left = Math.max(crowdFreeze - effectSeconds, 0)
+        walkers.forEach(({ person, at, facing, pace }, i) => {
+          person.object.position.set(at[0] - Math.sin(facing) * pace * left, 0, at[1] - Math.cos(facing) * pace * left)
+          // 踏み出した姿勢のまま止まる
+          person.setWalk(i * 1.7 + 0.9 - left * pace * 5.2)
+        })
+        const turn = smooth(crowdTurnDelay, crowdTurnDelay + crowdTurnSeconds, effectSeconds)
+        const [lead] = walkers
+        // 放送に出ているカメラを見る。カメラが切り替わっても、顔はこちらを向いている
+        const { x, z } = field.view.camera.position
+        const toCamera = Math.atan2(x - lead.at[0], z - lead.at[1])
+        lead.person.turnHead(turn * (Math.PI * 2 - lead.facing + toCamera))
+        lead.person.head.setExpression({ blink: 0, mouth: 0, warp: turn * 0.1, gaze: 0 })
+      }
       for (const { object, phase } of lanterns) {
         object.rotation.z = Math.sin(time * 1.3 + phase) * 0.07 + Math.sin(time * 0.47 + phase * 0.3) * 0.05
         object.rotation.x = Math.sin(time * 1.05 + phase * 1.7) * 0.05
@@ -206,9 +444,10 @@ function createShoppingStreet(library: SurfaceLibrary): FieldScene {
     setReflectionScale: ground.setReflectionScale,
     dispose: () => ground.dispose(),
   }
+  return field
 }
 
-/** ANM-01: 防犯カメラが見下ろす住宅街。人影は左端の電柱の陰から現れる。 */
+/** NRM-06・ANM-01 / 05 / 16 / 18 / 22 / 25: 防犯カメラが見下ろす住宅街。人影は左端の電柱の陰から現れる。 */
 function createResidential(library: SurfaceLibrary, createZombie: ZombieFactory): FieldScene {
   const scene = baseScene(0x11151d, 0.026)
   addSky(scene, 0x030509, 0x171a22, 0.4)
@@ -275,20 +514,53 @@ function createResidential(library: SurfaceLibrary, createZombie: ZombieFactory)
   const rain: InstancedMesh = createRain(3600, [0, 3.6, -8], [9, 8, 30], [[-2.3, 5.1, -4.2], [2.4, 5.1, -16]])
   scene.add(rain)
 
-  const view = new FieldCamera(39, [2.6, 3.7, 5.4], [-0.5, 0.9, -6.5], 0.35)
-  return {
+  // ANM-05: 突き当たりに建つ自分のアパートを、路地から見上げる
+  const apartment = createApartment(library)
+  mergeStatic(apartment.object)
+  apartment.object.position.z = -17.6
+  scene.add(apartment.object)
+  const screenGlow = new PointLight(0x9db8e8, 0, 6, 1.8)
+  screenGlow.position.set(OWN_WINDOW.x, OWN_WINDOW.y, -16.9)
+  scene.add(screenGlow)
+
+  // どのカメラにも、左の電柱の陰から出てくる人影が映る
+  const patrolViews: CameraSet = [
+    new FieldCamera(39, [2.6, 3.7, 5.4], [-0.5, 0.9, -6.5], 0.35),
+    new FieldCamera(38, [1.5, 1.5, 4.6], [-1.3, 1.4, -7], 0.8),
+    new FieldCamera(30, [-0.6, 3.2, 7], [-1, 1, -8], 0.35),
+  ]
+  const lurkView = new FieldCamera(33, [0.7, 1.45, -7.2], [OWN_WINDOW.x, OWN_WINDOW.y - 0.15, -17.6], 1.6, 0.42, ANOMALY_TIMING.ownRoomZoomSeconds)
+  // ANM-25: 同じ建物の全景。どの部屋も明かりが消えている
+  const surveyViews: CameraSet = [
+    new FieldCamera(47, [0.4, 1.7, -6.4], [-0.2, 2.75, -17.6], 0.5),
+    new FieldCamera(44, [-0.6, 1.3, -9], [-1.2, 3.6, -17.6], 0.8),
+    new FieldCamera(28, [-1.2, 1.7, -4.8], [0.4, 2.6, -17.6], 0.5),
+  ]
+  const field: FieldScene = {
     scene,
-    view,
+    view: patrolViews[0],
     exposure: 1.15,
     saturation: 0.45,
-    update({ time, slotSeconds, zombie: visible }) {
-      view.update(time, slotSeconds)
+    update({ time, cut, effectSeconds, shot, effect }) {
+      const visible = effect === 'zombie'
+      const lurking = effect === 'ownRoom'
+      const surveying = shot === 'apartment'
+      const upward = lurking || surveying
+      field.view = lurking ? lurkView : (surveying ? surveyViews : patrolViews)[cut.camera]
+      field.view.update(time, lurking ? effectSeconds : cut.seconds)
+      field.saturation = upward ? 0.8 : 0.45
+      field.exposure = upward ? 1.6 : 1.15
+      apartment.object.visible = upward
+      // 自室の TV と同じ、不規則な明滅
+      const screen = 0.75 + 0.25 * Math.sin(time * 5.3) * Math.sin(time * 1.7) + 0.12 * Math.sin(time * 13.1)
+      apartment.setScreenLight(surveying ? null : screen)
+      screenGlow.intensity = lurking ? screen * 3 : 0
       updateRain(rain, time, 8)
       far.setLevel(flicker(time, 1))
       near.setLevel(0.94 + 0.06 * flicker(time, 4))
       // 描画の準備を済ませておくため、いない間も消さずに地面の下へ置く
-      const t = clamp01(slotSeconds / ANOMALY_TIMING.zombieApproachSeconds)
-      const walk = slotSeconds * 1.5
+      const t = clamp01(effectSeconds / ANOMALY_TIMING.zombieApproachSeconds)
+      const walk = effectSeconds * 1.5
       const lurch = Math.sin(walk * 2) * 0.05
       zombie.object.position.set(-3.38 + t * 2.05, visible ? 0 : -50, -5.3 + t * 3.1 + lurch)
       zombie.object.rotation.y = 0.42
@@ -297,9 +569,105 @@ function createResidential(library: SurfaceLibrary, createZombie: ZombieFactory)
     setReflectionScale: ground.setReflectionScale,
     dispose: () => ground.dispose(),
   }
+  return field
 }
 
-/** ANM-15: 街灯に照らされた、壊れたベンチと規制コーンだけの公園。 */
+/** ヘルメットと反射材を着けた、立ち姿の人物。工事の作業員と防災訓練の参加者に使う。 */
+function createHelmetedPerson(library: SurfaceLibrary, coat: number): PedestrianModel {
+  const person = createPedestrian(library, { coat, umbrella: false, detail: 40 })
+  person.setWalk(0.4)
+  addMesh(person.object, new CylinderGeometry(0.207, 0.207, 0.06, 32, 1, true), glow(0xe8f0d8, 0.5), [0, 1.12, 0]).scale.z = 0.72
+  addMesh(person.object, new SphereGeometry(0.125, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), library.material('paintedMetal', 0xe4e6e4), [0, 1.67, -0.005])
+  return person
+}
+
+/** ANM-17: 防災訓練の受付テントと参加者。 */
+function createDrill(library: SurfaceLibrary): Group {
+  const drill = new Group()
+  const canvas = library.material('suit', 0xe6e8ea)
+  const pole = library.material('paintedMetal', 0xa8aeb2, 0.6)
+  const [x, z, w, d] = [0.1, -2.6, 3.4, 2]
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) addMesh(drill, worldBox(0.05, 2.1, 0.05), pole, [x + (sx * w) / 2, 1.05, z + (sz * d) / 2])
+  const slope = 0.42
+  for (const s of [-1, 1]) {
+    addMesh(drill, worldBox(w + 0.2, 0.03, d / 2 / Math.cos(slope) + 0.06), canvas, [x, 2.1 + (Math.tan(slope) * d) / 4, z + (s * d) / 4], [s * slope, 0, 0])
+  }
+  addMesh(drill, worldBox(w + 0.2, 0.24, 0.03), library.material('suit', 0x2c5fa8), [x, 2.0, z + d / 2 + 0.03])
+  addMesh(drill, worldBox(2.2, 0.05, 0.6), library.material('paintedMetal', 0xc9c6bb), [x, 0.72, z + 0.35])
+  for (const s of [-1, 1]) addMesh(drill, worldBox(0.05, 0.7, 0.5), pole, [x + s * 1, 0.35, z + 0.35])
+  // 備蓄品の箱
+  const carton = library.material('suit', 0xb98f5e)
+  for (const [bx, by, bz, turn] of [[-0.7, 0.88, 0.3, 0.1], [-0.3, 0.88, 0.4, -0.2], [0.75, 0.88, 0.3, 0.05], [1.95, 0.15, 0.7, 0.3], [2, 0.45, 0.72, 0.15]] as const) {
+    addMesh(drill, worldBox(0.36, 0.28, 0.3, 0.8), carton, [x + bx, by, z + bz], [0, turn, 0])
+  }
+  for (const [px, pz, facing, coat] of [[-1.15, -0.5, 2.5, 0x4a5a6e], [-0.35, -0.75, 3.5, 0x6a5f55], [0.95, -0.4, 3.9, 0x4c1f24], [-0.55, -2.95, 0.2, 0xe07a1c], [0.6, -2.9, -0.2, 0xe07a1c]] as const) {
+    const person = createHelmetedPerson(library, coat)
+    person.setWalk(0)
+    person.object.position.set(px, 0, pz)
+    person.object.rotation.y = facing
+    drill.add(person.object)
+  }
+  mergeStatic(drill)
+  return markDynamic(drill)
+}
+
+/** ANM-28: 柵で囲った寝床に、カピバラの親子がいる獣舎。 */
+function createZoo(library: SurfaceLibrary): { object: Group; update(time: number): void } {
+  const object = markDynamic(new Group())
+  const set = new Group()
+  const fence = createParkFence(library, 8)
+  fence.position.set(0, 0, -1.9)
+  set.add(fence)
+  // 敷き藁と、木の寝小屋・水桶
+  const straw = library.material('soil', 0xe8c878)
+  addMesh(set, new CylinderGeometry(1.5, 1.6, 0.05, 40), straw, [-0.1, 0.02, -0.3]).scale.z = 0.62
+  const wood = library.material('wood', 0xb98f62)
+  addMesh(set, worldBox(1.5, 0.06, 1, 0.9), wood, [-1.15, 0.98, -1.25], [0.16, 0, 0])
+  for (const x of [-1.8, -0.5]) addMesh(set, worldBox(0.06, 0.95, 0.85, 0.9), wood, [x, 0.47, -1.25])
+  addMesh(set, worldBox(1.3, 0.95, 0.05, 0.9), wood, [-1.15, 0.47, -1.65])
+  addMesh(set, new CylinderGeometry(0.24, 0.2, 0.16, 28), library.material('paintedMetal', 0x8d979b, 0.6), [0.95, 0.08, 0.1])
+  mergeStatic(set)
+  object.add(set)
+
+  const family = ([[-0.25, -0.45, 0.75, 1], [0.28, 0.2, -0.5, 0.42], [-0.42, 0.32, 0.35, 0.38]] as const).map(([x, z, turn, scale], i) => {
+    const animal = createCapybara(library)
+    animal.object.position.set(x, 0.04, z)
+    animal.object.rotation.y = turn
+    animal.object.scale.setScalar(scale)
+    object.add(animal.object)
+    return { ...animal, turn, phase: i * 2.1 }
+  })
+  return {
+    object,
+    update(time) {
+      for (const { head, phase } of family) {
+        // ときどき鼻先を下げ、辺りを嗅ぐ
+        head.rotation.x = 0.1 + 0.16 * Math.max(0, Math.sin(time * 0.55 + phase)) + 0.02 * Math.sin(time * 5 + phase)
+        head.rotation.y = Math.sin(time * 0.37 + phase) * 0.18
+      }
+    },
+  }
+}
+
+/** ANM-30: 慰霊碑へ頭を垂れる、喪服の参列者。 */
+function createMourning(library: SurfaceLibrary): Group {
+  const mourning = markDynamic(new Group())
+  const memorial = createMemorial(library)
+  memorial.position.set(-0.2, 0, -2.3)
+  mourning.add(memorial)
+  for (const [x, z, facing] of [[-1.75, -0.7, 2.6], [-1.3, 0.35, 2.75], [1.05, -0.65, 3.7], [1.6, 0.2, 3.65]] as const) {
+    const person = createPedestrian(library, { coat: 0x1b1c20, umbrella: false, detail: 48 })
+    person.stand()
+    person.head.group.rotation.x = 0.5
+    person.object.position.set(x, 0, z)
+    person.object.rotation.y = facing
+    mourning.add(person.object)
+  }
+  mergeStatic(mourning)
+  return mourning
+}
+
+/** ANM-15 / 17 / 28 / 30: 街灯に照らされた公園。壊れたベンチだけの構図と、防災訓練・獣舎・慰霊碑の構図がある。 */
 function createPark(library: SurfaceLibrary): FieldScene {
   const scene = baseScene(0x161b24, 0.03)
   addSky(scene, 0x070a12, 0x30333e, 0.7)
@@ -310,17 +678,18 @@ function createPark(library: SurfaceLibrary): FieldScene {
   // 石畳の園路
   addMesh(scene, worldBox(60, 0.03, 2.1, 1.5), library.material('blockWall', 0xb4aea2), [0, 0.005, 2.1])
 
+  const damaged = new Group()
   const bench = createBrokenBench(library)
   bench.position.set(-0.1, 0, -0.5)
   bench.rotation.y = 0.22
-  scene.add(bench)
+  damaged.add(bench)
   // ベンチの左右を囲い、正面は空けて壊れ方が見えるようにする
   const cones: readonly (readonly [number, number])[] = [[-1.55, 0.75], [-1.75, -1.1], [1.45, 0.75], [1.8, -1.1]]
   for (const [x, z] of cones) {
     const cone = createTrafficCone(library)
     cone.position.set(x, 0, z)
     cone.rotation.y = x
-    scene.add(cone)
+    damaged.add(cone)
   }
   for (const i of [0, 2]) {
     const [x0, z0] = cones[i]
@@ -328,8 +697,13 @@ function createPark(library: SurfaceLibrary): FieldScene {
     const bar = createConeBar(Math.hypot(x1 - x0, z1 - z0))
     bar.position.set((x0 + x1) / 2, 0.66, (z0 + z1) / 2)
     bar.rotation.y = -Math.atan2(z1 - z0, x1 - x0)
-    scene.add(bar)
+    damaged.add(bar)
   }
+  mergeStatic(damaged)
+  const drill = createDrill(library)
+  const zoo = createZoo(library)
+  const mourning = createMourning(library)
+  scene.add(markDynamic(damaged), drill, zoo.object, mourning)
 
   for (const [x, z, h, seed] of [[-3.6, -3.4, 8, 1], [3.2, -5.5, 9, 2], [-7.5, -9, 10, 3], [0.4, -11, 10, 4], [7.5, -10, 9, 5], [-3.4, -17, 11, 6]] as const) {
     const tree = createBareTree(library, seed, h)
@@ -363,31 +737,268 @@ function createPark(library: SurfaceLibrary): FieldScene {
   const crew = new PointLight(0xe8f0ff, 30, 16, 1.6)
   crew.position.set(1.8, 2.4, 4.6)
   scene.add(crew)
+  // 献花台の蝋燭。照明の数が変わらないよう、普段は明るさ 0 で置いておく
+  const candles = new PointLight(0xffa552, 0, 5, 1.8)
+  candles.position.set(-0.2, 1.35, -1.35)
+  scene.add(candles)
 
-  const view = new FieldCamera(33, [0.7, 1.75, 5.9], [0.05, 0.85, -0.4])
-  return {
+  const wideView = new FieldCamera(33, [0.7, 1.75, 5.9], [0.05, 0.85, -0.4])
+  const benchViews: CameraSet = [
+    wideView,
+    new FieldCamera(34, [3.3, 1.3, 3.6], [0, 0.6, -0.5]),
+    new FieldCamera(28, [-1, 0.75, 3.6], [-0.1, 0.5, -0.5], 0.8),
+  ]
+  const shotViews: Readonly<Partial<Record<ShotId, CameraSet>>> = {
+    drill: [
+      wideView,
+      new FieldCamera(36, [4, 2.1, 3], [0.1, 1.1, -1.8]),
+      new FieldCamera(30, [-2, 1.5, 4], [0.1, 1.2, -1.6], 1.2),
+    ],
+    zoo: [
+      new FieldCamera(30, [0.9, 1.15, 3.9], [0, 0.42, -0.3], 0.8),
+      new FieldCamera(28, [2.4, 1.3, 2.6], [-0.1, 0.4, -0.3], 0.8),
+      new FieldCamera(24, [-0.5, 0.6, 3.6], [0, 0.35, -0.2], 0.7),
+    ],
+    memorial: [
+      wideView,
+      new FieldCamera(36, [0.5, 2, 2.4], [-0.3, 0.9, -1.8], 0.7),
+      new FieldCamera(24, [-0.4, 1.4, 4.8], [-0.2, 1.1, -2.2], 0.6),
+    ],
+  }
+  let shown: ShotId | null = null
+  const field: FieldScene = {
     scene,
-    view,
+    view: wideView,
     exposure: 1.35,
     saturation: 0.95,
-    update({ time, slotSeconds }) {
-      view.update(time, slotSeconds)
+    update({ time, cut, shot }) {
+      field.view = ((shot && shotViews[shot]) ?? benchViews)[cut.camera]
+      field.view.update(time, cut.seconds)
       lights[1].setLevel(flicker(time, 2))
+      damaged.visible = shot === null
+      drill.visible = shot === 'drill'
+      zoo.object.visible = shot === 'zoo'
+      zoo.update(time)
+      // 追悼式は取材の照明を絞り、色味も抑える
+      const solemn = shot === 'memorial'
+      mourning.visible = solemn
+      crew.intensity = solemn ? 13 : 30
+      candles.intensity = solemn ? 1.5 + Math.sin(time * 9.1) * Math.sin(time * 5.3) * 0.25 : 0
+      field.saturation = solemn ? 0.7 : 0.95
+      // 固定した影を、置いてある物に合わせて描き直す
+      if (shot !== shown) freezeShadows(scene)
+      shown = shot
     },
     dispose() {},
   }
+  return field
 }
 
-const FACTORIES: Readonly<Record<SceneId, (library: SurfaceLibrary, createZombie: ZombieFactory) => FieldScene>> = {
-  cityNight: (library) => createCityScene(library, false),
-  office: (library) => createCityScene(library, true),
-  shoppingStreet: createShoppingStreet,
-  residential: createResidential,
-  park: createPark,
+/** NRM-03・ANM-12 / 29: 車線を絞って工事を進める高速道路。 */
+function createHighway(library: SurfaceLibrary): FieldScene {
+  const scene = baseScene(0x10131a, 0.017)
+  addSky(scene, 0x04060b, 0x2a2628, 0.6)
+  scene.add(new HemisphereLight(0x5a6c94, 0x3c3226, 1.5))
+  const road = addMesh(scene, worldBox(13, 0.2, 130, 3), library.material('asphalt', 0xa4a5a8), [0, -0.1, -55])
+  road.castShadow = false
+  const paint = new MeshStandardNodeMaterial({ ...library.get('concrete'), color: 0xe6e6e0 })
+  for (const x of [-5.6, 5.6]) addMesh(scene, worldBox(0.16, 0.01, 130), paint, [x, 0.005, -55])
+  for (let z = 4; z > -110; z -= 9) for (const x of [-1.8, 1.9]) addMesh(scene, worldBox(0.13, 0.01, 4.5), paint, [x, 0.005, z])
+  for (const side of [-1, 1]) {
+    addMesh(scene, worldBox(0.34, 0.95, 130, 2), library.material('concrete', 0xa3a29c), [side * 6.4, 0.47, -55])
+    addMesh(scene, worldBox(0.1, 2.3, 130, 2), library.material('shutter', 0x8fa0a0), [side * 6.5, 2.1, -55])
+    for (let z = 4; z > -110; z -= 4) addMesh(scene, worldBox(0.16, 3.3, 0.16), library.material('paintedMetal', 0x7d8587, 0.5), [side * 6.38, 1.65, z])
+  }
+  const gantry = createGantry(library, 13)
+  gantry.position.z = -25
+  scene.add(gantry)
+
+  const truck = createWorkTruck(library)
+  truck.object.position.set(-2.3, 0, -6.6)
+  truck.object.rotation.y = 0.1
+  scene.add(truck.object)
+  // 手前から奥へ、斜めに車線を絞るコーンの列
+  for (let i = 0; i < 9; i++) {
+    const cone = createTrafficCone(library)
+    cone.position.set(-5 + i * 0.72, 0, 0.9 - i * 1.15)
+    scene.add(cone)
+  }
+  for (let i = 0; i < 8; i++) {
+    const cone = createTrafficCone(library)
+    cone.position.set(1.2, 0, -10.5 - i * 3)
+    scene.add(cone)
+  }
+  // 反射材のベストを着た作業員
+  for (const [x, z, facing] of [[-4.3, -5.2, 1.1], [-0.2, -10.4, -0.5]] as const) {
+    const worker = createHelmetedPerson(library, 0xe07a1c)
+    worker.object.position.set(x, 0, z)
+    worker.object.rotation.y = facing
+    scene.add(worker.object)
+  }
+  for (const [x, z] of [[-5.4, -8.6], [0.4, -15]] as const) {
+    const balloon = createBalloonLight(library)
+    balloon.position.set(x, 0, z)
+    scene.add(balloon)
+    const light = new PointLight(0xfff0d8, 58, 24, 1.7)
+    light.position.set(x, 3.3, z + 0.1)
+    scene.add(light)
+  }
+  const camera = createSpot(scene, 0xe8f0ff, 130, [2.4, 4.6, 7], [-2, 0.8, -5], 0.6, 34)
+  camera.shadow.radius = 5
+  const amber = new PointLight(0xff9a20, 0, 13, 1.7)
+  amber.position.set(-2.3, 3.1, -10.4)
+  scene.add(amber)
+
+  const views: CameraSet = [
+    new FieldCamera(39, [1.9, 2.2, 6.4], [-1.9, 1.7, -7]),
+    new FieldCamera(40, [4.6, 3.8, 1.5], [-1.8, 1, -9], 0.8),
+    new FieldCamera(24, [0.2, 1.4, 8.5], [-1.4, 1.6, -10], 0.6),
+  ]
+  const field: FieldScene = {
+    scene,
+    view: views[0],
+    exposure: 1.1,
+    saturation: 0.95,
+    update({ time, cut }) {
+      field.view = views[cut.camera]
+      field.view.update(time, cut.seconds)
+      truck.update(time)
+      amber.intensity = 34 * Math.max(0, Math.sin(time * 6.5)) ** 4
+    },
+    dispose() {},
+  }
+  return field
 }
 
-export function createFieldScene(id: SceneId, library: SurfaceLibrary, createZombie: ZombieFactory): FieldScene {
-  const field = FACTORIES[id](library, createZombie)
+/** ANM-06 / 24: 護岸から見た夜の川と橋。水面だけが動く。 */
+function createRiver(library: SurfaceLibrary): FieldScene {
+  const scene = baseScene(0x141821, 0.013)
+  const sky = addSky(scene, 0x05070d, 0x2e2c34, 0.7)
+  scene.add(new HemisphereLight(0x647aa6, 0x3a3228, 1.7))
+  const bridgeZ = -17
+  const deck = 3.5
+  const water = createRiverWater(30, 120, bridgeZ)
+  scene.add(water.object)
+  for (const side of [-1, 1]) {
+    // 傾いた護岸と、その上の道
+    addMesh(scene, worldBox(6.4, 0.4, 120, 2.2), library.material('blockWall', 0x9a9a94), [side * 12, 1.7, -45], [0, 0, side * 0.68])
+    addMesh(scene, worldBox(9, 0.3, 120, 2.4), library.material('concrete', 0x86857f), [side * 18.8, deck - 0.16, -45])
+    for (let i = 0; i < 7; i++) {
+      const house = createHouse(library, { width: 7.4, depth: 7, wall: [0xb8b0a0, 0xa4aab0, 0xb9a48e][i % 3], seed: 70 + i * 2 + side, litWindows: [1, 2, 0, 3, 1, 0, 2][i] })
+      house.position.set(side * 20, deck, -4 - i * 9)
+      if (side > 0) house.rotation.y = Math.PI
+      scene.add(house)
+    }
+  }
+  const bridge = createBridge(library, 32, deck)
+  bridge.position.set(0, deck, bridgeZ)
+  scene.add(bridge)
+  const gauge = createWaterGauge(3)
+  gauge.position.set(-6.4, -0.3, bridgeZ + 1.62)
+  scene.add(gauge)
+  const post = library.material('paintedMetal', 0x5b6466, 0.5)
+  for (const [x, z, tint] of [[-7.2, bridgeZ - 1.9, 0xffd9a8], [3.6, bridgeZ - 1.9, 0xffd9a8], [-15.4, -6, 0xe6f0ff], [-15.4, -34, 0xffd9a8]] as const) {
+    addMesh(scene, worldBox(0.1, 4.6, 0.1), post, [x, deck + 2.3, z])
+    const lamp = createStreetLamp(tint, 150, 4.4, false)
+    lamp.object.position.set(x + 0.1, deck + 4.5, z + 0.1)
+    scene.add(lamp.object)
+  }
+  // 点検用の投光器が、橋と水面を照らす
+  const work = createSpot(scene, 0xe8f0ff, 900, [5, 9, 9], [-3, 1.5, bridgeZ], 0.5, 60)
+
+  // 増水した水面（deck + 0.55）より上に置く
+  const views: CameraSet = [
+    new FieldCamera(37, [2.6, 6.6, 7.5], [-2.6, 3, bridgeZ]),
+    new FieldCamera(42, [-13.6, 5.6, 1], [-2.5, 2.6, bridgeZ], 0.8),
+    new FieldCamera(22, [5, 6, 6], [-5, 2.8, bridgeZ], 0.5),
+  ]
+  const field: FieldScene = {
+    scene,
+    view: views[0],
+    exposure: 1.15,
+    saturation: 1,
+    update({ time, cut, effectSeconds, effect }) {
+      field.view = views[cut.camera]
+      field.view.update(time, cut.seconds)
+      const { riverDelay, riverSeconds } = ANOMALY_TIMING
+      const red = effect === 'redRiver'
+      const flood = red ? smooth(riverDelay, riverDelay + riverSeconds, effectSeconds) : 0
+      const surging = red ? Math.max(effectSeconds - riverDelay, 0) : 0
+      // 平常時は手前へ、異変中は加速しながら上流（奥）へ流れる
+      water.setFlow(red ? Math.min(effectSeconds, riverDelay) * 1.1 - surging * 5 : time * 1.1, red ? Math.max(flood, smooth(riverDelay, riverDelay + 2, effectSeconds) * 0.45) : 0)
+      water.object.position.y = flood * (deck + 0.55)
+      sky.set({ blaze: flood * 0.12 })
+      // 水面が投光器へ近づいても白く飛ばないようにする
+      work.intensity = 900 * (1 - flood * 0.72)
+    },
+    dispose() {},
+  }
+  return field
+}
+
+/** ANM-04 / 27: 終電後の誰もいない駅ホーム。手形は中継カメラのレンズに付く。 */
+function createStation(library: SurfaceLibrary, handprint: Texture): FieldScene {
+  const scene = baseScene(0x0c1016, 0.03)
+  addSky(scene, 0x030509, 0x1c1f27, 0.4)
+  scene.add(new HemisphereLight(0x8fa6c4, 0x6a665e, 2.6))
+  scene.add(createPlatform(library, 56))
+  const machine = createVendingMachine(library, 0xb8bcc0, 33)
+  machine.position.set(-4.3, 0, -5.4)
+  machine.rotation.y = 0.9
+  scene.add(machine)
+  const tubes = [0.6, -4.4, -9.4, -14.4, -24.4].map((z) => {
+    const light = new PointLight(0xdcecff, 22, 14, 1.6)
+    light.position.set(-1.6, 2.85, z)
+    scene.add(light)
+    return light
+  })
+
+  const views: CameraSet = [
+    new FieldCamera(41, [-0.9, 1.65, 4.6], [-1.75, 1.55, -10], 0.8),
+    new FieldCamera(40, [-5, 2.2, 3.6], [-1.4, 1.3, -8], 0.5),
+    new FieldCamera(34, [-2.2, 1.5, -4.2], [-1.4, 1.5, -14], 0.6),
+  ]
+  const prints = createLensPrints(handprint)
+  scene.add(...views.map(({ camera }) => camera))
+  views[0].camera.add(prints.object)
+  const field: FieldScene = {
+    scene,
+    view: views[0],
+    exposure: 1.45,
+    saturation: 0.85,
+    update({ time, cut, effectSeconds, effect }) {
+      field.view = views[cut.camera]
+      field.view.update(time, cut.seconds)
+      // 切り替えた先のカメラのレンズにも、同じ手形が付いている
+      if (prints.object.parent !== field.view.camera) field.view.camera.add(prints.object)
+      tubes[2].intensity = 22 * flicker(time, 6)
+      prints.update(effect === 'handprints' ? effectSeconds : null)
+    },
+    dispose() {},
+  }
+  return field
+}
+
+interface FieldResources {
+  library: SurfaceLibrary
+  createZombie: ZombieFactory
+  /** 自室の TV 画面に残る跡と共有する手形 */
+  handprint: Texture
+}
+
+const FACTORIES: Readonly<Record<SceneId, (resources: FieldResources) => FieldScene>> = {
+  cityNight: ({ library }) => createCityScene(library, false),
+  office: ({ library }) => createCityScene(library, true),
+  shoppingStreet: ({ library }) => createShoppingStreet(library),
+  residential: ({ library, createZombie }) => createResidential(library, createZombie),
+  park: ({ library }) => createPark(library),
+  highway: ({ library }) => createHighway(library),
+  river: ({ library }) => createRiver(library),
+  station: ({ library, handprint }) => createStation(library, handprint),
+}
+
+export function createFieldScene(id: SceneId, resources: FieldResources): FieldScene {
+  const field = FACTORIES[id](resources)
   // 反射の弱い素材が真っ黒に潰れないための最低限の明るさ
   field.scene.add(new AmbientLight(0x8090b0, 0.12))
   mergeStatic(field.scene)
