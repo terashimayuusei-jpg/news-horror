@@ -84,6 +84,13 @@ export const ANCHOR_MOTION = {
   scriptSeconds: 1.3,
 } as const
 
+/** 解説者の動き。瞬きや口の動きは ANCHOR_MOTION を使う。 */
+export const COMMENTATOR_MOTION = {
+  /** 指し棒でフリップを指す間隔と、その長さ（秒） */
+  pointInterval: 9,
+  pointSeconds: 3.4,
+} as const
+
 /** 異変の進み方（秒）。 */
 export const ANOMALY_TIMING = {
   zombieApproachSeconds: 18,
@@ -138,6 +145,12 @@ export const ANOMALY_TIMING = {
   /** ANM-16: 見出しが書き換わり始める時刻と、書き換わりきるまで */
   headlineDelay: 2.4,
   headlineSeconds: 1.1,
+  /** ANM-55〜57: フリップの図表が書き換わりきるまで */
+  chartSeconds: 1.6,
+  /** ANM-58: 指し棒が視聴者へ向くまで */
+  pointSeconds: 1.4,
+  /** ANM-59: まぶたが閉じるまで。閉じきった瞬間に、目と口が消える */
+  blankSeconds: 0.3,
   /** ANM-27: 扉を3度ずつ叩き始める時刻と、3度の間隔 */
   knockAt: [2.6, 6.4, 10.2, 14],
   knockGap: 0.52,

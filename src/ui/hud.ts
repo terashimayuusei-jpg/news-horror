@@ -1,9 +1,10 @@
 import { type Atmosphere, type Ending, TIMELINE } from '../anomaly/escalation.ts'
 import { ANOMALIES } from '../anomaly/anomalies.ts'
+import { COMMENTARIES } from '../broadcast/commentary.ts'
 import { CAMERA_INDEXES } from '../broadcast/kit.ts'
 import { NEWS } from '../broadcast/newsFeed.ts'
 import type { DebugCamera } from '../broadcast/tvCanvas.ts'
-import { type Game, GAME, type Phase } from '../core/gameState.ts'
+import { type Game, GAME, isScripted, type Phase } from '../core/gameState.ts'
 import type { TvClick } from '../core/input.ts'
 
 const HUD = {
@@ -159,7 +160,7 @@ export function createHud(game: Game): Hud {
       setText(
         status,
         onAir
-          ? `残り ${state.program.slice(state.slotIndex).filter(({ kind }) => kind === 'news').length} 枠　誤指摘 ${state.mistakes}/${GAME.maxMistakes}　侵食 ${state.damage.haunts.length}/${GAME.maxErosion}`
+          ? `残り ${state.program.slice(state.slotIndex).filter(isScripted).length} 枠　誤指摘 ${state.mistakes}/${GAME.maxMistakes}　侵食 ${state.damage.haunts.length}/${GAME.maxErosion}`
           : '',
       )
       setText(message, messageText())
@@ -200,7 +201,7 @@ export function createDebugPanel(
   }
   panel.append(
     info,
-    row('正常', NEWS.map(({ id }) => [id, () => game.debugPlay(id)] as const)),
+    row('正常', [...NEWS, ...COMMENTARIES].map(({ id }) => [id, () => game.debugPlay(id)] as const)),
     row('異変', ANOMALIES.map(({ id }) => [id, () => game.debugPlay(id)] as const)),
     row('連続', [1, 2, 3].map((count) => [`最大${count}回`, () => game.debugPlayMany(count)] as const)),
     row('放置', ANOMALIES.map(({ id, outcome }) => [`${outcome.kind} ${id}`, () => game.debugMiss(id)] as const)),
@@ -241,8 +242,8 @@ export function createDebugPanel(
     update() {
       const { state } = game
       const slot = game.current()
-      const anomalies = slot.kind === 'news' ? slot.anomalies : []
-      const name = slot.kind === 'news' ? slot.news.id : slot.kind
+      const anomalies = isScripted(slot) ? slot.anomalies : []
+      const name = isScripted(slot) ? slot.content.id : slot.kind
       const targets = anomalies.map((anomaly, index) => `${anomaly.id}:${anomaly.target}${index < state.solvedCount ? '(済)' : anomaly === game.activeAnomaly() ? '(出現中)' : ''}`)
       setText(
         info,

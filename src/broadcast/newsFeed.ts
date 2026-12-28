@@ -91,8 +91,8 @@ export interface Forecast {
   rain: string
 }
 
-/** ニュースの本体。NEWS に書くのは正しい内容だけで、異変は anomalies.ts の patch と effect で重ねる。 */
-export interface NewsContent {
+/** 原稿のあるパート（ニュースと解説）に共通する内容。書くのは正しい内容だけで、異変は anomalies.ts の patch と effect で重ねる。 */
+export interface ScriptContent {
   id: string
   headline: string
   /** 原稿。1文ずつ順に流れ、流れた文は戻らない。1行（全角39字）に収め、長さで異変と見分けられないようにする */
@@ -101,6 +101,10 @@ export interface NewsContent {
   corruptedTail?: string
   /** 原稿を読み終えた後に出す、各地の予想表。 */
   forecast?: readonly Forecast[]
+}
+
+/** ニュースの本体。 */
+export interface NewsContent extends ScriptContent {
   scene: SceneId
   shot?: ShotId
   caption: VideoCaption
@@ -109,7 +113,7 @@ export interface NewsContent {
 }
 
 /** 原稿を送る回数。予想表も1回に数える。 */
-export const pageCount = ({ body, forecast }: NewsContent): number => body.length + (forecast ? 1 : 0)
+export const pageCount = ({ body, forecast }: ScriptContent): number => body.length + (forecast ? 1 : 0)
 
 /** どのニュースも、異変なしで流れることも、異変が重なることもある。 */
 export const NEWS: readonly NewsContent[] = [

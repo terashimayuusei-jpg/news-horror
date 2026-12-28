@@ -1,11 +1,13 @@
 import { ANCHOR_MOTION, ANOMALY_TIMING } from './broadcastConfig.ts'
+import type { CommentaryContent } from './commentary.ts'
 import { type CameraIndex, clamp01, smooth } from './kit.ts'
 import type { Forecast, NewsContent, VideoCaption } from './newsFeed.ts'
 import { cardLevel, drawInterlude, type Interlude } from './titleCards.ts'
 
 export const TV_CANVAS_SIZE = { width: 1280, height: 720 } as const
 
-export type RegionId = 'video' | 'anchor' | 'headline' | 'body' | 'audio'
+/** chart は解説のフリップ */
+export type RegionId = 'video' | 'anchor' | 'chart' | 'headline' | 'body' | 'audio'
 
 export interface Rect {
   x: number
@@ -21,11 +23,12 @@ export interface CanvasPoint {
 
 /**
  * 画面の構成。relay: 中継や差し込み映像の右に、スタジオのワイプが出る / studio: スタジオの全画面
+ * commentary: 左に解説者、右にフリップ
  */
-export type ScreenLayout = 'relay' | 'studio'
+export type ScreenLayout = 'relay' | 'studio' | 'commentary'
 
 /** relay の画面で、描画とクリック判定が共有する領域（1280x720 基準、左上原点）。 */
-export const REGIONS: Readonly<Record<RegionId, Rect>> = {
+export const REGIONS: Readonly<Record<Exclude<RegionId, 'chart'>, Rect>> = {
   video: { x: 0, y: 0, w: 1280, h: 500 },
   anchor: { x: 812, y: 146, w: 440, h: 338 },
   headline: { x: 0, y: 500, w: 1280, h: 84 },
@@ -33,16 +36,29 @@ export const REGIONS: Readonly<Record<RegionId, Rect>> = {
   audio: { x: 1088, y: 84, w: 164, h: 48 },
 }
 
+/**
+ * 解説の画面の領域。報道の帯は出さず、スタジオの映像に、左上の題名と下の字幕だけを重ねる。
+ * 題名と字幕の周りも、広めに見出しと本文として受け付ける
+ */
+const COMMENTARY_REGIONS: Readonly<Record<'anchor' | 'chart' | 'headline' | 'body' | 'audio', Rect>> = {
+  headline: { x: 0, y: 0, w: 1070, h: 106 },
+  anchor: { x: 0, y: 106, w: 444, h: 500 },
+  chart: { x: 444, y: 106, w: 836, h: 500 },
+  body: { x: 0, y: 606, w: 1280, h: 114 },
+  audio: REGIONS.audio,
+}
+
 /** 画面の構成ごとの領域。スタジオの全画面では、見出しより上がすべてキャスターの映像になり、中継の映像はない。 */
 const LAYOUT_REGIONS: Readonly<Record<ScreenLayout, Partial<Record<RegionId, Rect>>>> = {
   relay: REGIONS,
   studio: { anchor: REGIONS.video, headline: REGIONS.headline, body: REGIONS.body, audio: REGIONS.audio },
+  commentary: COMMENTARY_REGIONS,
 }
 
 /** 重なった領域は先頭ほど優先する。 */
-const HIT_PRIORITY: readonly RegionId[] = ['audio', 'headline', 'body', 'anchor', 'video']
+const HIT_PRIORITY: readonly RegionId[] = ['audio', 'headline', 'body', 'chart', 'anchor', 'video']
 
-const FONT = '"Noto Sans JP", "BIZ UDPGothic", "Yu Gothic", "Meiryo", sans-serif'
+export const FONT = '"Noto Sans JP", "BIZ UDPGothic", "Yu Gothic", "Meiryo", sans-serif'
 
 const SCREEN = {
   clockStartSeconds: (23 * 60 + 47) * 60,
@@ -77,6 +93,20 @@ const COLOR = {
 
 /** タイトルやアイキャッチの一枚絵（titleCards.ts）に渡す見た目。 */
 const CARD_STYLE = { ...TV_CANVAS_SIZE, ...COLOR, font: FONT, station: STATION.name, program: STATION.program }
+
+/** 解説の題名と肩書きの札。報道の紺と赤は使わず、セットに合わせた暖色にする */
+const COMMENTARY_COLOR = { paper: '#fbf5e8', ink: '#3b2a1c', accent: '#d47a22', shade: 'rgba(24, 17, 11, 0.74)' } as const
+
+/** 原稿の1文の置き方。caption は、文の幅に合わせた下地を敷いて中央に出す字幕 */
+interface SentenceStyle {
+  x: number
+  centerY: number
+  maxWidth: number
+  size: number
+  ink: string
+  brokenInk: string
+  caption: boolean
+}
 
 const EFFECT = {
   noiseCells: 900,
@@ -138,6 +168,11 @@ export type TvEffect =
   | 'emergencyAlarm'
   | 'whisper'
   | 'cheerfulMourning'
+  | 'thisRoomRow'
+  | 'notHumanShare'
+  | 'zeroForecast'
+  | 'pointingCommentator'
+  | 'blankCommentator'
 
 /** 画面右上の時刻（0時からの秒数）。中継に映る時計も同じ値を使う。 */
 export function clockSeconds(broadcastSeconds: number): number {
@@ -177,10 +212,9 @@ interface FrameBase {
   viewer: CanvasPoint
 }
 
-export interface NewsFrame extends FrameBase {
+/** 原稿のあるパートの状態。 */
+interface ScriptFrame extends FrameBase {
   interlude: null
-  /** 異変の文面を重ねた、画面に出す内容 */
-  news: NewsContent
   /** 異変が書き換える前の見出し */
   formerHeadline: string
   /** 枠が始まってからの秒数 */
@@ -189,11 +223,22 @@ export interface NewsFrame extends FrameBase {
   page: number
 }
 
+export interface NewsFrame extends ScriptFrame {
+  commentary: null
+  /** 異変の文面を重ねた、画面に出す内容 */
+  news: NewsContent
+}
+
+export interface CommentaryFrame extends ScriptFrame {
+  /** 異変の文面を重ねた、画面に出す内容 */
+  commentary: CommentaryContent
+}
+
 export interface InterludeFrame extends FrameBase {
   interlude: Interlude
 }
 
-export type BroadcastFrame = NewsFrame | InterludeFrame
+export type BroadcastFrame = NewsFrame | CommentaryFrame | InterludeFrame
 
 export type DebugCamera = CameraIndex | 'studio' | 'insert' | null
 
@@ -322,7 +367,7 @@ export class TvCanvas {
   readonly canvas: HTMLCanvasElement
   readonly debug: TvDebugOverlay = { showRegions: false, camera: null, layout: null, lastPoint: null, propRect: null }
   frame: BroadcastFrame | null = null
-  /** いま映している画面の構成。ニュースのときだけ使う */
+  /** いま映している画面の構成。原稿のあるパートだけで使う */
   layout: ScreenLayout = 'relay'
   private readonly ctx: CanvasRenderingContext2D
 
@@ -349,6 +394,7 @@ export class TvCanvas {
     } else {
       const { recovery, interference, interrupt } = frame
       if (frame.interlude) this.drawInterlude(frame)
+      else if (frame.commentary) this.drawCommentary(frame, elapsedSeconds)
       else this.drawNews(frame, elapsedSeconds)
       if (interference > 0) this.drawNoise(interference ** 2 * 0.3 * Math.random())
       if (interrupt !== null) {
@@ -378,6 +424,26 @@ export class TvCanvas {
     if (news.forecast && page >= news.body.length) this.drawForecast(news.forecast)
     else this.drawBody(news.body[page], news.corruptedTail, effects.body === 'corruptedBody' ? effectSeconds : null)
     this.drawTicker(broadcastSeconds, ticker)
+  }
+
+  /** 解説は、スタジオの映像を広く見せ、題名・肩書き・話している言葉の字幕だけを重ねる。 */
+  private drawCommentary({ commentary, formerHeadline, effects, page, effectSeconds, broadcastSeconds }: CommentaryFrame, elapsedSeconds: number): void {
+    const { headline, body, corruptedTail } = commentary
+    const r = COMMENTARY_REGIONS.body
+    this.drawTopShade()
+    this.drawTopic(effects.headline === 'namedWarning' ? headlineAt(formerHeadline, headline, effectSeconds) : headline)
+    this.drawRole('解説委員')
+    this.drawClock(broadcastSeconds)
+    this.drawAudioIcon(elapsedSeconds, effects.audio ?? null, effectSeconds, COMMENTARY_COLOR.shade)
+    this.drawSentence(body[page], corruptedTail, effects.body === 'corruptedBody' ? effectSeconds : null, {
+      x: 52,
+      centerY: r.y + r.h / 2 - 2,
+      maxWidth: r.w - 104,
+      size: 32,
+      ink: COLOR.white,
+      brokenInk: '#ff5a4a',
+      caption: true,
+    })
   }
 
   private drawInterlude({ interlude, broadcastSeconds }: InterludeFrame): void {
@@ -503,6 +569,48 @@ export class TvCanvas {
     ctx.fillText(place, x + badgeWidth + 14, y + h / 2 + 1)
   }
 
+  private fillRounded(x: number, y: number, w: number, h: number, radius: number, color: string): void {
+    const { ctx } = this
+    ctx.fillStyle = color
+    ctx.beginPath()
+    ctx.roundRect(x, y, w, h, radius)
+    ctx.fill()
+  }
+
+  /** 解説の題名の札。文字数に合わせて幅が決まる。 */
+  private drawTopic(text: string): void {
+    const { ctx } = this
+    const { paper, ink, accent } = COMMENTARY_COLOR
+    const [x, y, h, badge] = [SCREEN.margin, 24, 62, 100]
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'middle'
+    ctx.font = `800 38px ${FONT}`
+    const width = Math.min(ctx.measureText(text).width, 890)
+    this.fillRounded(x, y, badge + width + 48, h, 12, paper)
+    this.fillRounded(x + 7, y + 7, badge, h - 14, 8, accent)
+    ctx.fillStyle = ink
+    ctx.fillText(text, x + badge + 26, y + h / 2 + 2, width)
+    ctx.font = `900 34px ${FONT}`
+    ctx.textAlign = 'center'
+    ctx.fillStyle = COLOR.white
+    ctx.fillText('解説', x + 7 + badge / 2, y + h / 2 + 2)
+  }
+
+  /** 解説者の肩書き。 */
+  private drawRole(text: string): void {
+    const { ctx } = this
+    const { paper, ink, accent } = COMMENTARY_COLOR
+    const [x, y, w, h] = [SCREEN.margin, 556, 136, 38]
+    this.fillRounded(x, y, w, h, 8, paper)
+    ctx.fillStyle = accent
+    ctx.fillRect(x + 12, y + h - 6, w - 24, 3)
+    ctx.font = `800 24px ${FONT}`
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = ink
+    ctx.fillText(text, x + w / 2, y + h / 2)
+  }
+
   private drawClock(broadcastSeconds: number): void {
     const { ctx } = this
     const total = clockSeconds(broadcastSeconds)
@@ -521,12 +629,12 @@ export class TvCanvas {
     }
   }
 
-  private drawAudioIcon(elapsedSeconds: number, effect: TvEffect | null, slotSeconds: number): void {
+  private drawAudioIcon(elapsedSeconds: number, effect: TvEffect | null, slotSeconds: number, shade = 'rgba(5, 13, 36, 0.72)'): void {
     const { ctx } = this
     const distorted = effect === 'distortedAudio'
     const r = REGIONS.audio
     const cy = r.y + r.h / 2
-    ctx.fillStyle = 'rgba(5, 13, 36, 0.72)'
+    ctx.fillStyle = shade
     ctx.fillRect(r.x, r.y, r.w, r.h)
     ctx.fillStyle = '#e6edf7'
     ctx.beginPath()
@@ -606,14 +714,26 @@ export class TvCanvas {
 
   /** 原稿の1文。corruptSeconds はその文が崩れ始めてからの経過秒。正常時は null。 */
   private drawBody(sentence: string, corruptedTail: string | undefined, corruptSeconds: number | null): void {
-    const { ctx } = this
-    const r = REGIONS.body
+    const { y, w } = REGIONS.body
     const height = this.drawBodyBand()
-    ctx.font = `700 30px ${FONT}`
+    const x = SCREEN.margin + 28
+    this.drawSentence(sentence, corruptedTail, corruptSeconds, {
+      x,
+      centerY: y + height / 2 + 1,
+      maxWidth: w - x - SCREEN.margin,
+      size: 30,
+      ink: '#0a1633',
+      brokenInk: '#4a0008',
+      caption: false,
+    })
+  }
+
+  private drawSentence(sentence: string, corruptedTail: string | undefined, corruptSeconds: number | null, style: SentenceStyle): void {
+    const { ctx } = this
+    const { maxWidth, size, centerY, ink, brokenInk, caption } = style
+    ctx.font = `700 ${size}px ${FONT}`
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
-    const x0 = SCREEN.margin + 28
-    const maxWidth = r.w - x0 - SCREEN.margin
 
     const chars = [...sentence]
     const tail = corruptSeconds === null ? [] : [...(corruptedTail ?? '')]
@@ -624,6 +744,7 @@ export class TvCanvas {
     const placed: { char: string; x: number; line: number; broken: boolean; index: number }[] = []
     let x = 0
     let line = 0
+    let widest = 0
     chars.forEach((original, index) => {
       // 文末に近い文字ほど早く崩れ、前へ向かって広がる
       const rank = index < start ? 2 : ((chars.length - 1 - index) / tail.length) * 0.8 + hash(index * 3) * 0.2
@@ -642,9 +763,12 @@ export class TvCanvas {
       }
       placed.push({ char, x, line, broken, index })
       x += width
+      widest = Math.max(widest, x)
     })
     const lineHeight = 38
-    const top = r.y + height / 2 + 1 - (line * lineHeight) / 2
+    const top = centerY - (line * lineHeight) / 2
+    const x0 = style.x + (caption ? (maxWidth - widest) / 2 : 0)
+    if (caption) this.fillRounded(x0 - 20, top - 28, widest + 40, line * lineHeight + 54, 10, COMMENTARY_COLOR.shade)
     for (const { char, x: cx, line: row, broken, index } of placed) {
       const jitter = broken ? (hash(flickerStep * 5 + index) - 0.5) * 7 : 0
       const y = top + row * lineHeight + jitter
@@ -652,7 +776,7 @@ export class TvCanvas {
         ctx.fillStyle = 'rgba(150, 0, 12, 0.35)'
         ctx.fillText(char, x0 + cx + jitter * 0.9, y + 3)
       }
-      ctx.fillStyle = broken ? '#4a0008' : '#0a1633'
+      ctx.fillStyle = broken ? brokenInk : ink
       ctx.fillText(char, x0 + cx, y)
     }
   }

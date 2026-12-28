@@ -2,7 +2,8 @@ import { ANOMALIES, type Anomaly, type Outcome } from '../anomaly/anomalies.ts'
 import { ageDamage, applyOutcome, type Damage, type Ending, hasOmen, TIMELINE } from '../anomaly/escalation.ts'
 import { INTERLUDE } from '../broadcast/broadcastConfig.ts'
 import { cutAt, leadSecondsOf } from '../broadcast/kit.ts'
-import { NEWS, type NewsContent, pageCount } from '../broadcast/newsFeed.ts'
+import { COMMENTARIES, type CommentaryContent } from '../broadcast/commentary.ts'
+import { NEWS, type NewsContent, pageCount, type ScriptContent } from '../broadcast/newsFeed.ts'
 import type { InterludeKind } from '../broadcast/titleCards.ts'
 import { type CanvasPoint, containsPoint, hitTest, REPORTER_RECT, type RegionId, TICKER_RECT } from '../broadcast/tvCanvas.ts'
 
@@ -11,6 +12,10 @@ export const GAME = {
   programSlots: 11,
   /** 何本目のニュースの後にアイキャッチを挟むか */
   eyecatchAfter: [4, 8],
+  /** 何本目のニュースの後に解説を挟むか。アイキャッチと重なるときは、その前に入る */
+  commentaryAfter: 8,
+  /** 解説に、異変が最大0回・1回・2回現れる比率。必ず異変があると読まれないよう、正常な解説も混ぜる */
+  commentaryCountWeights: [3, 4, 3],
   /** アイキャッチで予告する、この後のニュースの本数 */
   upcomingHeadlines: 2,
   /** そのうち、異変が1つもない枠の数（最小・最大。必ず正常な最初の枠を含む） */
@@ -58,16 +63,28 @@ export const GAME = {
   countOutsideClicks: false,
 } as const
 
-/** ニュースの1枠。anomalies は前から順に1つずつ現れる候補で、空なら正常ニュース。 */
-export interface NewsSlot {
-  kind: 'news'
-  news: NewsContent
+/** 原稿のある1枠。anomalies は前から順に1つずつ現れる候補で、空なら正常な放送。 */
+interface ScriptSlotBase {
   /** この枠の放送秒数 */
   seconds: number
   /** 1文を出しておく秒数 */
   pageSeconds: number
   anomalies: readonly Anomaly[]
 }
+
+export interface NewsSlot extends ScriptSlotBase {
+  kind: 'news'
+  content: NewsContent
+}
+
+/** 解説の1枠。中継や差し込み映像への切り替わりはなく、ほかはニュースと同じように進む。 */
+export interface CommentarySlot extends ScriptSlotBase {
+  kind: 'commentary'
+  content: CommentaryContent
+}
+
+/** 異変が現れ、指摘できる枠。残り枠に数える。 */
+export type ScriptSlot = NewsSlot | CommentarySlot
 
 /** ニュースの合間のパート。異変は現れず、クリックしても誤指摘に数えない。 */
 export interface InterludeSlot {
@@ -78,7 +95,9 @@ export interface InterludeSlot {
 }
 
 /** 番組の進行表の1つ。 */
-export type Slot = NewsSlot | InterludeSlot
+export type Slot = ScriptSlot | InterludeSlot
+
+export const isScripted = (slot: Slot): slot is ScriptSlot => slot.kind === 'news' || slot.kind === 'commentary'
 
 /**
  * title: 開始前 / airing: 放送中 / resolved: 正解直後（収まると同じ枠の airing に戻る） / missed: 異変の放置直後
@@ -143,7 +162,7 @@ export interface Game {
   activeAnomaly(): Anomaly | null
   /** いま流れている文の番号。原稿の文の数と同じなら予想表 */
   page(): number
-  /** 画面の座標が、いまの画面構成でどの領域に当たるか。ニュース以外のパートでは null */
+  /** 画面の座標が、いまの画面構成でどの領域に当たるか。原稿のないパートでは null */
   regionAt(point: CanvasPoint): RegionId | null
   update(deltaSeconds: number): void
   /** onProp は、異変の起きている小物の上をクリックしたか */
@@ -154,13 +173,13 @@ export interface Game {
   /** 放送終了後にだけ効く */
   sleep(): void
   /**
-   * DEV 専用: 現在の枠を、指定したニュースの正常な放送か、指定した異変1つの放送に差し替える。
+   * DEV 専用: 現在の枠を、指定したニュースや解説の正常な放送か、指定した異変1つの放送に差し替える。
    * 放送中でなければ最初からやり直す。
    */
   debugPlay(id: string): void
   /** DEV 専用: 異変が最大で指定した回数まで続けて現れる枠を、その場で組む。 */
   debugPlayMany(count: number): void
-  /** DEV 専用: 現在の枠を、ニュース以外のパートに差し替える。 */
+  /** DEV 専用: 現在の枠を、原稿のないパートに差し替える。 */
   debugInterlude(kind: InterludeKind): void
   /** DEV 専用: 現在の枠をすぐに終わらせる。異変が現れていれば放置になる。 */
   debugEndSlot(): void
@@ -188,13 +207,14 @@ const isBodyAnomaly = (anomaly: Anomaly | null | undefined): boolean => anomaly?
 
 const randomIn = ([min, max]: readonly [number, number]): number => min + Math.random() * (max - min)
 
-function createSlot(news: NewsContent, anomalies: readonly Anomaly[]): NewsSlot {
+function createSlot(content: NewsContent | CommentaryContent, anomalies: readonly Anomaly[]): ScriptSlot {
   const pageSeconds = randomIn(GAME.pageSeconds)
-  return { kind: 'news', news, seconds: pageCount(news) * pageSeconds, pageSeconds, anomalies }
+  const base = { seconds: pageCount(content) * pageSeconds, pageSeconds, anomalies }
+  return 'chart' in content ? { ...base, kind: 'commentary', content } : { ...base, kind: 'news', content }
 }
 
 /** next はこの後に続くニュース。 */
-function createInterlude(kind: InterludeKind, next: readonly NewsContent[] = []): InterludeSlot {
+function createInterlude(kind: InterludeKind, next: readonly ScriptContent[] = []): InterludeSlot {
   return { kind, seconds: INTERLUDE.seconds[kind], upcoming: next.slice(0, GAME.upcomingHeadlines).map(({ headline }) => headline) }
 }
 
@@ -205,27 +225,27 @@ function pickWeighted(weights: readonly number[]): number {
 }
 
 /**
- * leads の先頭に近い異変を主役に、使っていないニュースを選び、fillers から後に続く異変を足して1枠を組む。
+ * leads の先頭に近い異変を主役に、contents から合うニュースや解説を選び、fillers から後に続く異変を足して1枠を組む。
  * 同じ枠では、対象の領域が同じ異変と、2つ目の致命的な異変は選ばない。合う異変が足りなければ count より少なくなる。
  */
 function pickAnomalySlot(
   leads: readonly Anomaly[],
   fillers: readonly Anomaly[],
-  unusedNews: readonly NewsContent[],
+  contents: readonly (NewsContent | CommentaryContent)[],
   count: number,
-): NewsSlot | null {
+): ScriptSlot | null {
   for (const lead of leads) {
-    const [news] = shuffle(unusedNews.filter(lead.fits))
-    if (!news) continue
+    const [content] = shuffle(contents.filter(lead.fits))
+    if (!content) continue
     const anomalies = [lead]
     for (const next of fillers) {
       if (anomalies.length >= count) break
       const clash = anomalies.some(
         ({ target, outcome }) => target === next.target || (outcome.kind === 'player_fatal' && next.outcome.kind === 'player_fatal'),
       )
-      if (!clash && next.fits(news)) anomalies.push(next)
+      if (!clash && next.fits(content)) anomalies.push(next)
     }
-    return createSlot(news, anomalies)
+    return createSlot(content, anomalies)
   }
   return null
 }
@@ -235,13 +255,13 @@ function pickAnomalySlot(
  * 異変は易しいものほど早く出やすくする。重ねられるニュースの少ない異変も埋もれないよう、
  * 各枠の主役は全種類から均等に選ぶ。ニュースも異変も、1回の番組で二度は使わない。
  */
-function createNewsSlots(): NewsSlot[] {
+function createNewsSlots(): ScriptSlot[] {
   const [minNormal, maxNormal] = GAME.normalSlots
   const normals = minNormal + Math.floor(Math.random() * (maxNormal - minNormal + 1))
   const counts = Array.from({ length: GAME.programSlots - 1 }, (_, i) =>
     i < normals - 1 ? 0 : 1 + pickWeighted(GAME.anomalyCountWeights),
   )
-  const drawn = shuffle(ANOMALIES)
+  const drawn = shuffle(ANOMALIES.filter(({ fits }) => NEWS.some(fits)))
   let leads: readonly Anomaly[] = drawn
     .splice(0, GAME.programSlots - normals)
     .map((item) => ({ item, order: DIFFICULTY_RANK[item.difficulty] + Math.random() * GAME.difficultySpread }))
@@ -253,23 +273,34 @@ function createNewsSlots(): NewsSlot[] {
     const slot = (count > 0 ? pickAnomalySlot([...leads, ...fillers], fillers, unusedNews, count) : null) ?? createSlot(shuffle(unusedNews)[0], [])
     leads = leads.filter((anomaly) => !slot.anomalies.includes(anomaly))
     fillers = fillers.filter((anomaly) => !slot.anomalies.includes(anomaly))
-    unusedNews = unusedNews.filter((news) => news !== slot.news)
+    unusedNews = unusedNews.filter((news) => news !== slot.content)
     return slot
   })
 }
 
-/** オープニングで始まり、途中にアイキャッチを挟み、エンディングで終わる進行表。 */
+/** 解説の1枠。最初に現れるのは解説だけの異変から選び、続きはニュースで使わなかった異変も混ぜる。 */
+function createCommentarySlot(used: readonly Anomaly[]): ScriptSlot {
+  const pool = shuffle(ANOMALIES.filter((anomaly) => !used.includes(anomaly) && COMMENTARIES.some(anomaly.fits)))
+  const leads = pool.filter(({ fits }) => !NEWS.some(fits))
+  const count = pickWeighted(GAME.commentaryCountWeights)
+  return (count > 0 ? pickAnomalySlot(leads, pool, COMMENTARIES, count) : null) ?? createSlot(shuffle(COMMENTARIES)[0], [])
+}
+
+/** オープニングで始まり、途中に解説とアイキャッチを挟み、エンディングで終わる進行表。 */
 function createProgram(): Slot[] {
   const slots = createNewsSlots()
+  const commentary = createCommentarySlot(slots.flatMap(({ anomalies }) => anomalies))
   const isBreak = (count: number): boolean => GAME.eyecatchAfter.some((after) => after === count)
-  const body = slots.flatMap((slot, i): Slot[] =>
-    isBreak(i + 1) ? [slot, createInterlude('eyecatch', slots.slice(i + 1).map(({ news }) => news))] : [slot],
-  )
+  const body = slots.flatMap((slot, i): Slot[] => [
+    slot,
+    ...(i + 1 === GAME.commentaryAfter ? [commentary] : []),
+    ...(isBreak(i + 1) ? [createInterlude('eyecatch', slots.slice(i + 1).map(({ content }) => content))] : []),
+  ])
   return [createInterlude('opening'), ...body, createInterlude('ending')]
 }
 
 const describe = (slot: Slot): string =>
-  slot.kind === 'news' ? `${slot.news.id} [${slot.anomalies.map(({ id }) => id).join(', ') || '正常'}]` : slot.kind
+  isScripted(slot) ? `${slot.content.id} [${slot.anomalies.map(({ id }) => id).join(', ') || '正常'}]` : slot.kind
 
 function createState(): GameState {
   return {
@@ -302,21 +333,21 @@ export function createGame({ onEvent, log }: GameOptions): Game {
   const current = (): Slot => state.program[state.slotIndex]
   const activeAnomaly = (): Anomaly | null => {
     const slot = current()
-    return slot.kind === 'news' && state.slotSeconds >= state.appearAt ? (slot.anomalies[state.solvedCount] ?? null) : null
+    return isScripted(slot) && state.slotSeconds >= state.appearAt ? (slot.anomalies[state.solvedCount] ?? null) : null
   }
 
   const page = (): number => {
     const slot = current()
-    if (slot.kind !== 'news') return 0
-    const { news, pageSeconds } = slot
+    if (!isScripted(slot)) return 0
+    const { content, pageSeconds } = slot
     // 本文の異変が出ている間は、放置の結果を見せるときも、その文を画面に残す
     const seconds = isBodyAnomaly(activeAnomaly()) ? state.appearAt + pageSeconds / 2 : state.slotSeconds
-    return Math.min(Math.floor(seconds / pageSeconds), pageCount(news) - 1)
+    return Math.min(Math.floor(seconds / pageSeconds), pageCount(content) - 1)
   }
 
   /** 本文の異変が現れられる時刻。文の途中で書き換わらないよう、文が出る瞬間に合わせる。 */
-  const bodyAppearances = ({ news, pageSeconds }: NewsSlot, anomaly: Anomaly): number[] => {
-    const pages = anomaly.patch?.forecast ? [news.body.length] : [...news.body.keys()]
+  const bodyAppearances = ({ content, pageSeconds }: ScriptSlot, anomaly: Anomaly): number[] => {
+    const pages = anomaly.patch?.forecast ? [content.body.length] : [...content.body.keys()]
     return pages.map((index) => index * pageSeconds)
   }
 
@@ -326,23 +357,23 @@ export function createGame({ onEvent, log }: GameOptions): Game {
   }
 
   /** 最初の異変が現れる時刻。気づくだけの時間が残る範囲で、枠全体に散らばらせる。 */
-  const firstAppearance = (slot: NewsSlot): number => {
-    const { news, seconds, anomalies: [first] } = slot
+  const firstAppearance = (slot: ScriptSlot): number => {
+    const { content, seconds, anomalies: [first] } = slot
     if (!first) return Infinity
     if (isBodyAnomaly(first)) return shuffle(bodyAppearances(slot, first))[0]
-    const start = first.target === 'video' ? leadSecondsOf(news.id) : 0
+    const start = first.target === 'video' ? leadSecondsOf(content.id) : 0
     if (Math.random() < GAME.appearAtStartChance) return start
     return randomIn([start + 1, seconds - GAME.anomalyMinSeconds])
   }
 
   /** 指摘された後、次の異変が現れる時刻。気づくだけの時間や文が残らないなら、もう現れない。 */
-  const nextAppearance = (slot: NewsSlot): number => {
-    const { news, seconds, anomalies } = slot
+  const nextAppearance = (slot: ScriptSlot): number => {
+    const { content, seconds, anomalies } = slot
     const next = anomalies[state.solvedCount]
     if (!next) return Infinity
     const soonest = state.slotSeconds + randomIn(GAME.reappearSeconds)
     // 映像の異変は、中継に切り替わるまで現れない
-    const at = next.target === 'video' ? Math.max(soonest, leadSecondsOf(news.id)) : soonest
+    const at = next.target === 'video' ? Math.max(soonest, leadSecondsOf(content.id)) : soonest
     if (isBodyAnomaly(next)) return bodyAppearances(slot, next).find((start) => start >= at) ?? Infinity
     return at + GAME.anomalyMinSeconds <= seconds ? at : Infinity
   }
@@ -353,7 +384,7 @@ export function createGame({ onEvent, log }: GameOptions): Game {
     state.solvedCount = 0
     state.solvedAt = 0
     const slot = current()
-    state.appearAt = slot.kind === 'news' ? firstAppearance(slot) : Infinity
+    state.appearAt = isScripted(slot) ? firstAppearance(slot) : Infinity
     enter('airing')
     log(`放送 ${state.slotIndex + 1}/${state.program.length}: ${describe(slot)}`)
   }
@@ -391,9 +422,9 @@ export function createGame({ onEvent, log }: GameOptions): Game {
     airSlot()
   }
 
-  /** 直前のニュースをもう一度挟み、番組の時計も1枠分戻す。残り枠は減らない。 */
+  /** 直前のニュース（または解説）をもう一度挟み、番組の時計も1枠分戻す。残り枠は減らない。 */
   const rewindSlot = (): void => {
-    const replay = state.program.slice(0, state.slotIndex).findLast((slot) => slot.kind === 'news') ?? createSlot(NEWS[0], [])
+    const replay = state.program.slice(0, state.slotIndex).findLast(isScripted) ?? createSlot(NEWS[0], [])
     state.program.splice(state.slotIndex + 1, 0, replay)
     state.broadcastSeconds = Math.max(state.broadcastSeconds - replay.seconds, 0)
   }
@@ -431,9 +462,9 @@ export function createGame({ onEvent, log }: GameOptions): Game {
 
   const debugPlay = (id: string): void => {
     const anomaly = ANOMALIES.find((item) => item.id === id)
-    const [news] = shuffle(NEWS.filter((item) => (anomaly ? anomaly.fits(item) : item.id === id)))
-    if (!news) throw new Error(`未定義のニュースID: ${id}`)
-    replaceSlot(createSlot(news, anomaly ? [anomaly] : []))
+    const [content] = shuffle([...NEWS, ...COMMENTARIES].filter((item) => (anomaly ? anomaly.fits(item) : item.id === id)))
+    if (!content) throw new Error(`未定義のニュースID: ${id}`)
+    replaceSlot(createSlot(content, anomaly ? [anomaly] : []))
     // 現れる直前まで進め、確認のたびに待たずに済むようにする
     if (anomaly) state.slotSeconds = Math.max(state.appearAt - DEBUG_LEAD_SECONDS, 0)
   }
@@ -445,8 +476,9 @@ export function createGame({ onEvent, log }: GameOptions): Game {
     page,
     regionAt(point) {
       const slot = current()
-      if (slot.kind !== 'news') return null
-      return hitTest(point, cutAt(slot.news.id, state.slotSeconds).studio ? 'studio' : 'relay')
+      if (!isScripted(slot)) return null
+      if (slot.kind === 'commentary') return hitTest(point, 'commentary')
+      return hitTest(point, cutAt(slot.content.id, state.slotSeconds).studio ? 'studio' : 'relay')
     },
     start,
     update(deltaSeconds) {
@@ -463,7 +495,7 @@ export function createGame({ onEvent, log }: GameOptions): Game {
         const { seconds } = slot
         const { solvedCount, solvedAt, appearAt } = state
         const anomaly = activeAnomaly()
-        const end = anomaly && slot.kind === 'news'
+        const end = anomaly && isScripted(slot)
           ? Math.min(seconds, appearAt + (isBodyAnomaly(anomaly) ? slot.pageSeconds : GAME.anomalyMaxSeconds))
           : solvedCount > 0
             ? Math.max(seconds, solvedAt + GAME.restoredMinSeconds)
@@ -477,14 +509,14 @@ export function createGame({ onEvent, log }: GameOptions): Game {
     report(region, point, onProp) {
       if (state.phase !== 'airing') return
       const slot = current()
-      if (slot.kind !== 'news') return
-      const { news } = slot
+      if (!isScripted(slot)) return
+      const { content } = slot
       // 差し込み映像の間は中継現場が映っていないため、映像の異変は指摘できない
-      const cut = cutAt(news.id, state.slotSeconds)
-      const offAir = cut.insert !== null && cut.seconds >= GAME.insertGraceSeconds
+      const cut = slot.kind === 'news' ? cutAt(content.id, state.slotSeconds) : null
+      const offAir = cut !== null && cut.insert !== null && cut.seconds >= GAME.insertGraceSeconds
       const active = activeAnomaly()
       const found = active?.target === 'video' && offAir ? null : active
-      const justAfterLead = !cut.studio && state.slotSeconds - leadSecondsOf(news.id) < GAME.leadGraceSeconds
+      const justAfterLead = cut !== null && !cut.studio && state.slotSeconds - leadSecondsOf(content.id) < GAME.leadGraceSeconds
       const hit = found && (region === found.target || (found.target === 'anchor' && region === 'video' && justAfterLead))
       if (hit && (!found.prop || onProp)) {
         log(`正解: ${found.id} (${found.target})`)
@@ -498,13 +530,14 @@ export function createGame({ onEvent, log }: GameOptions): Game {
       }
       if (region === null && !GAME.countOutsideClicks) return
       // 遠方被害の続報は異変と紛らわしいため、クリックしても誤指摘に数えない
-      if (state.damage.scars.length > 0 && point && containsPoint(TICKER_RECT, point)) return
+      if (slot.kind === 'news' && state.damage.scars.length > 0 && point && containsPoint(TICKER_RECT, point)) return
       // 同じ顔のリポーターも、すでに起きた被害の爪痕として数えない
-      if (!offAir && !cut.studio && hasOmen(state.damage, 'double') && news.caption.kind === 'live' && point && containsPoint(REPORTER_RECT, point)) return
+      const relaying = slot.kind === 'news' && !offAir && cut !== null && !cut.studio && slot.content.caption.kind === 'live'
+      if (relaying && hasOmen(state.damage, 'double') && point && containsPoint(REPORTER_RECT, point)) return
       if (state.sinceMistake < GAME.mistakeCooldownSeconds) return
       state.mistakes++
       state.sinceMistake = 0
-      log(`誤指摘 ${state.mistakes}/${GAME.maxMistakes}: ${news.id} (${region ?? 'none'})`)
+      log(`誤指摘 ${state.mistakes}/${GAME.maxMistakes}: ${content.id} (${region ?? 'none'})`)
       if (state.mistakes >= GAME.maxMistakes) die('mistakes')
       else onEvent('mistake')
     },

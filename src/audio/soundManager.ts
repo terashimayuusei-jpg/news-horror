@@ -35,6 +35,8 @@ export const SOUND = {
   riverSiren: 2.2,
   /** ANM-12: 遅れて重なる、もう1人の声（voice に対する倍率） */
   twinVoice: 0.8,
+  /** 解説者の声の高さ（キャスターに対する比率） */
+  commentatorPitch: 0.8,
   /** ANM-11 の後に TV へ残るノイズ */
   interference: 0.03,
   /** ANM-18 の後、窓の外から聞こえ続ける大勢の声 */
@@ -1020,7 +1022,7 @@ export function createSoundManager(): SoundManager {
     }
 
     // スタジオだけが映っている間は、現場の空気の音を切る
-    if (frame.interlude || cutAt(frame.news.id, frame.slotSeconds).studio) {
+    if (frame.interlude || frame.commentary || cutAt(frame.news.id, frame.slotSeconds).studio) {
       glide(g, g.field.gain, 0, 0.05)
       return
     }
@@ -1034,7 +1036,8 @@ export function createSoundManager(): SoundManager {
     glide(g, g.field.gain, presence * SOUND.fieldAmbience, 0.05)
   }
 
-  const updateTv = (g: Graph, time: number, atmosphere: Atmosphere, { effects, effectSeconds, interlude }: BroadcastFrame): void => {
+  const updateTv = (g: Graph, time: number, atmosphere: Atmosphere, frame: BroadcastFrame): void => {
+    const { effects, effectSeconds, interlude } = frame
     const effect = effects.audio ?? null
     const distorted = effect === 'distortedAudio'
     const onAir = atmosphere.signal === 'on'
@@ -1049,7 +1052,9 @@ export function createSoundManager(): SoundManager {
     for (const [i, formant] of g.formants.entries()) glide(g, formant.frequency, vowel[i], 0.02)
     // 文の終わりへ向かって声が下がる
     const phrase = (time % phraseSeconds) / phraseSeconds
-    glide(g, g.throat.frequency, 134 - phrase * 30 + random01(index * 1.7) * 14, 0.03)
+    // 解説者は、キャスターより低い声で話す
+    const pitch = !frame.interlude && frame.commentary ? SOUND.commentatorPitch : 1
+    glide(g, g.throat.frequency, (134 - phrase * 30 + random01(index * 1.7) * 14) * pitch, 0.03)
     glide(g, g.voice.gain, level * SOUND.voice)
     glide(g, g.twinVoice.gain, normal && effects.anchor === 'twinAnchor' ? SOUND.twinVoice : 0, 0.05)
     const consonant = syllable < 0.22 && random01(index * 2.3) > 0.45 && speechLevel(time + 0.05) > 0

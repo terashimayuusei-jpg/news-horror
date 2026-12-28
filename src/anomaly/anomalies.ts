@@ -1,3 +1,4 @@
+import type { CommentaryContent } from '../broadcast/commentary.ts'
 import type { NewsContent, SceneId, ShotId } from '../broadcast/newsFeed.ts'
 import type { ActiveEffects, RegionId, TvEffect } from '../broadcast/tvCanvas.ts'
 
@@ -89,8 +90,8 @@ export interface Anomaly {
   prop?: true
   /** 専用の描画と音。文面だけで成立する異変は null。 */
   effect: TvEffect | null
-  /** このニュースに重ねても成立するか。映像の異変は、対応する現場でしか描けない。 */
-  fits: (news: NewsContent) => boolean
+  /** このニュースや解説に重ねても成立するか。映像の異変は、対応する現場でしか描けない。 */
+  fits: (content: NewsContent | CommentaryContent) => boolean
   /** 差し替える文面。指摘されると外れ、ニュース本来の文面に戻る。 */
   patch?: Partial<Pick<NewsContent, 'headline' | 'corruptedTail' | 'forecast'>>
   /** 原稿のうち1文だけを差し替える文面。どの文に入るかは、現れるときに決まる（gameState.ts）。1行（全角39字）に収める */
@@ -104,9 +105,14 @@ export function effectsOf(anomaly: Anomaly | null): ActiveEffects {
   return anomaly?.effect ? { [anomaly.target]: anomaly.effect } : {}
 }
 
-const anywhere = (): boolean => true
-const at = (scene: SceneId, shot?: ShotId) => (news: NewsContent): boolean => news.scene === scene && news.shot === shot
-const only = (...ids: readonly string[]) => (news: NewsContent): boolean => ids.includes(news.id)
+type Fits = Anomaly['fits']
+
+/** ニュースにも解説にも重ねられる。キャスターの異変は、解説には映らないため使わない */
+const anywhere: Fits = () => true
+const inNews: Fits = (content) => 'scene' in content
+const inCommentary: Fits = (content) => 'chart' in content
+const at = (scene: SceneId, shot?: ShotId): Fits => (content) => 'scene' in content && content.scene === scene && content.shot === shot
+const only = (...ids: readonly string[]): Fits => ({ id }) => ids.includes(id)
 
 export const ANOMALIES: readonly Anomaly[] = [
   {
@@ -231,7 +237,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     difficulty: 'easy',
     target: 'anchor',
     effect: 'distortedAnchor',
-    fits: anywhere,
+    fits: inNews,
     outcome: {
       kind: 'player_fatal',
       message: '画面が暗転し、長い影が部屋へ溢れ出した。',
@@ -244,7 +250,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     difficulty: 'easy',
     target: 'anchor',
     effect: 'studioGhost',
-    fits: anywhere,
+    fits: inNews,
     outcome: {
       kind: 'player_erode',
       message: '首の後ろに、冷たい息がかかった。',
@@ -257,7 +263,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     difficulty: 'medium',
     target: 'anchor',
     effect: 'stareAnchor',
-    fits: anywhere,
+    fits: inNews,
     outcome: {
       kind: 'player_erode',
       message: 'テレビの映りが悪い。……今、こちらに話しかけたのか？',
@@ -270,7 +276,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     difficulty: 'medium',
     target: 'anchor',
     effect: 'twinAnchor',
-    fits: anywhere,
+    fits: inNews,
     outcome: {
       kind: 'world',
       omen: 'double',
@@ -286,7 +292,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     difficulty: 'hard',
     target: 'anchor',
     effect: 'soakedAnchor',
-    fits: anywhere,
+    fits: inNews,
     outcome: {
       kind: 'player_erode',
       message: '天井から、水が落ちてくる。床の水溜まりが黒い。',
@@ -299,7 +305,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     difficulty: 'hard',
     target: 'anchor',
     effect: 'censoredAnchor',
-    fits: anywhere,
+    fits: inNews,
     outcome: {
       kind: 'world',
       omen: 'dark',
@@ -920,6 +926,91 @@ export const ANOMALIES: readonly Anomaly[] = [
       kind: 'player_fatal',
       message: '窓の外に、白い顔が浮かんでいる。……月が、ここまで降りてきた。',
       ending: 'windowFace',
+    },
+  },
+  {
+    id: 'ANM-55',
+    name: '図表に載る「この部屋」',
+    difficulty: 'easy',
+    target: 'chart',
+    effect: 'thisRoomRow',
+    fits: only('EXP-01'),
+    outcome: {
+      kind: 'player_fatal',
+      message: '玄関の鍵が、外から開いた。……今夜の1件は、この部屋だ。',
+      ending: 'doorIntruder',
+    },
+  },
+  {
+    id: 'ANM-56',
+    name: '100%を超える「人以外」',
+    difficulty: 'medium',
+    target: 'chart',
+    effect: 'notHumanShare',
+    fits: only('EXP-02'),
+    outcome: {
+      kind: 'world',
+      omen: 'crowded',
+      message: '向かいの建物の窓に、残らず明かりが点いた。……人ではないものまで、数えられていた。',
+      region: '市営団地',
+      bulletin: '市営団地の全室に入居者を確認 うち37%は人ではありません 訪問には応じないでください',
+      report: '住民の37%が人ではなくなった。割合は、今も増えている。',
+    },
+  },
+  {
+    id: 'ANM-57',
+    name: '今夜で途切れる予測',
+    difficulty: 'medium',
+    target: 'chart',
+    effect: 'zeroForecast',
+    fits: only('EXP-03'),
+    outcome: {
+      kind: 'world',
+      omen: 'dark',
+      message: '窓の外の明かりが、一斉に消えた。予測のとおりだ。',
+      region: '市内 全世帯',
+      bulletin: '市内の電力需要は0になりました 使う人が残っていないためとみられます',
+      report: '午前0時に電気を使う人がいなくなった。予測は的中した。',
+    },
+  },
+  {
+    id: 'ANM-58',
+    name: '視聴者を指す解説者',
+    difficulty: 'easy',
+    target: 'anchor',
+    effect: 'pointingCommentator',
+    fits: inCommentary,
+    outcome: {
+      kind: 'player_erode',
+      message: 'テレビの映りが悪い。……指し棒の先が、まだこちらを向いている。',
+      haunt: 'watched',
+    },
+  },
+  {
+    id: 'ANM-59',
+    name: '目と口の消えた解説者',
+    difficulty: 'medium',
+    target: 'anchor',
+    effect: 'blankCommentator',
+    fits: inCommentary,
+    outcome: {
+      kind: 'player_fatal',
+      message: '窓の外に、白い顔が浮かんでいる。……さっきの、目も口もない顔だ。',
+      ending: 'windowFace',
+    },
+  },
+  {
+    id: 'ANM-60',
+    name: '死後の調査を語る解説',
+    difficulty: 'hard',
+    target: 'body',
+    effect: null,
+    fits: inCommentary,
+    sentence: '実は、私が亡くなった昨年の冬の調査でも、まったく同じ傾向でした。',
+    outcome: {
+      kind: 'player_erode',
+      message: '首の後ろに、冷たい息がかかった。解説の声が、画面の中からではない。',
+      haunt: 'breathBehind',
     },
   },
 ]

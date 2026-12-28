@@ -17,7 +17,7 @@ import { loadCharacters } from './broadcast/models/characters.ts'
 import { loadZombieFactory } from './broadcast/models/zombie.ts'
 import type { BroadcastFrame, CanvasPoint, Signal } from './broadcast/tvCanvas.ts'
 import { NEWS } from './broadcast/newsFeed.ts'
-import { createGame, GAME, type Game } from './core/gameState.ts'
+import { createGame, GAME, type Game, isScripted } from './core/gameState.ts'
 import { createInput } from './core/input.ts'
 import { createHaunting } from './scene/haunting.ts'
 import { createRoom } from './scene/room.ts'
@@ -54,21 +54,16 @@ function toBroadcastFrame(game: Game, { signal, interference, interrupt }: Atmos
     lookalike: hasOmen(damage, 'double'),
     viewer,
   }
-  if (slot.kind !== 'news') return { ...base, interlude: { kind: slot.kind, seconds: slotSeconds, upcoming: slot.upcoming } }
-  const { news } = slot
+  if (!isScripted(slot)) return { ...base, interlude: { kind: slot.kind, seconds: slotSeconds, upcoming: slot.upcoming } }
   const page = game.page()
-  return {
-    ...base,
-    interlude: null,
-    news: {
-      ...news,
-      ...anomaly?.patch,
-      body: news.body.map((sentence, i) => (i === page ? (anomaly?.sentence ?? sentence) : sentence)),
-    },
-    formerHeadline: news.headline,
-    slotSeconds,
-    page,
+  const script = { ...base, interlude: null, formerHeadline: slot.content.headline, slotSeconds, page }
+  const shown = {
+    ...anomaly?.patch,
+    body: slot.content.body.map((sentence, i) => (i === page ? (anomaly?.sentence ?? sentence) : sentence)),
   }
+  return slot.kind === 'commentary'
+    ? { ...script, commentary: { ...slot.content, ...shown } }
+    : { ...script, commentary: null, news: { ...slot.content, ...shown } }
 }
 
 /** 番組映像の生成には数秒かかるため、その間だけ表示する。 */

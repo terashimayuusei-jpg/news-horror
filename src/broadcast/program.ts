@@ -39,16 +39,17 @@ import {
 } from 'three/tsl'
 import { bloom } from 'three/addons/tsl/display/BloomNode.js'
 import { ANOMALY_TIMING, FILTER, PROP_HIT, QUALITY } from './broadcastConfig.ts'
+import { COMMENTARIES } from './commentary.ts'
 import { createFieldScene, type FieldScene } from './fieldScenes.ts'
 import { createInsertFootage, type InsertFootage } from './insertScenes.ts'
 import { CAMERA_INDEXES, type Cut, cutAt, disposeSceneResources, projectBox, smooth, SurfaceLibrary } from './kit.ts'
 import { type AnchorPose, createAnchorModel } from './models/people.ts'
 import type { ZombieFactory } from './models/zombie.ts'
 import type { InsertId, NewsContent, SceneId } from './newsFeed.ts'
-import { createStudio, type StudioShot } from './studioScene.ts'
+import { createCommentarySet, createStudio, type StudioShot } from './studioScene.ts'
 import { createHandprint } from './textures.ts'
 import { cardLevel } from './titleCards.ts'
-import { type ActiveEffects, type BroadcastFrame, type CanvasPoint, containsPoint, type InterludeFrame, type NewsFrame, type Rect, REGIONS, REPORTER_RECT, TV_CANVAS_SIZE, TvCanvas } from './tvCanvas.ts'
+import { type ActiveEffects, type BroadcastFrame, type CanvasPoint, type CommentaryFrame, containsPoint, type InterludeFrame, type NewsFrame, type Rect, REGIONS, REPORTER_RECT, TV_CANVAS_SIZE, TvCanvas } from './tvCanvas.ts'
 
 /** UI の文字を描き直す間隔（秒）。3D 映像は毎フレーム撮影する。 */
 const UI_INTERVAL = 0.03
@@ -152,6 +153,10 @@ export async function createBroadcastProgram(
   const studio = createStudio(library, wipe.w / wipe.h)
   studio.scene.environment = studioEnvironment.texture
   studio.scene.environmentIntensity = 0.55
+  await nextFrame()
+  const commentarySet = createCommentarySet(library)
+  commentarySet.scene.environment = studioEnvironment.texture
+  commentarySet.scene.environmentIntensity = 0.45
   await nextFrame()
   const fields = new Map<SceneId, FieldScene>()
   const handprint = createHandprint()
@@ -322,6 +327,15 @@ export async function createBroadcastProgram(
     shootMain(studio.scene, studio.cameras[shot], STUDIO_EXPOSURE, 1)
   }
 
+  /** 解説者とフリップを映す。ワイプは出さない。 */
+  const shootCommentary = ({ commentary, effects, effectSeconds, slotSeconds, viewer }: CommentaryFrame, time: number): void => {
+    bloomRatio()
+    commentarySet.update({ time, slotSeconds, effectSeconds, effect: effects.anchor ?? null, chartEffect: effects.chart ?? null, chart: commentary.chart, viewer })
+    tearing.value = 0
+    wipeShown.value = 0
+    shootMain(commentarySet.scene, commentarySet.camera, STUDIO_EXPOSURE, 1)
+  }
+
   const shoot = (field: FieldScene, frame: NewsFrame, time: number, cut: Cut): void => {
     if (cut.studio) {
       shootStudio(frame, time, 'full')
@@ -394,11 +408,23 @@ export async function createBroadcastProgram(
     trackProp(field, frame, cut)
   }
 
-  const renderInterlude = (time: number, frame: InterludeFrame): void => {
-    ui.debug.layout = null
+  const forgetProp = (): void => {
     ui.debug.propRect = null
     propRect = null
     formerPropRect = null
+  }
+
+  const renderCommentary = (time: number, frame: CommentaryFrame): void => {
+    forgetProp()
+    ui.layout = 'commentary'
+    ui.debug.layout = 'commentary'
+    drawUi(time, frame, frame.commentary.id)
+    if (frame.signal === 'on') shootCommentary(frame, time)
+  }
+
+  const renderInterlude = (time: number, frame: InterludeFrame): void => {
+    ui.debug.layout = null
+    forgetProp()
     drawUi(time, frame, frame.interlude.kind)
     if (frame.signal === 'on' && cardLevel(frame.interlude) < 1) shootStudio(frame, time, 'wide')
   }
@@ -407,6 +433,7 @@ export async function createBroadcastProgram(
     // 初回フレームの経過時間はわずかに負になることがある
     const elapsedSeconds = Math.max(now, 0)
     if (frame.interlude) renderInterlude(elapsedSeconds, frame)
+    else if (frame.commentary) renderCommentary(elapsedSeconds, frame)
     else renderNews(elapsedSeconds, frame)
     interference.value = frame.interference * FILTER.interferenceGrain
     seed.value = (elapsedSeconds * 61.7) % 97
@@ -450,13 +477,20 @@ export async function createBroadcastProgram(
   for (const { news, effects, lookalike, camera, studio: lead, insert } of takes) {
     const field = fields.get(news.scene)
     if (!field) throw new Error(`準備されていない中継シーン: ${news.scene}`)
-    shoot(field, { ...still, interlude: null, news, formerHeadline: news.headline, effects, slotSeconds: 0, page: 0, lookalike }, 0, { studio: lead, camera, seconds: 0, insert })
+    shoot(field, { ...still, interlude: null, commentary: null, news, formerHeadline: news.headline, effects, slotSeconds: 0, page: 0, lookalike }, 0, { studio: lead, camera, seconds: 0, insert })
     renderer.setRenderTarget(null)
     await nextFrame()
   }
   shootStudio({ ...still, effects: {}, lookalike: false, interlude: { kind: 'opening', seconds: 0, upcoming: [] } }, 0, 'wide')
   renderer.setRenderTarget(null)
   await nextFrame()
+  // 解説は、普段の顔と、目と口の消えた顔（別の形と材質）を撮る
+  for (const effects of [{}, { anchor: 'blankCommentator' }] as const) {
+    const [commentary] = COMMENTARIES
+    shootCommentary({ ...still, interlude: null, commentary, formerHeadline: commentary.headline, effects, slotSeconds: 0, page: 0, lookalike: false }, 0)
+    renderer.setRenderTarget(null)
+    await nextFrame()
+  }
 
   return {
     ui,
@@ -480,6 +514,7 @@ export async function createBroadcastProgram(
       }
       disposeSceneResources(footage.scene)
       disposeSceneResources(studio.scene)
+      disposeSceneResources(commentarySet.scene)
       for (const { material, haze } of [fieldGrade, studioGrade]) {
         haze.dispose()
         material.dispose()

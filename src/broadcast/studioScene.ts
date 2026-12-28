@@ -1,4 +1,6 @@
 import {
+  CanvasTexture,
+  CapsuleGeometry,
   Color,
   CylinderGeometry,
   DoubleSide,
@@ -11,12 +13,16 @@ import {
   PlaneGeometry,
   PointLight,
   Scene,
+  SphereGeometry,
+  SRGBColorSpace,
 } from 'three/webgpu'
-import { ANCHOR_MOTION, ANOMALY_TIMING } from './broadcastConfig.ts'
-import { addMesh, clamp01, createSpot, glow, mergeStatic, smooth, type SurfaceLibrary, worldBox } from './kit.ts'
+import { ANCHOR_MOTION, ANOMALY_TIMING, COMMENTATOR_MOTION, QUALITY } from './broadcastConfig.ts'
+import { type Chart, CHART_SIZE, drawChart } from './commentary.ts'
+import { addMesh, clamp01, createSpot, glow, mergeStatic, smooth, type SurfaceLibrary, type Vec3, worldBox } from './kit.ts'
+import { type CommentatorModel, createLoadedCommentator } from './models/characters.ts'
 import { type AnchorModel, type AnchorPose, createAnchorModel, createFacelessFigure } from './models/people.ts'
 import { createDrips } from './models/phenomena.ts'
-import { createPicture } from './textures.ts'
+import { createPicture, createRandom } from './textures.ts'
 import { type CanvasPoint, speechLevel, TV_CANVAS_SIZE, type TvEffect } from './tvCanvas.ts'
 
 export interface StudioState {
@@ -162,6 +168,25 @@ function createSurroundings(library: SurfaceLibrary): Group {
   return group
 }
 
+/** 話し手の瞬きと口の動き。どちらも 0〜1。 */
+function createSpeechMotion(): (time: number) => { blink: number; mouth: number } {
+  let nextBlink: number = ANCHOR_MOTION.blinkMinInterval
+  let mouth = 0
+  let previous = 0
+  return (time) => {
+    const delta = Math.min(Math.max(time - previous, 0), 0.1)
+    previous = time
+    if (time >= nextBlink + ANCHOR_MOTION.blinkSeconds) {
+      const { blinkMinInterval: min, blinkMaxInterval: max } = ANCHOR_MOTION
+      nextBlink = time + min + Math.random() * (max - min)
+    }
+    const blink = time >= nextBlink ? Math.sin(((time - nextBlink) / ANCHOR_MOTION.blinkSeconds) * Math.PI) : 0
+    // 音節ごとに開き具合を変え、口が目標へ遅れて追いつくようにする
+    mouth += (speechLevel(time) - mouth) * (1 - Math.exp(-delta * 26))
+    return { blink, mouth }
+  }
+}
+
 export function createStudio(library: SurfaceLibrary, aspect: number): Studio {
   const scene = new Scene()
   scene.background = new Color(0x060a16)
@@ -211,9 +236,7 @@ export function createStudio(library: SurfaceLibrary, aspect: number): Studio {
   }
   // 見出しと本文の帯に隠れない、上寄りの範囲の中央に被写体を置く
   cameras.full.setViewOffset(width, height, 0, 104, width, height)
-  let nextBlink: number = ANCHOR_MOTION.blinkMinInterval
-  let mouth = 0
-  let previous = 0
+  const speech = createSpeechMotion()
   /** 2人目が遅れて真似るための、直近の姿勢 */
   let history: { time: number; pose: AnchorPose }[] = []
 
@@ -221,15 +244,7 @@ export function createStudio(library: SurfaceLibrary, aspect: number): Studio {
     scene,
     cameras,
     update({ time, effectSeconds, effect, viewer }) {
-      const delta = Math.min(Math.max(time - previous, 0), 0.1)
-      previous = time
-      if (time >= nextBlink + ANCHOR_MOTION.blinkSeconds) {
-        const { blinkMinInterval: min, blinkMaxInterval: max } = ANCHOR_MOTION
-        nextBlink = time + min + Math.random() * (max - min)
-      }
-      const blink = time >= nextBlink ? Math.sin(((time - nextBlink) / ANCHOR_MOTION.blinkSeconds) * Math.PI) : 0
-      // 音節ごとに開き具合を変え、口が目標へ遅れて追いつくようにする
-      mouth += (speechLevel(time) - mouth) * (1 - Math.exp(-delta * 26))
+      const { blink, mouth } = speech(time)
       const { anchorDelay, anchorSeconds, stareDelay, stareSeconds, twinLag, ghostAppear, ghostTouch, ghostFlickerSeconds } = ANOMALY_TIMING
       const warp = effect === 'distortedAnchor' ? smooth(0, 1, clamp01((effectSeconds - anchorDelay) / anchorSeconds)) : 0
       const stare = effect === 'stareAnchor' ? smooth(stareDelay, stareDelay + stareSeconds, effectSeconds) : 0
@@ -284,6 +299,219 @@ export function createStudio(library: SurfaceLibrary, aspect: number): Studio {
       cameras.wide.position.set(0.75 + Math.sin(time * 0.13) * 0.4, 1.75, 5.4)
       cameras.wide.lookAt(0, 1.2, -0.3)
       return pose
+    },
+  }
+}
+
+export interface CommentaryState {
+  time: number
+  /** 解説が始まってからの秒数 */
+  slotSeconds: number
+  /** 異変が現れてからの秒数 */
+  effectSeconds: number
+  /** 解説者と図表の異変 */
+  effect: TvEffect | null
+  chartEffect: TvEffect | null
+  chart: Chart
+  viewer: CanvasPoint
+}
+
+export interface CommentarySet {
+  scene: Scene
+  camera: PerspectiveCamera
+  update(state: CommentaryState): void
+}
+
+/** 解説のセットの配置（m）。解説者の足元、フリップの中央、カメラの目線の高さと距離 */
+const COMMENTARY = {
+  guestX: -0.76,
+  board: [0.405, 1.235, 0],
+  eyeY: 1.16,
+  distance: 3.35,
+  fov: 23,
+  /** 冒頭にスタジオ全体を見せてから、寄りきるまでの秒数と、始めに離れておく距離（m） */
+  dollySeconds: 4.5,
+  dollyFrom: 1.5,
+} as const
+
+/** 解説者の左手首と、指し棒を向ける点（解説者の足元が原点）。rest: 手元 / chart: フリップ / viewer: 視聴者 */
+const POINTING: Readonly<Record<'rest' | 'chart' | 'viewer', { hand: Vec3; aim: Vec3 }>> = {
+  rest: { hand: [0.2, 0.95, 0.27], aim: [0.42, 1.28, 0.36] },
+  chart: { hand: [0.25, 1.03, 0.25], aim: [0.64, 1.17, 0.05] },
+  // 先端が見えるよう、レンズの正面から少しだけ外す
+  viewer: { hand: [0.16, 1.17, 0.42], aim: [0.56, 1.36, 1.3] },
+}
+
+/** 解説スタジオ。報道のセットと違い、木の壁と本棚、鉢植えのある落ち着いた部屋にする。 */
+function createCommentaryRoom(library: SurfaceLibrary, boardWidth: number, boardHeight: number): Group {
+  const set = new Group()
+  const [boardX, boardY, boardZ] = COMMENTARY.board
+  const slat = library.material('wood', 0xb98a5c)
+  const deep = library.material('wood', 0x6b4a30)
+  const top = library.material('wood', 0xd8b288)
+  const plaster = new MeshStandardNodeMaterial({ color: 0x8d7c66, roughness: 0.95 })
+  const dark = library.material('paintedMetal', 0x2a2420, 0.4)
+  const random = createRandom(55)
+
+  // 壁: 漆喰の面と、間隔を空けた縦の木格子。上から間接照明で照らす
+  addMesh(set, worldBox(8, 3.4, 0.08, 2.4), plaster, [0, 1.7, -1.95])
+  for (let i = 0; i < 26; i++) addMesh(set, worldBox(0.055, 3.4, 0.07, 1.2), slat, [0.05 + i * 0.13, 1.7, -1.85])
+  addMesh(set, worldBox(8, 0.05, 0.05), glow(0xffcf96, 1.6), [0, 2.62, -1.78]).castShadow = false
+  addMesh(set, worldBox(8, 0.8, 0.3, 1.6), deep, [0, 3.04, -1.74])
+  addMesh(set, worldBox(9, 0.1, 7, 1.6), deep, [0, -0.05, 0])
+
+  // 解説者の後ろの本棚。段ごとに本と小物を並べる
+  const [shelfX, shelfWidth] = [-1.16, 1.9]
+  for (const x of [-shelfWidth / 2, 0, shelfWidth / 2]) addMesh(set, worldBox(0.04, 2.3, 0.3, 1.2), deep, [shelfX + x, 1.15, -1.72])
+  const covers = [0x4a2723, 0x27363b, 0x786a52, 0x353f2c, 0x5a3d24, 0x2b282d].map((color) => new MeshStandardNodeMaterial({ color, roughness: 0.75 }))
+  for (let row = 0; row < 6; row++) {
+    const y = 0.12 + row * 0.42
+    addMesh(set, worldBox(shelfWidth, 0.03, 0.3, 1.2), deep, [shelfX, y, -1.72])
+    if (row === 5) break
+    for (const side of [-1, 1]) {
+      let x = shelfX + (side < 0 ? -shelfWidth / 2 : 0) + 0.04
+      const end = x + shelfWidth / 2 - (0.12 + random() * 0.3)
+      while (x < end) {
+        const [w, h] = [0.022 + random() * 0.03, 0.22 + random() * 0.12]
+        addMesh(set, worldBox(w, h, 0.19), covers[Math.floor(random() * covers.length)], [x + w / 2, y + 0.015 + h / 2, -1.68])
+        x += w + 0.002
+      }
+    }
+  }
+
+  // 右奥の鉢植えと、床置きの明かり
+  const leaf = new MeshStandardNodeMaterial({ color: 0x3f6238, roughness: 0.6, side: DoubleSide })
+  const pot = new MeshStandardNodeMaterial({ color: 0xd8d0c2, roughness: 0.7 })
+  addMesh(set, new CylinderGeometry(0.17, 0.13, 0.34, 28), pot, [1.62, 0.17, -1.1])
+  for (let i = 0; i < 34; i++) {
+    const angle = i * 2.4
+    const lean = 0.25 + random() * 0.75
+    const length = 0.4 + random() * 0.35
+    const blade = addMesh(set, new SphereGeometry(1, 10, 6), leaf, [1.62 + Math.sin(angle) * lean * 0.3, 0.75 + (i / 34) * 1.25, -1.1 + Math.cos(angle) * lean * 0.3], [0, angle, 0])
+    blade.rotation.set(lean, angle, 0, 'YXZ')
+    blade.scale.set(0.055, length * 0.42, 0.006)
+  }
+  addMesh(set, new CylinderGeometry(0.012, 0.02, 1.4, 12), library.material('wood', 0x7a5a3c), [1.62, 0.95, -1.1])
+
+  // 解説者とフリップが共有する木の机
+  addMesh(set, worldBox(3.1, 0.045, 0.72, 1.3), top, [0.08, 0.76, 0.24])
+  addMesh(set, worldBox(2.94, 0.7, 0.05, 1.3), slat, [0.08, 0.385, 0.5])
+
+  // 手元の原稿・湯呑み・卓上マイク
+  const paper = new MeshStandardNodeMaterial({ color: 0xb9b5aa, roughness: 0.9 })
+  for (let i = 0; i < 3; i++) addMesh(set, worldBox(0.21, 0.0016, 0.297), paper, [-0.9 + i * 0.012, 0.784 + i * 0.0018, 0.4], [0, 0.12 - i * 0.07, 0])
+  const cup = new MeshStandardNodeMaterial({ color: 0x4d6b66, roughness: 0.4 })
+  addMesh(set, new CylinderGeometry(0.036, 0.03, 0.085, 28), cup, [-0.4, 0.826, 0.36])
+  addMesh(set, new CylinderGeometry(0.031, 0.031, 0.002, 24), new MeshStandardNodeMaterial({ color: 0x5d6b2c, roughness: 0.25 }), [-0.4, 0.868, 0.36])
+  addMesh(set, new CylinderGeometry(0.04, 0.045, 0.018, 28), dark, [-0.62, 0.791, 0.46])
+  addMesh(set, new CylinderGeometry(0.004, 0.004, 0.17, 10), dark, [-0.62, 0.875, 0.45], [-0.12, 0, 0])
+  addMesh(set, new CapsuleGeometry(0.012, 0.03, 6, 14), dark, [-0.62, 0.97, 0.435], [-0.5, 0, 0])
+
+  // フリップ: 木の縁の板と、机に立てる足
+  addMesh(set, worldBox(boardWidth + 0.03, boardHeight + 0.03, 0.018, 1.2), deep, [boardX, boardY, boardZ - 0.012])
+  for (const side of [-1, 1]) {
+    addMesh(set, worldBox(0.035, 0.16, 0.03, 1.2), deep, [boardX + side * boardWidth * 0.34, 0.86, boardZ - 0.03])
+    addMesh(set, worldBox(0.05, 0.02, 0.22, 1.2), deep, [boardX + side * boardWidth * 0.34, 0.793, boardZ])
+  }
+  return set
+}
+
+/** 外部モデルが読めないときの、キャスターの仮モデルを流用した解説者。腕は動かず、消える顔は裂けた顔で代える。 */
+function createSubstituteCommentator(library: SurfaceLibrary): CommentatorModel {
+  const { object, setPose } = createAnchorModel(library)
+  return { object, setPose: ({ blank, ...pose }) => setPose({ ...pose, warp: blank ? 1 : 0, soak: 0 }) }
+}
+
+/** 解説パートのセット。左に解説者、右に図表のフリップ。照明が混ざらないよう、キャスターとは別のシーンにする。 */
+export function createCommentarySet(library: SurfaceLibrary): CommentarySet {
+  const scene = new Scene()
+  scene.background = new Color(0x120d09)
+  const { board, guestX, eyeY, distance, fov } = COMMENTARY
+  const metersPerPixel = (Math.tan((fov * Math.PI) / 360) * 2 * distance) / TV_CANVAS_SIZE.height
+  const [boardWidth, boardHeight] = [CHART_SIZE.width * metersPerPixel, CHART_SIZE.height * metersPerPixel]
+  const set = createCommentaryRoom(library, boardWidth, boardHeight)
+  mergeStatic(set)
+  scene.add(set)
+  const [boardX, boardY, boardZ] = board
+
+  // 図表は、放送の解像度の画素とほぼ1対1になる細かさで描く
+  const canvas = document.createElement('canvas')
+  const detail = QUALITY.resolutionScale * 1.25
+  canvas.width = Math.round(CHART_SIZE.width * detail)
+  canvas.height = Math.round(CHART_SIZE.height * detail)
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('2D Canvas を初期化できませんでした')
+  ctx.scale(detail, detail)
+  const sheet = new CanvasTexture(canvas)
+  sheet.colorSpace = SRGBColorSpace
+  sheet.anisotropy = QUALITY.anisotropy
+  // 照明で白く飛んで読めなくならないよう、明るさを固定する
+  const face = new MeshBasicNodeMaterial({ map: sheet, color: 0xc4c4c4 })
+  addMesh(scene, new PlaneGeometry(boardWidth, boardHeight), face, [boardX, boardY, boardZ]).castShadow = false
+
+  const guest = createLoadedCommentator() ?? createSubstituteCommentator(library)
+  guest.object.position.x = guestX
+  scene.add(guest.object)
+
+  scene.add(new HemisphereLight(0xffeedd, 0x4a3a2c, 0.95))
+  createSpot(scene, 0xfff0df, 19, [guestX - 1.3, 2.7, 2.7], [guestX, 1.25, 0], 0.45, 12).shadow.radius = 6
+  createSpot(scene, 0xe4ecff, 7, [guestX + 1.8, 2.2, 2.6], [guestX, 1.25, 0], 0.5, 12, false)
+  createSpot(scene, 0xffe2c0, 10, [guestX + 0.9, 2.9, -1.5], [guestX, 1.35, 0], 0.5, 9, false)
+  // 本棚と壁を照らす暖かい明かり
+  createSpot(scene, 0xffc98c, 9, [-1.2, 3, 0.4], [-1.1, 1.1, -1.8], 0.75, 9, false)
+  createSpot(scene, 0xffc98c, 11, [1.2, 3, 0.4], [1.1, 1.3, -1.8], 0.75, 9, false)
+  const bounce = new PointLight(0xffeedd, 0.9, 3)
+  bounce.position.set(guestX, 0.95, 1.2)
+  scene.add(bounce)
+
+  const { width, height } = TV_CANVAS_SIZE
+  const camera = new PerspectiveCamera(fov, width / height, 0.1, 40)
+  const speech = createSpeechMotion()
+  let drawn = ''
+
+  const blend = (from: Vec3, to: Vec3, t: number): Vec3 => [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t, from[2] + (to[2] - from[2]) * t]
+
+  return {
+    scene,
+    camera,
+    update({ time, slotSeconds, effectSeconds, effect, chartEffect, chart, viewer }) {
+      const { pointSeconds, blankSeconds, chartSeconds } = ANOMALY_TIMING
+      // 書き換わりきった後は、描き直さない
+      const key = `${chart.title}/${chartEffect}/${chartEffect ? Math.min(effectSeconds, chartSeconds).toFixed(2) : ''}`
+      if (key !== drawn) {
+        drawn = key
+        drawChart(ctx, chart, chartEffect, effectSeconds)
+        sheet.needsUpdate = true
+      }
+
+      const { blink, mouth } = speech(time)
+      const accuse = effect === 'pointingCommentator' ? smooth(0, pointSeconds, effectSeconds) : 0
+      const closing = effect === 'blankCommentator' ? smooth(0, blankSeconds, effectSeconds) : 0
+      const blank = effect === 'blankCommentator' && effectSeconds >= blankSeconds
+      // ときどきフリップへ目をやりながら、棒で指す
+      const { pointInterval, pointSeconds: showSeconds } = COMMENTATOR_MOTION
+      const phase = time % pointInterval
+      const showing = smooth(0, 0.8, phase) * (1 - smooth(showSeconds - 0.8, showSeconds, phase)) * (1 - accuse)
+      const { rest, chart: onChart, viewer: onViewer } = POINTING
+      const drift: Vec3 = [Math.sin(time * 1.1) * 0.05, Math.sin(time * 1.7) * 0.04, 0]
+      const chartAim: Vec3 = [onChart.aim[0] + drift[0], onChart.aim[1] + drift[1], onChart.aim[2]]
+      guest.setPose({
+        breath: Math.sin((time * Math.PI * 2) / ANCHOR_MOTION.breathSeconds),
+        blink: Math.max(blink * (1 - accuse), closing) - accuse * 0.8,
+        mouth: mouth * (1 - accuse),
+        blank,
+        gaze: (Math.sin(time * 0.41) * 0.2 + showing * 1.1) * (1 - accuse) + (0.1 + viewer.x) * accuse,
+        gazeY: viewer.y * 0.5 * accuse,
+        nod: (Math.sin(time * 1.5) * 0.02 + mouth * 0.014 + 0.03) * (1 - accuse) + accuse * 0.06,
+        turn: (0.19 + Math.sin(time * 0.47) * 0.04 + showing * 0.25) * (1 - accuse) + (0.22 + viewer.x * 0.12) * accuse,
+        hand: blend(blend(rest.hand, onChart.hand, showing), onViewer.hand, accuse),
+        aim: blend(blend(rest.aim, chartAim, showing), onViewer.aim, accuse),
+      })
+      // 冒頭はスタジオを広く見せ、ゆっくり寄っていく
+      const { dollySeconds, dollyFrom } = COMMENTARY
+      const away = dollyFrom * (1 - smooth(0, dollySeconds, slotSeconds))
+      camera.position.set(Math.sin(time * 0.29) * 0.006, eyeY + 0.03 + Math.sin(time * 0.21) * 0.004, distance + away)
+      camera.lookAt(0, eyeY, 0)
     },
   }
 }
