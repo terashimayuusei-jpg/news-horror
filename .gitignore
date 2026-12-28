@@ -24,3 +24,6 @@ release
 *.njsproj
 *.sln
 *.sw?
+
+# 再配布できないライセンスの素材（ASSETS.md を参照）
+public/models/zombie.glb
