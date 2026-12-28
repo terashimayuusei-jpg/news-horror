@@ -32,6 +32,12 @@ const ENDING_TEXT: Record<Ending, string> = {
   tvShadow: 'それは、画面の向こうにはもういない。',
   windowFace: '帰宅したときから、ずっと見られていた。',
   doorKnocker: 'ノックは、番組の中からではなかった。',
+  wallEyes: '標識は、忠告だった。もう、目を閉じても見える。',
+  signWorker: '看板の作業員は、次の現場に来ていただけだった。',
+  lastTrain: '表示板の「次は あなた」に、間違いはなかった。',
+  ceilingShade: '逆さまだったのは、こちらの方だった。',
+  roomFire: 'グラフの棒が、1件ぶん伸びた。',
+  sealedFace: '目も口もない顔が、もう一つ増えた。',
 }
 
 function setText(element: HTMLElement, text: string): void {

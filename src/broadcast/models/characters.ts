@@ -1,30 +1,35 @@
 import {
   AnimationMixer,
   Bone,
+  Box3,
   BufferAttribute,
   type BufferGeometry,
   Color,
   CylinderGeometry,
+  DoubleSide,
   Group,
   type Material,
   MathUtils,
   Mesh,
   MeshStandardMaterial,
   MeshStandardNodeMaterial,
+  type Node,
   type Object3D,
   Quaternion,
   type Skeleton,
   SkinnedMesh,
+  SphereGeometry,
   SRGBColorSpace,
   type Texture,
   TorusGeometry,
   Vector3,
 } from 'three/webgpu'
-import { attribute, color, float, luminance, mix, normalMap, texture, vec2, vec3, vec4, vertexColor } from 'three/tsl'
+import { attribute, color, float, luminance, mix, normalMap, positionGeometry, smoothstep, step, texture, vec2, vec3, vec4, vertexColor } from 'three/tsl'
 import { type GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import { ANOMALY_TIMING } from '../broadcastConfig.ts'
-import { addMesh, smooth, type Vec3 } from '../kit.ts'
+import { addMesh, glow, smooth, type Vec3 } from '../kit.ts'
+import { createPicture } from '../textures.ts'
 import type { AnchorModel, AnchorPose, FacelessModel, PedestrianModel } from './people.ts'
 
 /** 外部モデルの人物。public/ からの相対パス。どれも原点は足元、正面は +Z で、骨の初期姿勢に回転はない。 */
@@ -70,6 +75,19 @@ const COMMENTATOR = {
   jaw: 0.13,
   /** 指し棒の長さ（m） */
   stick: 0.4,
+} as const
+
+/** ANM-42 の結末の作業員の色と、上着の裾の高さ（m） */
+const WORKER = {
+  jacket: 0x33526e,
+  vest: 0xd8541a,
+  tape: 0xd9dcc8,
+  trousers: 0x33485c,
+  shirt: 0x8d8a82,
+  shoes: 0x3a3128,
+  gloves: 0xb5b0a2,
+  mask: 0x070707,
+  hem: 0.88,
 } as const
 
 const loaded = new Map<CharacterId, GLTF>()
@@ -376,6 +394,39 @@ function createBlankSkin(source: MeshStandardMaterial, tint: Color): MeshStandar
   return material
 }
 
+/** 手首の行き先から肩と肘の角度を求めて、片腕を動かす。aim は指先を向ける点、elbow は肘を逃がす向き。初期姿勢の間に呼ぶ。 */
+function createArm(character: Character, side: 'Left' | 'Right', elbow: Vec3): (handAt: Vec3, aim: Vec3) => void {
+  const [upperArm, foreArm, hand] = ['Arm', 'ForeArm', 'Hand'].map((name) => character.bone(side + name))
+  const at = (name: string): Vector3 => character.bone(side + name).getWorldPosition(new Vector3())
+  const [shoulder, middle, wrist] = [at('Arm'), at('ForeArm'), at('Hand')]
+  const restUpper = middle.clone().sub(shoulder)
+  const restFore = wrist.clone().sub(middle)
+  const restPalm = at('HandMiddle1').sub(wrist).normalize()
+  const [upperLength, foreLength] = [restUpper.length(), restFore.length()]
+  restUpper.normalize()
+  restFore.normalize()
+  const [target, along, bend, joint] = [new Vector3(), new Vector3(), new Vector3(), new Vector3()]
+  const [turnUpper, turnFore, turnHand] = [new Quaternion(), new Quaternion(), new Quaternion()]
+  return (handAt, aim) => {
+    target.set(...handAt)
+    along.subVectors(target, shoulder)
+    const distance = Math.min(along.length(), (upperLength + foreLength) * 0.995)
+    along.normalize()
+    target.copy(shoulder).addScaledVector(along, distance)
+    bend.set(...elbow)
+    bend.addScaledVector(along, -bend.dot(along)).normalize()
+    const forward = (upperLength ** 2 - foreLength ** 2 + distance ** 2) / (2 * distance)
+    const outward = Math.sqrt(Math.max(upperLength ** 2 - forward ** 2, 0))
+    joint.copy(shoulder).addScaledVector(along, forward).addScaledVector(bend, outward)
+    turnUpper.setFromUnitVectors(restUpper, along.subVectors(joint, shoulder).normalize())
+    turnFore.setFromUnitVectors(restFore, along.subVectors(target, joint).normalize())
+    turnHand.setFromUnitVectors(restPalm, along.set(...aim).sub(target).normalize())
+    upperArm.quaternion.copy(turnUpper)
+    foreArm.quaternion.copy(turnUpper).invert().multiply(turnFore)
+    hand.quaternion.copy(turnFore).invert().multiply(turnHand)
+  }
+}
+
 /** 着席した解説者。キャスターのモデルの色と顔立ちを変え、眼鏡と指し棒を持たせる。 */
 export function createLoadedCommentator(): CommentatorModel | null {
   const character = createCharacter('newscaster')
@@ -432,13 +483,10 @@ export function createLoadedCommentator(): CommentatorModel | null {
   }
   addMesh(glasses, new CylinderGeometry(0.0015, 0.0015, 0.016, 8), frame, [0, 1.45, 0.1415], [0, 0, Math.PI / 2])
 
-  // 左腕は、手首の行き先から肩と肘の角度を求めて動かす
-  const [upperArm, foreArm, hand] = ['LeftArm', 'LeftForeArm', 'LeftHand'].map((name) => character.bone(name))
+  const reachTo = createArm(character, 'Left', [0.55, -1, -0.25])
+  const hand = character.bone('LeftHand')
   const at = (name: string): Vector3 => character.bone(name).getWorldPosition(new Vector3())
-  const [shoulder, elbow, wrist] = [at('LeftArm'), at('LeftForeArm'), at('LeftHand')]
-  const restUpper = elbow.clone().sub(shoulder)
-  const restFore = wrist.clone().sub(elbow)
-  const restPalm = at('LeftHandMiddle1').sub(wrist).normalize()
+  const restPalm = at('LeftHandMiddle1').sub(at('LeftHand')).normalize()
   // 人差し指は棒に添え、ほかの指は握り込む（付け根・第2・第1関節の角度）
   const curls = { Index: [0.12, 0.45, 0.35], Middle: [1, 1.35, 0.7], Ring: [1.1, 1.4, 0.7], Pinky: [1.1, 1.4, 0.7] }
   for (const [finger, angles] of Object.entries(curls)) {
@@ -449,9 +497,6 @@ export function createLoadedCommentator(): CommentatorModel | null {
   // 親指は、開いた形から棒の向きへ寄せる
   const thumb = at('LeftHandThumb2').sub(at('LeftHandThumb1')).normalize()
   character.bone('LeftHandThumb1').quaternion.slerp(new Quaternion().setFromUnitVectors(thumb, restPalm), 0.75)
-  const [upperLength, foreLength] = [restUpper.length(), restFore.length()]
-  restUpper.normalize()
-  restFore.normalize()
   const stick = new Group()
   // 握った指と手のひらの間を通す
   stick.position.set(-0.066, -0.034, 0.066)
@@ -460,29 +505,6 @@ export function createLoadedCommentator(): CommentatorModel | null {
   addMesh(stick, new CylinderGeometry(0.0022, 0.0042, COMMENTATOR.stick, 12), steel, [0, COMMENTATOR.stick / 2 - 0.05, 0])
   addMesh(stick, new CylinderGeometry(0.0055, 0.0055, 0.022, 12), new MeshStandardMaterial({ color: 0xa81c1c, roughness: 0.5 }), [0, COMMENTATOR.stick - 0.05, 0])
   hand.add(stick)
-  const [target, along, bend, joint] = [new Vector3(), new Vector3(), new Vector3(), new Vector3()]
-  const [turnUpper, turnFore, turnHand] = [new Quaternion(), new Quaternion(), new Quaternion()]
-
-  const reachTo = (handAt: Vec3, aim: Vec3): void => {
-    target.set(...handAt)
-    along.subVectors(target, shoulder)
-    const distance = Math.min(along.length(), (upperLength + foreLength) * 0.995)
-    along.normalize()
-    target.copy(shoulder).addScaledVector(along, distance)
-    // 肘は外側の下へ逃がす
-    bend.set(0.55, -1, -0.25)
-    bend.addScaledVector(along, -bend.dot(along)).normalize()
-    const forward = (upperLength ** 2 - foreLength ** 2 + distance ** 2) / (2 * distance)
-    const outward = Math.sqrt(Math.max(upperLength ** 2 - forward ** 2, 0))
-    joint.copy(shoulder).addScaledVector(along, forward).addScaledVector(bend, outward)
-    turnUpper.setFromUnitVectors(restUpper, along.subVectors(joint, shoulder).normalize())
-    turnFore.setFromUnitVectors(restFore, along.subVectors(target, joint).normalize())
-    turnHand.setFromUnitVectors(restPalm, along.set(...aim).sub(target).normalize())
-    upperArm.quaternion.copy(turnUpper)
-    foreArm.quaternion.copy(turnUpper).invert().multiply(turnFore)
-    hand.quaternion.copy(turnFore).invert().multiply(turnHand)
-  }
-
   return {
     object,
     setPose({ breath, blink, mouth, gaze, gazeY, nod, turn, blank, hand: handAt, aim }) {
@@ -581,4 +603,180 @@ export function createDoorIntruder(): DoorIntruder | null {
       else character.pose('Idle', seconds, true)
     },
   }
+}
+
+/** 正面から見た顔の起伏。0（面と同じ高さ）〜1（鼻先）の値を、下の行から並べる */
+export interface FaceRelief {
+  width: number
+  height: number
+  /** 口を閉じた姿と、叫ぶように開いた姿 */
+  closed: Float32Array
+  open: Float32Array
+}
+
+/** キャスターの頭を正面から測り、布や壁紙を押し出す起伏にする（ANM-34 の結末）。読み込めなければ null。 */
+export function createFaceRelief(): FaceRelief | null {
+  const head = createCharacter('newscaster')?.meshes.find(({ material, morphTargetDictionary }) => [material].flat()[0].name === 'skin' && morphTargetDictionary?.jawOpen !== undefined)
+  const dictionary = head?.morphTargetDictionary
+  const index = head?.geometry.getIndex()
+  if (!head || !dictionary || !index) return null
+  const position = head.geometry.getAttribute('position')
+  const morphs = head.geometry.morphAttributes.position ?? []
+  const [width, height] = [168, 240]
+  const box = new Box3().setFromBufferAttribute(new BufferAttribute(Float32Array.from({ length: position.count * 3 }, (_, i) => position.getComponent(Math.floor(i / 3), i % 3)), 3))
+  // 首から下は使わない
+  const [top, bottom] = [box.max.y + 0.01, box.max.y - 0.36]
+  const span = ((top - bottom) * width) / height
+  const measure = (weights: Readonly<Record<string, number>>): Float32Array => {
+    const points = Array.from({ length: position.count }, (_, i) => {
+      const point = new Vector3().fromBufferAttribute(position, i)
+      for (const [name, weight] of Object.entries(weights)) {
+        const morph = morphs[dictionary[name]]
+        if (morph) point.addScaledVector(new Vector3().fromBufferAttribute(morph, i), weight)
+      }
+      return [((point.x / span) + 0.5) * width, ((point.y - bottom) / (top - bottom)) * height, point.z] as const
+    })
+    const depth = new Float32Array(width * height)
+    for (let n = 0; n < index.count; n += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => points[index.getX(n + k)])
+      const area = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])
+      if (Math.abs(area) < 1e-9) continue
+      const range = (axis: 0 | 1, limit: number): [number, number] => [Math.max(Math.floor(Math.min(a[axis], b[axis], c[axis])), 0), Math.min(Math.ceil(Math.max(a[axis], b[axis], c[axis])), limit - 1)]
+      const [[x0, x1], [y0, y1]] = [range(0, width), range(1, height)]
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          const v = ((x - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (y - a[1])) / area
+          const w = ((b[0] - a[0]) * (y - a[1]) - (x - a[0]) * (b[1] - a[1])) / area
+          if (v < 0 || w < 0 || v + w > 1) continue
+          const i = y * width + x
+          depth[i] = Math.max(depth[i], a[2] + (b[2] - a[2]) * v + (c[2] - a[2]) * w)
+        }
+      }
+    }
+    // 張った膜のように、隣どうしをなだらかにつなぐ
+    let relief = depth.map((z, i) => {
+      const [x, y] = [((i % width) + 0.5) / width - 0.5, (Math.floor(i / width) + 0.5) / height - 0.52]
+      return MathUtils.clamp(z / (box.max.z * 1.02), 0, 1) * smooth(0.5, 0.38, Math.hypot(x, y)) * smooth(-0.44, -0.28, y)
+    })
+    for (let pass = 0; pass < 5; pass++) {
+      const source = relief
+      relief = source.map((value, i) => {
+        const x = i % width
+        if (x === 0 || x === width - 1 || i < width || i >= width * (height - 1)) return 0
+        return (value * 4 + source[i - 1] + source[i + 1] + source[i - width] + source[i + width]) / 8
+      })
+    }
+    return relief
+  }
+  return { width, height, closed: measure({ browInnerUp: 1 }), open: measure({ browInnerUp: 1, jawOpen: 1.7, mouthFunnel: 0.4 }) }
+}
+
+export interface SignWorkerModel {
+  object: Group
+  /** 両手首の位置（足元が原点、正面は +Z）と、うつむく角度。lit は胸の点滅灯が点いているか */
+  setPose(left: Vec3, right: Vec3, bow: number, lit: boolean): void
+}
+
+/** ANM-42 の結末の作業員。振り向く男の服を作業着に染め、軍手・ヘルメット・反射ベストを着けて、顔を黒い布で覆う。 */
+export function createLoadedSignWorker(): SignWorkerModel | null {
+  const character = createCharacter('turningMan')
+  if (!character) return null
+  const object = new Group()
+  object.add(character.root)
+  const reach = { Left: createArm(character, 'Left', [1, 0.1, -0.35]), Right: createArm(character, 'Right', [-1, 0.1, -0.35]) }
+  const cloth = (tint: number): MeshStandardNodeMaterial => new MeshStandardNodeMaterial({ color: tint, roughness: 0.95 })
+  const paints: Readonly<Record<string, { tint: number; gain: number }>> = {
+    trousers: { tint: WORKER.trousers, gain: 3.4 },
+    shirt: { tint: WORKER.shirt, gain: 0.8 },
+    shoes: { tint: WORKER.shoes, gain: 2.2 },
+  }
+  for (const mesh of character.meshes) {
+    const [material] = [mesh.material].flat()
+    if (!(material instanceof MeshStandardMaterial)) continue
+    const { name } = material
+    if (name === 'coat') mesh.material = createWorkJacket(material)
+    else if (name in paints) mesh.material = dye(material, paints[name])
+    else if (name === 'skin') mesh.material = cloth(mesh.morphTargetInfluences === undefined ? WORKER.gloves : WORKER.mask)
+    else mesh.visible = false
+  }
+  // 軍手をはめた指で、腕を握り込む
+  const at = (name: string): Vector3 => character.bone(name).getWorldPosition(new Vector3())
+  for (const side of ['Left', 'Right']) {
+    for (const finger of ['Index', 'Middle', 'Ring', 'Pinky']) {
+      const direction = at(`${side}Hand${finger}2`).sub(at(`${side}Hand${finger}1`)).normalize()
+      const axis = direction.cross(new Vector3(0, 0, 1)).normalize()
+      for (let i = 1; i <= 3; i++) character.bone(`${side}Hand${finger}${i}`).quaternion.setFromAxisAngle(axis, 0.75)
+    }
+  }
+
+  // ヘルメットとヘッドランプは、頭の骨の座標に置く
+  const neck = character.pivot('Head')
+  const gear = new Group()
+  gear.position.copy(at('Head')).negate()
+  neck.add(gear)
+  const label = createPicture(1024, 512, 42, (ctx, w, h) => {
+    ctx.fillStyle = '#d9d6cc'
+    ctx.fillRect(0, 0, w, h)
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = '#1c6b3a'
+    ctx.fillRect(w * 0.75 - 11, h * 0.5 - 34, 22, 68)
+    ctx.fillRect(w * 0.75 - 34, h * 0.5 - 11, 68, 22)
+    ctx.font = "800 40px 'Yu Gothic', 'Hiragino Sans', sans-serif"
+    ctx.fillText('安全', w * 0.75 - 82, h * 0.5)
+    ctx.fillText('第一', w * 0.75 + 82, h * 0.5)
+    for (let i = 0; i < 90; i++) {
+      ctx.fillStyle = `rgba(52, 40, 28, ${0.08 + ((i * 37) % 23) / 70})`
+      ctx.fillRect((i * 211) % w, (i * 97) % h, 4 + ((i * 13) % 46), 1 + ((i * 7) % 4))
+    }
+  })
+  const shell = new MeshStandardMaterial({ map: label, roughness: 0.32 })
+  const dome = addMesh(gear, new SphereGeometry(1, 48, 24, 0, Math.PI * 2, 0, Math.PI * 0.53), shell, [0, 1.655, 0])
+  dome.scale.set(0.122, 0.152, 0.152)
+  const brim = addMesh(gear, new TorusGeometry(1, 0.055, 10, 56), shell, [0, 1.642, 0.012], [Math.PI / 2 + 0.06, 0, 0])
+  brim.scale.set(0.126, 0.168, 0.12)
+  const lampBody = new MeshStandardMaterial({ color: 0x17181a, roughness: 0.5 })
+  addMesh(gear, new CylinderGeometry(0.024, 0.028, 0.03, 24), lampBody, [0, 1.71, 0.152], [Math.PI / 2, 0, 0])
+  addMesh(gear, new CylinderGeometry(0.02, 0.02, 0.004, 24), glow(0xeaf2ff, 14), [0, 1.71, 0.169], [Math.PI / 2, 0, 0])
+  for (const s of [-1, 1]) {
+    const strap = addMesh(gear, new CylinderGeometry(0.004, 0.004, 0.2, 6), lampBody, [s * 0.088, 1.545, 0.045], [-0.25, 0, s * -0.22])
+    strap.castShadow = false
+  }
+
+  // 夜間作業のベストに縫い付けた、赤い点滅灯
+  const chest = character.bone('Spine2')
+  const beads = new Group()
+  beads.position.copy(at('Spine2')).negate()
+  chest.add(beads)
+  const bead = glow(0xff1c0c, 9)
+  for (const s of [-1, 1]) for (const y of [1.18, 1.25, 1.32, 1.39]) addMesh(beads, new SphereGeometry(0.0075, 12, 8), bead, [s * (0.085 - (y - 1.18) * 0.07), y, 0.112 - (y - 1.18) * 0.16])
+  return {
+    object,
+    setPose(left, right, bow, lit) {
+      const upward = ([x, y, z]: Vec3): Vec3 => [x, y + 0.6, z + 0.35]
+      reach.Left(left, upward(left))
+      reach.Right(right, upward(right))
+      neck.rotation.x = bow
+      beads.visible = lit
+    },
+  }
+}
+
+/** 作業着の上着。長いコートの裾を切り、反射材の付いたベストを重ね着した色にする。 */
+function createWorkJacket(source: MeshStandardMaterial): MeshStandardNodeMaterial {
+  const material = new MeshStandardNodeMaterial({ roughness: 0.9, normalMap: source.normalMap, normalScale: source.normalScale, side: DoubleSide, alphaTest: 0.5 })
+  if (!source.map) return material
+  const at = positionGeometry
+  const weave = luminance(texture(source.map).rgb)
+  // 肩の付け根より内側だけがベスト
+  const vest = smoothstep(0.172, 0.168, at.x.abs()).mul(step(0.9, at.y))
+  const stripe = (value: Node<'float'>, center: number, half: number): Node<'float'> => smoothstep(half, half - 0.004, value.sub(center).abs())
+  const tape = stripe(at.y, 1.0, 0.03).max(stripe(at.y, 1.13, 0.03)).max(stripe(at.x.abs(), 0.105, 0.026).mul(step(1.13, at.y))).mul(vest)
+  const base = mix(color(WORKER.jacket), color(WORKER.vest), vest).mul(weave.mul(3.6))
+  const painted = mix(base, color(WORKER.tape).mul(weave.mul(1.2).add(0.7)), tape)
+  material.colorNode = vec4(painted, step(WORKER.hem, at.y))
+  material.roughnessNode = mix(float(0.92), float(0.3), tape)
+  // 反射材は、弱い光でも白く返る
+  material.emissiveNode = color(WORKER.tape).mul(tape).mul(0.05)
+  return material
 }

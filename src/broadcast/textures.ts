@@ -98,17 +98,15 @@ interface SurfaceOptions {
   size?: number
 }
 
-let sharedNoise: { size: number; coarse: Float32Array; fine: Float32Array } | null = null
+const sharedNoise = new Map<number, { coarse: Float32Array; fine: Float32Array }>()
 
-function getNoise(size: number): { coarse: Float32Array; fine: Float32Array } {
-  if (sharedNoise?.size !== size) {
-    sharedNoise = {
-      size,
-      coarse: createNoise(size, 4, 6, 11),
-      fine: createNoise(size, 64, 4, 23),
-    }
-  }
-  return sharedNoise
+/** 大きなムラと細かい粒のノイズ（size×size、0〜1）。素材どうしで使い回す。 */
+export function getNoise(size: number): { coarse: Float32Array; fine: Float32Array } {
+  const made = sharedNoise.get(size)
+  if (made) return made
+  const noise = { coarse: createNoise(size, 4, 6, 11), fine: createNoise(size, 64, 4, 23) }
+  sharedNoise.set(size, noise)
+  return noise
 }
 
 /** 塗った色と高さから Albedo / Normal / Roughness の3枚を焼き込む。 */

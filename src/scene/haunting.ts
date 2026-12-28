@@ -21,6 +21,7 @@ import { addMesh, clamp01, loft, type Ring, smooth, type SurfaceLibrary } from '
 import { createDoorIntruder } from '../broadcast/models/characters.ts'
 import { createFacelessFigure, createPedestrian, TURNING_PEDESTRIAN } from '../broadcast/models/people.ts'
 import type { ZombieFactory } from '../broadcast/models/zombie.ts'
+import { createFatalScenes } from './fatalScenes.ts'
 import { DOOR, ROOM, WINDOW } from './room.ts'
 
 const HAUNTING = {
@@ -163,6 +164,7 @@ export function createHaunting(scene: Scene, library: SurfaceLibrary, createZomb
   // ANM-10 と同じ、造作のない白い人影
   const pale = createFacelessFigure(library)
   scene.add(intruder.object, shadow, glare, visitor.object, pale.object)
+  const fatalScenes = createFatalScenes(scene, library, glare)
 
   const face = new Vector3()
   const bite = new Vector3()
@@ -307,7 +309,8 @@ export function createHaunting(scene: Scene, library: SurfaceLibrary, createZomb
       drop.position.set(leakX, ROOM.height * (1 - falling ** 2), leakZ)
 
       spread.value = atmosphere.stain
-      stain.visible = atmosphere.stain > 0
+      stain.visible = atmosphere.stain > 0 && atmosphere.crash === null
+      glare.color.set(HAUNTING.glareColor)
 
       const approach = atmosphere.intruder
       const { breakIn, peeper, paleFace } = atmosphere
@@ -377,6 +380,7 @@ export function createHaunting(scene: Scene, library: SurfaceLibrary, createZomb
         shadow.scale.set(0.7 + growth * 0.5, 0.25 + growth * 0.85, 0.6 + growth * 0.4)
         shadow.rotation.z = Math.sin(elapsedSeconds * 2.9) * 0.03
       }
+      fatalScenes.update(atmosphere, elapsedSeconds, camera)
     },
   }
 }

@@ -17,6 +17,7 @@ import {
   TorusGeometry,
   Vector2,
 } from 'three/webgpu'
+import { color, mix, normalView, smoothstep } from 'three/tsl'
 import { ANOMALY_TIMING } from '../broadcastConfig.ts'
 import { addMesh, clamp01, glow, loft, markDynamic, mergeStatic, type Ring, smooth, type SurfaceLibrary, type Vec3, worldBox } from '../kit.ts'
 import { createPicture, type Ctx } from '../textures.ts'
@@ -741,77 +742,6 @@ export function createPlatformDisplay(library: SurfaceLibrary): PropModel {
   return { object, target, setCorrupted }
 }
 
-/** ANM-47: 終電後の線路へ、乗客を詰め込んだまま入ってくる電車。正面は +Z、原点は線路の中央（ホームの床の高さ）。 */
-export function createGhostTrain(library: SurfaceLibrary): ApproachingModel {
-  const object = markDynamic(new Group())
-  const target = new Group()
-  const [width, length] = [2.4, 24]
-  const body = library.material('paintedMetal', 0x59656a, 0.4)
-  const riders = (ctx: Ctx, x: number, y: number, w: number, h: number, count: number, random: () => number): void => {
-    ctx.save()
-    ctx.beginPath()
-    ctx.rect(x, y, w, h)
-    ctx.clip()
-    ctx.fillStyle = '#7d8a5c'
-    ctx.fillRect(x, y, w, h)
-    for (let i = 0; i < count; i++) {
-      const cx = x + ((i + 0.5) / count) * w
-      const cy = y + h * (0.36 + random() * 0.14)
-      const r = h * 0.15
-      ctx.fillStyle = '#07080a'
-      ctx.beginPath()
-      ctx.ellipse(cx, y + h * 1.12, r * 2, h * 0.55, 0, 0, Math.PI * 2)
-      ctx.fill()
-      ctx.beginPath()
-      ctx.ellipse(cx, cy, r, r * 1.3, 0, 0, Math.PI * 2)
-      ctx.fill()
-    }
-    ctx.restore()
-  }
-  const front = createPicture(512, 640, 25, (ctx, w, h, random) => {
-    ctx.fillStyle = '#39444a'
-    ctx.fillRect(0, 0, w, h)
-    ctx.fillStyle = '#7a1c1c'
-    ctx.fillRect(0, h * 0.62, w, 54)
-    ctx.fillStyle = '#050505'
-    ctx.fillRect(150, 26, 212, 64)
-    ctx.fillStyle = '#ff8a2a'
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.font = `800 52px ${JP_FONT}`
-    ctx.fillText('臨 時', w / 2, 60)
-    riders(ctx, 34, 116, 444, 250, 5, random)
-    ctx.fillStyle = '#39444a'
-    for (const x of [172, 326]) ctx.fillRect(x, 116, 14, 250)
-  })
-  const side = createPicture(1024, 256, 26, (ctx, w, h, random) => {
-    ctx.fillStyle = '#39444a'
-    ctx.fillRect(0, 0, w, h)
-    ctx.fillStyle = '#7a1c1c'
-    ctx.fillRect(0, h * 0.66, w, 22)
-    for (let i = 0; i < 7; i++) riders(ctx, 20 + i * 144, 44, 112, 100, 4, random)
-  })
-  addMesh(target, worldBox(width, 3.2, length), body, [0, 0.95, -length / 2])
-  addMesh(target, new PlaneGeometry(width, 3.2), glow(0xffffff, 0.7, front), [0, 0.95, 0.02])
-  addMesh(target, new PlaneGeometry(length, 3.2), glow(0xffffff, 0.7, side), [-width / 2 - 0.01, 0.95, -length / 2], [0, -Math.PI / 2, 0])
-  const lamp = glow(0xffe9b8, 9)
-  for (const s of [-1, 1]) addMesh(target, new CylinderGeometry(0.13, 0.13, 0.05, 20), lamp, [s * 0.85, -0.12, 0.04], [Math.PI / 2, 0, 0])
-  mergeStatic(target)
-  object.add(target)
-  return {
-    object,
-    target,
-    update(seconds) {
-      object.visible = seconds !== null
-      if (seconds === null) return
-      // 霧の奥から現れ、速度を落としてホームの途中で止まる
-      const { trainSeconds } = ANOMALY_TIMING
-      const rest = 1 - clamp01(seconds / trainSeconds)
-      target.position.z = -40 * rest * rest
-    },
-  }
-}
-
 /** ANM-48: 線路の下から伸びて、ホームの縁を掴む腕の列。縁は X=0 で、-X 側がホーム。原点は手前の端。 */
 export function createEdgeHands(): ApproachingModel {
   const object = markDynamic(new Group())
@@ -925,7 +855,9 @@ export function createHangingShade(): ApproachingModel {
   const object = markDynamic(new Group())
   const target = new Group()
   const shade = new MeshBasicNodeMaterial({ color: 0x010102 })
-  const pale = new MeshBasicNodeMaterial({ color: 0x8f938a })
+  // 照明に頼らず、顔の丸みだけを陰影で見せる
+  const pale = new MeshBasicNodeMaterial()
+  pale.colorNode = mix(color(0x1c1e1b), color(0x8f938a), smoothstep(0.2, 0.95, normalView.z))
   const tube = (rings: readonly (readonly [number, number, number, number])[]): void => {
     addMesh(target, loft(rings.map(([x, y, z, r]) => ({ center: [x, y, z], rx: r, rz: r })), 0.4, 0, 14), shade)
   }
@@ -935,10 +867,10 @@ export function createHangingShade(): ApproachingModel {
     // 重力に従って、頭より下まで垂れる腕
     tube([[s * 0.2, -1.42, 0, 0.055], [s * 0.3, -1.75, 0.04, 0.045], [s * 0.27, -2.2, 0.06, 0.035], [s * 0.26, -2.4, 0.07, 0.015]])
   }
-  addMesh(target, new SphereGeometry(1, 24, 18), shade, [0, -1.82, 0]).scale.set(0.125, 0.16, 0.13)
-  addMesh(target, new SphereGeometry(1, 24, 18), pale, [0, -1.8, 0.045]).scale.set(0.092, 0.125, 0.1)
-  for (const s of [-1, 1]) addMesh(target, new SphereGeometry(1, 12, 10), shade, [s * 0.036, -1.83, 0.135]).scale.set(0.022, 0.03, 0.014)
-  addMesh(target, new SphereGeometry(1, 12, 10), shade, [0, -1.735, 0.125]).scale.set(0.026, 0.04, 0.02)
+  addMesh(target, new SphereGeometry(1, 48, 36), shade, [0, -1.82, 0]).scale.set(0.125, 0.16, 0.13)
+  addMesh(target, new SphereGeometry(1, 64, 48), pale, [0, -1.8, 0.045]).scale.set(0.092, 0.125, 0.1)
+  for (const s of [-1, 1]) addMesh(target, new SphereGeometry(1, 40, 28), shade, [s * 0.036, -1.83, 0.135]).scale.set(0.022, 0.03, 0.014)
+  addMesh(target, new SphereGeometry(1, 40, 28), shade, [0, -1.735, 0.125]).scale.set(0.026, 0.04, 0.02)
   for (let i = 0; i < 6; i++) {
     const x = (i - 2.5) * 0.045
     tube([[x, -1.9, -0.03, 0.045], [x * 1.3, -2.2, -0.02, 0.035], [x * 1.2, -2.6 - (i % 3) * 0.08, 0, 0.01]])
@@ -1062,62 +994,6 @@ export function createAdBalloon(library: SurfaceLibrary, radius: number): PropMo
   addRod(object, [0, -radius - 17, 0], [0, -radius - 36, 0], 0.07, rope)
   mergeStatic(object)
   return { object, target, setCorrupted }
-}
-
-export interface Moon extends PropModel {
-  /** 異変の間、月が近づいてくる。seconds は現れてからの秒数で、null なら元の大きさ */
-  update(seconds: number | null): void
-}
-
-/** 天文台の夜空の月。正面は +Z。ANM-54 では、目と口の窪んだ白い顔になって近づいてくる。 */
-export function createMoon(radius: number): Moon {
-  const object = markDynamic(new Group())
-  const target = new Group()
-  const paint = (face: boolean): MeshBasicNodeMaterial => {
-    const picture = createPicture(512, 512, 31, (ctx, w, h, random) => {
-      const shade = ctx.createRadialGradient(w * 0.56, h * 0.44, w * 0.1, w / 2, h / 2, w * 0.52)
-      shade.addColorStop(0, face ? '#f4f1e8' : '#f3ecd6')
-      shade.addColorStop(1, face ? '#aaa79e' : '#b9ae90')
-      ctx.fillStyle = shade
-      ctx.fillRect(0, 0, w, h)
-      const blot = (x: number, y: number, rx: number, ry: number, tint: string): void => {
-        ctx.save()
-        ctx.translate(x * w, y * h)
-        ctx.scale(rx * w, ry * h)
-        const soft = ctx.createRadialGradient(0, 0, 0, 0, 0, 1)
-        soft.addColorStop(0, tint)
-        soft.addColorStop(0.55, tint)
-        soft.addColorStop(1, 'rgba(0, 0, 0, 0)')
-        ctx.fillStyle = soft
-        ctx.fillRect(-1, -1, 2, 2)
-        ctx.restore()
-      }
-      // 月の海は片側へ寄せ、顔に見えないようにする
-      for (const [x, y, r] of [[0.34, 0.3, 0.17], [0.27, 0.47, 0.15], [0.42, 0.44, 0.13], [0.36, 0.62, 0.12], [0.55, 0.28, 0.1]]) blot(x, y, r, r * 0.9, 'rgba(120, 112, 100, 0.5)')
-      for (let i = 0; i < 26; i++) blot(random(), random(), 0.02 + random() * 0.02, 0.02 + random() * 0.02, 'rgba(250, 246, 232, 0.35)')
-      if (!face) return
-      // 月の模様の下から、落ち窪んだ目・こけた頬・薄く開いた口が浮き出る
-      for (const s of [-1, 1]) {
-        blot(0.5 + s * 0.19, 0.42, 0.2, 0.15, 'rgba(48, 42, 40, 0.5)')
-        blot(0.5 + s * 0.185, 0.43, 0.115, 0.075, 'rgba(4, 3, 5, 0.97)')
-        blot(0.5 + s * 0.165, 0.435, 0.02, 0.02, 'rgba(255, 255, 255, 1)')
-        blot(0.5 + s * 0.27, 0.68, 0.09, 0.17, 'rgba(60, 54, 50, 0.45)')
-        blot(0.5 + s * 0.03, 0.6, 0.022, 0.025, 'rgba(20, 16, 16, 0.85)')
-      }
-      blot(0.5, 0.78, 0.2, 0.045, 'rgba(4, 3, 5, 0.95)')
-    })
-    return new MeshBasicNodeMaterial({ map: picture, fog: false })
-  }
-  const setCorrupted = addSwappable(target, new CircleGeometry(radius, 64), [paint(false), paint(true)])
-  object.add(target)
-  return {
-    object,
-    target,
-    setCorrupted,
-    update(seconds) {
-      target.scale.setScalar(seconds === null ? 1 : 1 + 0.9 * clamp01(seconds / ANOMALY_TIMING.moonSeconds))
-    },
-  }
 }
 
 // ---- 異変の起きない、現場を埋める小物 ----

@@ -2,7 +2,7 @@ import { clamp01, smooth } from '../broadcast/kit.ts'
 import { TICKER_ITEMS } from '../broadcast/newsFeed.ts'
 import type { Signal, Ticker } from '../broadcast/tvCanvas.ts'
 import type { GameState } from '../core/gameState.ts'
-import type { ErodeOutcome, FatalEnding, HauntId, Outcome, WorldOmen, WorldOutcome } from './anomalies.ts'
+import type { ErodeOutcome, FatalEnding, HauntId, Outcome, StagedEnding, WorldOmen, WorldOutcome } from './anomalies.ts'
 
 /** 失敗の種類。fatal 系は異変ごとに決まり、残りは誤指摘と侵食の上限到達。 */
 export type Ending = FatalEnding | 'mistakes' | 'erosion'
@@ -84,6 +84,105 @@ export const TIMELINE = {
   breathBehind: { exhale: 0.7 },
   doorIntruder: { message: 3.5, messageEnd: 8.1, turn: 1.9, unlock: 3.5, open: 4.2, enter: 5, lunge: 7.6, blackout: 8.1, end: 9.4 },
   tvShadow: { message: 1.3, messageEnd: 6, lost: 0.8, rise: 1.3, reach: 4.6, blackout: 6, end: 7.4 },
+  wallEyes: {
+    message: 1,
+    messageEnd: 4,
+    /** 壁の模様が流れ始め、目と顔が増えていく */
+    crawl: 0.5,
+    spread: 2,
+    faces: 2.4,
+    full: 6,
+    /** TV が、こちらに話しかける間 */
+    addresses: [
+      { show: 1.5, hide: 2.5, text: 'あなたの ことです' },
+      { show: 5.6, hide: 6.5, text: '後ろを 見ないで' },
+      { show: 7.3, hide: 8.6, text: 'みんな 知っています' },
+    ],
+    /** 目を逸らした先（左の壁・右の壁）でも、壁が動いている */
+    left: 2.8,
+    right: 4.2,
+    front: 5.5,
+    /** 見つめると閉じていた目が、もう閉じなくなる */
+    stare: 6.9,
+    /** 部屋が縮み、壁が目の前まで膨らむ */
+    press: 7.5,
+    blackout: 9.7,
+    end: 11,
+  },
+  signWorker: {
+    message: 1.6,
+    messageEnd: 4.8,
+    /** 背後で重機が動き出し、次第に近く、大きくなる */
+    engine: 0.2,
+    reverse: 1.3,
+    tracks: 2.2,
+    breaker: 3.4,
+    /** 突然すべての音が消え、耳鳴りだけが残る */
+    silence: 6.7,
+    /** 振り向くと、すぐ後ろで振りかぶっている */
+    turn: 7.9,
+    swing: 10.5,
+    blackout: 10.74,
+    end: 12.4,
+  },
+  lastTrain: {
+    message: 1.1,
+    messageEnd: 4.1,
+    /** 警報機の鳴り始めと間隔。窓の赤い光も、同じ間隔で入れ替わる */
+    bell: 0.3,
+    bellEvery: 0.43,
+    glance: 0.8,
+    front: 3,
+    /** 前照灯が近づき、警笛が鳴って、壁にひびが入る */
+    lights: 2.4,
+    horn: 4.3,
+    cracks: [4.8, 5.3, 5.65],
+    crash: 5.95,
+    blackout: 6.5,
+    end: 8.4,
+  },
+  ceilingShade: {
+    message: 1.4,
+    messageEnd: 4.4,
+    /** 天井を、頭の上から前へ歩いていく足音 */
+    steps: [0.3, 0.75, 1.2, 1.65, 2.1, 2.55],
+    look: 0.7,
+    down: 2.6,
+    /** 明かりが途切れるたびに、近づいている */
+    near: [3.3, 4.6, 5.7],
+    flicker: 0.22,
+    /** 天地が入れ替わる間 */
+    flip: 6.6,
+    flipped: 8.1,
+    blackout: 8.9,
+    end: 10.2,
+  },
+  roomFire: {
+    message: 1.7,
+    messageEnd: 4.7,
+    /** マッチを擦り損ねてから、火が点く時刻 */
+    strikes: [0.4, 0.95],
+    leave: 1.5,
+    turn: 1.3,
+    /** ドアの下から火が入り、向き直った時には部屋へ回っている */
+    ignite: 2.4,
+    back: 5.3,
+    /** 煙に巻かれ、膝から崩れる */
+    sink: 7,
+    blackout: 10,
+    end: 11.2,
+  },
+  sealedFace: {
+    message: 1,
+    messageEnd: 4,
+    mouth: 0.4,
+    lids: 1.2,
+    /** こじ開けようとする時刻。そのたびに、開く幅が狭くなる */
+    struggles: [2.4, 3.8, 5],
+    sealed: 6.4,
+    blackout: 7.8,
+    end: 9,
+  },
   mistakes: { blackout: 2.6, end: 4 },
   erosion: { blackout: 4, end: 5.4 },
   sleep: { tvOff: 0.6, lampOff: 1.8, lieDown: 2.1, eyesClosed: 6.2, end: 7.4 },
@@ -144,6 +243,22 @@ export const ESCALATION = {
   whisperEvery: 8.5,
   /** doorKnocker でドアへ寄ってノブを見る向き（ラジアン） */
   knobView: { yaw: -2.95, pitch: -0.02 },
+  /** wallEyes で目を逸らす先（左の壁・右の壁）の角度（ラジアン） */
+  averted: [0.95, -0.95],
+  /** signWorker で真後ろを振り向く角度（ラジアン） */
+  behindYaw: -3.02,
+  /** wallEyes で部屋が縮むときと、signWorker で振りかぶった姿を見上げるときの画角（平常時への倍率） */
+  shrunkFov: 1.5,
+  workerFov: 1.5,
+  /** signWorker の重機と、lastTrain の電車が近づくときの視界の揺れ（m） */
+  machineShake: 0.012,
+  trainShake: 0.022,
+  /** 停電したときに残る部屋の明るさ（0〜1） */
+  outageDark: 0.03,
+  /** roomFire の煙の濃さ（霧の倍率に足す） */
+  smoke: 3.2,
+  /** ゆっくり暗転する結末。ほかは断ち切るように暗転する */
+  slowBlackouts: ['mistakes', 'erosion', 'roomFire', 'sealedFace'] as readonly Ending[],
 } as const
 
 interface Aged<T> {
@@ -209,6 +324,8 @@ export interface Atmosphere {
   heat: number
   procession: number
   petals: number
+  /** 窓の外へ降りてきた月の高さ（0〜1） */
+  moon: number
   stain: number
   /** ベッドの布団が、下からの息で持ち上がる度合い */
   bedSwell: number
@@ -236,6 +353,18 @@ export interface Atmosphere {
   peeper: number | null
   /** 白い顔が窓に現れる演出の秒数。null は不在 */
   paleFace: number | null
+  /** 専用の見せ場がある結末と、始まってからの秒数。null は不在 */
+  staged: { ending: StagedEnding; seconds: number } | null
+  /** 奥の壁が突き破られてからの秒数。null は無事 */
+  crash: number | null
+  /** 画角（平常時への倍率） */
+  fov: number
+  /** 視界の傾き（ラジアン） */
+  roll: number
+  /** 耳が塞がり、TV の音がこもる度合い（0〜1） */
+  muffle: number
+  /** 鳴り続ける音と残響が、一切聞こえないか。結末の効果音だけは残る */
+  deafened: boolean
   /** 玄関先に影が立っているか */
   visitor: boolean
   /** TV から溢れる影の大きさ。null は不在 */
@@ -288,6 +417,7 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
     heat: 0,
     procession: omenLevel('procession'),
     petals: omenLevel('season'),
+    moon: omenLevel('moon'),
     stain: clamp01(erosion * ESCALATION.stainPerErosion),
     bedSwell: underBed ? bedBreath(underBed.age) : 0,
     leak: hauntLevel('leak'),
@@ -303,6 +433,12 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
     breakIn: null,
     peeper: null,
     paleFace: null,
+    staged: null,
+    crash: null,
+    fov: 1,
+    roll: 0,
+    muffle: 0,
+    deafened: false,
     visitor: false,
     shadow: null,
     view: { yaw: 0, pitch: 0, freedom: 1, haste: 1 },
@@ -410,6 +546,10 @@ function applyOmen(a: Atmosphere, omen: WorldOmen, t: number, time: number): voi
     case 'laughter':
       // 明かりが一斉に点き、笑い声が遠ざかるにつれて消えていく
       a.crowded = Math.max(a.crowded, smooth(0.4, 1.1, t) * (1 - smooth(1.8, 3.6, t)))
+      break
+    case 'moon':
+      // 街並みの影から昇り、こちらを見下ろして止まる
+      a.moon = smooth(line.flash, line.flash + 2.6, t)
       break
     case 'fire':
     case 'siren':
@@ -571,6 +711,123 @@ function applyEnding(a: Atmosphere, ending: Ending, t: number, time: number): vo
       a.view.freedom = 1 - smooth(line.rise, line.reach, t)
       break
     }
+    case 'wallEyes': {
+      const line = TIMELINE.wallEyes
+      a.staged = { ending, seconds: t }
+      a.interrupt = line.addresses.find(({ show, hide }) => t >= show && t < hide)?.text ?? null
+      if (a.interrupt === null && blink(time, 8, 0.82) === 0) a.interference = 0.7
+      // 見つめた壁は止まって見える。目を逸らすたび、視界の端で動く
+      const [left, right] = ESCALATION.averted
+      const toLeft = smooth(line.left, line.left + 0.7, t) * (1 - smooth(line.right, line.right + 0.8, t))
+      const toRight = smooth(line.right, line.right + 0.8, t) * (1 - smooth(line.front, line.front + 0.7, t))
+      // TV の声が遠のき、囁きだけがはっきり聞こえる
+      a.muffle = smooth(line.crawl, line.spread, t) * 0.85
+      a.view = { yaw: toLeft * left + toRight * right, pitch: (toLeft + toRight) * 0.1 + Math.sin(time * 0.8) * 0.02, freedom: 1 - smooth(line.crawl, line.spread, t), haste: 1.7 }
+      const shrink = smooth(line.press, blackout, t)
+      // 引き伸ばされた部屋が、呼吸に合わせて縮んでいく
+      a.fov = 1 - 0.12 * smooth(line.spread, line.stare, t) + 0.03 * Math.sin(time * 1.3) * smooth(line.crawl, line.full, t) + (ESCALATION.shrunkFov - 0.88) * shrink
+      a.roll = Math.sin(time * 0.9) * 0.035 * smooth(line.spread, line.full, t)
+      a.eyeOffset = [0, 0, shrink * -0.2]
+      a.lamp *= 1 - 0.5 * smooth(line.crawl, line.spread, t)
+      break
+    }
+    case 'signWorker': {
+      const line = TIMELINE.signWorker
+      a.staged = { ending, seconds: t }
+      const silent = t >= line.silence
+      // 音が大きくなるにつれて、部屋ごと震える
+      const roar = silent ? 0 : smooth(line.engine, line.silence, t) ** 1.6
+      a.muffle = roar
+      const shake = roar * ESCALATION.machineShake
+      const turn = smooth(line.turn, line.turn + 1.3, t)
+      a.view = { yaw: turn * ESCALATION.behindYaw, pitch: turn * 0.27, freedom: 1 - smooth(line.engine, line.reverse, t), haste: 1.5 }
+      a.eyeOffset = [Math.sin(time * 67) * shake, turn * 0.08 + Math.sin(time * 59) * shake, turn * -0.95 + Math.sin(time * 43) * shake * 0.6]
+      a.fov = 1 + (ESCALATION.workerFov - 1) * turn
+      a.doorShake = roar * Math.sin(time * 61)
+      if (roar > 0.25) a.lamp *= 1 - roar * 0.8 * (1 - blink(time, 5, 0.6))
+      if (silent) {
+        a.deafened = true
+        a.lamp *= 0.25
+        a.door = 0.9
+      }
+      break
+    }
+    case 'lastTrain': {
+      const line = TIMELINE.lastTrain
+      a.staged = { ending, seconds: t }
+      const toWindow = smooth(line.glance, line.glance + 0.7, t) * (1 - smooth(line.front, line.front + 0.6, t))
+      const { windowView } = ESCALATION
+      a.view = { yaw: toWindow * windowView.yaw, pitch: toWindow * windowView.pitch * 0.5, freedom: 1 - smooth(line.bell, line.glance, t), haste: 1.8 }
+      const near = smooth(line.lights, line.crash, t)
+      a.muffle = Math.max(smooth(line.bell, line.glance, t) * 0.6, near)
+      const crashed = t >= line.crash
+      const shake = (near ** 2 + (crashed ? 1.6 : 0)) * ESCALATION.trainShake
+      a.eyeOffset = [Math.sin(time * 61) * shake, Math.sin(time * 73) * shake, near * -0.08 + Math.sin(time * 47) * shake * 0.5]
+      // 左右の警報灯が、鐘に合わせて入れ替わる
+      const beat = (t - line.bell) / line.bellEvery
+      if (beat > 0) a.heat = smooth(line.bell, line.glance, t) * (Math.floor(beat) % 2 === 0 ? 0.42 : 0.2) * (0.55 + 0.45 * Math.sin((beat % 1) * Math.PI))
+      a.flash = near ** 2 * 0.5 * (0.8 + 0.2 * Math.sin(time * 23))
+      if (t > line.horn) {
+        a.lamp *= blink(time, 5, 0.55)
+        a.signal = blink(time, 8, 0.6) ? 'on' : 'lost'
+      }
+      if (crashed) {
+        a.crash = t - line.crash
+        a.signal = 'off'
+        a.lamp = 0
+      }
+      break
+    }
+    case 'ceilingShade': {
+      const line = TIMELINE.ceilingShade
+      a.staged = { ending, seconds: t }
+      // 頭の上から前へ、足音を目で追う
+      const up = smooth(line.look, line.look + 0.6, t) * (1 - smooth(line.down, line.down + 0.5, t))
+      const met = smooth(line.near[0], line.near[0] + 0.3, t)
+      a.view = { yaw: up * 0.05, pitch: up * 0.6 + met * 0.06, freedom: 1 - smooth(0.3, line.look, t), haste: 2 }
+      const last = line.near[line.near.length - 1]
+      a.eyeOffset = [0, 0, smooth(line.near[1], line.near[1] + 0.3, t) * 0.08]
+      a.roll = Math.PI * smooth(line.flip, line.flipped, t)
+      const cut = line.near.some((at) => t > at - line.flicker && t < at)
+      if (cut) {
+        a.signal = 'off'
+        a.lamp = 0
+        a.ambient *= ESCALATION.outageDark
+      } else if (t >= line.near[0]) {
+        a.lamp *= 0.3
+        a.ambient *= t < last ? 0.6 : 0.4
+      }
+      break
+    }
+    case 'roomFire': {
+      const line = TIMELINE.roomFire
+      a.staged = { ending, seconds: t }
+      const turn = smooth(line.turn, line.turn + 1, t) * (1 - smooth(line.back, line.back + 1, t))
+      const sink = smooth(line.sink, line.sink + 1.6, t)
+      // 咳き込むたびに、頭が揺れる
+      const cough = smooth(line.back, line.back + 1, t) * Math.max(Math.sin(time * 5.2), 0) ** 6
+      a.view = { yaw: turn * ESCALATION.doorYaw + sink * 0.12, pitch: turn * -0.06 - sink * 0.16 - cough * 0.05, freedom: 1 - smooth(0.4, line.turn, t), haste: 1.6 }
+      a.eyeOffset = [turn * -0.05, turn * 0.12 - sink * 0.62 - cough * 0.02, turn * -0.5]
+      a.roll = sink * 0.32
+      a.fog += ESCALATION.smoke * smooth(line.ignite + 1, blackout, t)
+      a.redness = Math.max(a.redness, 0.7 * smooth(line.ignite, line.back, t))
+      if (t > line.back + 0.4) {
+        // 熱で、明かりと TV が落ちる
+        a.lamp *= blink(time, 5, 0.4) * (1 - smooth(line.back + 0.8, line.sink, t))
+        a.signal = t < line.sink ? 'lost' : 'off'
+      }
+      break
+    }
+    case 'sealedFace': {
+      const line = TIMELINE.sealedFace
+      a.staged = { ending, seconds: t }
+      a.muffle = smooth(line.mouth, line.sealed, t)
+      // もがいて頭を振る
+      const panic = smooth(line.lids, line.struggles[2], t) * (1 - smooth(line.sealed, blackout, t))
+      a.view = { yaw: Math.sin(time * 2.7) * 0.09 * panic, pitch: Math.sin(time * 3.9) * 0.05 * panic - 0.05 * panic, freedom: 1 - smooth(line.mouth, line.lids, t), haste: 1.8 }
+      a.roll = Math.sin(time * 2.1) * 0.05 * panic
+      break
+    }
     case 'mistakes':
       // 何が本当か分からなくなり、視界が揺らいで途切れる
       a.edgeGlitch = Math.max(a.edgeGlitch, smooth(0, blackout, t))
@@ -589,7 +846,7 @@ function applyEnding(a: Atmosphere, ending: Ending, t: number, time: number): vo
       break
   }
   // 襲来と停電は断ち切るように、それ以外はゆっくり暗転する
-  const sudden = ending !== 'mistakes' && ending !== 'erosion'
+  const sudden = !ESCALATION.slowBlackouts.includes(ending)
   a.blackout = smooth(sudden ? blackout - 0.08 : blackout - 1, blackout, t)
   // 暗転した後まで番組の声や砂嵐を残さない
   if (t >= blackout) a.signal = 'off'

@@ -34,6 +34,8 @@ const TV_LIGHT = {
 } as const
 
 export interface Tv {
+  /** 筐体・画面・スピーカー。照明は含まない */
+  object: Group
   screen: Mesh
   speakers: readonly Group[]
   /** power は画面が部屋を照らす強さ、handprints は画面に付いた手形の濃さ（いずれも 0〜1） */
@@ -54,11 +56,13 @@ export function createTv(scene: Scene, picture: Texture, handprint: Texture): Tv
   const grille = new MeshStandardMaterial({ color: 0x4a4c52, roughness: 0.9 })
   const cone = new MeshStandardMaterial({ color: 0x08080a, roughness: 0.6 })
 
+  const object = new Group()
+  scene.add(object)
   const bodyHeight = TV.screenHeight + TV.bezel * 2
   const centerY = ROOM.standHeight + TV.neckHeight + bodyHeight / 2
 
   const addBox = (
-    parent: Scene | Group,
+    parent: Group,
     size: [number, number, number],
     position: [number, number, number],
     material: MeshStandardMaterial,
@@ -70,9 +74,9 @@ export function createTv(scene: Scene, picture: Texture, handprint: Texture): Tv
     parent.add(mesh)
   }
 
-  addBox(scene, [TV.screenWidth + TV.bezel * 2, bodyHeight, TV.bodyDepth], [0, centerY, TV.centerZ], plastic)
-  addBox(scene, [0.1, TV.neckHeight, 0.05], [0, ROOM.standHeight + TV.neckHeight / 2, TV.centerZ], plastic)
-  addBox(scene, [0.5, 0.015, 0.22], [0, ROOM.standHeight + 0.0075, TV.centerZ], plastic)
+  addBox(object, [TV.screenWidth + TV.bezel * 2, bodyHeight, TV.bodyDepth], [0, centerY, TV.centerZ], plastic)
+  addBox(object, [0.1, TV.neckHeight, 0.05], [0, ROOM.standHeight + TV.neckHeight / 2, TV.centerZ], plastic)
+  addBox(object, [0.5, 0.015, 0.22], [0, ROOM.standHeight + 0.0075, TV.centerZ], plastic)
 
   // RenderTarget は左上が原点のため、V を反転して貼る
   const screenMaterial = new MeshBasicNodeMaterial({ fog: false })
@@ -88,7 +92,7 @@ export function createTv(scene: Scene, picture: Texture, handprint: Texture): Tv
   screenMaterial.colorNode = shown
   const screen = new Mesh(new PlaneGeometry(TV.screenWidth, TV.screenHeight), screenMaterial)
   screen.position.set(0, centerY, TV.centerZ + TV.bodyDepth / 2 + 0.002)
-  scene.add(screen)
+  object.add(screen)
 
   const speakers = [-1, 1].map((side) => {
     const speaker = new Group()
@@ -100,7 +104,7 @@ export function createTv(scene: Scene, picture: Texture, handprint: Texture): Tv
       driver.position.set(0, y, 0.104)
       speaker.add(driver)
     }
-    scene.add(speaker)
+    object.add(speaker)
     return speaker
   })
 
@@ -118,6 +122,7 @@ export function createTv(scene: Scene, picture: Texture, handprint: Texture): Tv
   scene.add(spot, spot.target, bounce)
 
   return {
+    object,
     screen,
     speakers,
     update(elapsedSeconds, power, handprints) {

@@ -1,5 +1,5 @@
 import type { HauntId, WorldOmen } from '../anomaly/anomalies.ts'
-import { type Atmosphere, ESCALATION, hasOmen, TIMELINE } from '../anomaly/escalation.ts'
+import { type Atmosphere, type Ending, ESCALATION, hasOmen, TIMELINE } from '../anomaly/escalation.ts'
 import { ANCHOR_MOTION, ANOMALY_TIMING } from '../broadcast/broadcastConfig.ts'
 import { cutAt, smooth } from '../broadcast/kit.ts'
 import type { SceneId } from '../broadcast/newsFeed.ts'
@@ -24,8 +24,12 @@ export const SOUND = {
   jingle: 0.5,
   /** 受信途絶の砂嵐 */
   static: 0.05,
-  /** 効果音全体 */
+  /** 効果音全体と、部屋の残響 */
   effects: 0.9,
+  echo: 0.35,
+  /** ANM-34 の結末の囁きと、ANM-42 の結末で残る耳鳴り（effects に対する倍率） */
+  mutter: 2.4,
+  ringing: 0.05,
   /** 侵食で部屋に残る音 */
   heartbeat: 0.32,
   surroundHum: 0.07,
@@ -99,6 +103,8 @@ interface ToneOptions {
   to?: number
   delay?: number
   attack?: number
+  /** 最大の音量を保ち続ける時刻（秒）。省くと、鳴り終わりへ向かって消えていく */
+  hold?: number
   seconds: number
   gain: number
   pan?: number
@@ -114,6 +120,7 @@ interface BurstOptions {
   q?: number
   delay?: number
   attack?: number
+  hold?: number
   seconds: number
   gain: number
   pan?: number
@@ -173,23 +180,26 @@ function createGraph(context: AudioContext) {
   const limiter = context.createDynamicsCompressor()
   limiter.connect(context.destination)
   const master = gain(SOUND.master, limiter)
+  // 鳴り続ける音。耳が聞こえなくなる演出では、残響と一緒にここで断つ
+  const ambience = gain(1, master)
 
   // 狭い部屋の短い残響。効果音と遠くの音に薄く足す
   const reverb = context.createConvolver()
   reverb.buffer = buffer(1.4, 2, (data) => {
     for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length) ** 3.5
   })
-  reverb.connect(gain(0.35, master))
+  const echo = gain(SOUND.echo, master)
+  reverb.connect(echo)
 
   // 環境音
-  const room = gain(SOUND.roomTone, master)
+  const room = gain(SOUND.roomTone, ambience)
   loop(white, filter('lowpass', 140, 0.3, room))
-  const fridge = gain(SOUND.fridge, master)
+  const fridge = gain(SOUND.fridge, ambience)
   oscillator('sine', 50, fridge)
   oscillator('triangle', 100.4, fridge)
 
   // TV のスピーカー。小さな筐体らしく高低を削る
-  const tv = gain(1, filter('highpass', 170, 0.5, filter('lowpass', 5200, 0.5, master)))
+  const tv = gain(1, filter('highpass', 170, 0.5, filter('lowpass', 5200, 0.5, ambience)))
 
   const voice = gain(0, tv)
   const formants = [1, 0.55, 0.28].map((level, i) => filter('bandpass', VOWELS[0][i], 8 - i, gain(level * 3, voice)))
@@ -224,7 +234,7 @@ function createGraph(context: AudioContext) {
 
   // 声帯を使わない囁き。息の雑音を母音の共鳴にだけ通し、TV と耳元の両方へ送る
   const whisperTv = gain(0, tv)
-  const earSide = panner(0, master)
+  const earSide = panner(0, ambience)
   const whisperEar = gain(0, earSide)
   const whisperFormants = [1, 0.8, 0.5].map((level, i) => {
     const output = gain(level * 2.4, whisperTv)
@@ -246,7 +256,7 @@ function createGraph(context: AudioContext) {
   loop(white, filter('highpass', 900, 0.5, snow))
 
   // 部屋に残る異常
-  const hum = gain(0, master)
+  const hum = gain(0, ambience)
   oscillator('sawtooth', 55, filter('lowpass', 210, 2, panner(-0.9, hum)))
   oscillator('sawtooth', 57.3, filter('lowpass', 210, 2, panner(0.9, hum)))
   const siren = gain(0, reverb)
@@ -272,12 +282,13 @@ function createGraph(context: AudioContext) {
     input: AudioNode,
     tail: AudioNode[],
     envelope: GainNode,
-    { delay = 0, attack = 0.005, seconds, gain: peak }: { delay?: number; attack?: number; seconds: number; gain: number },
+    { delay = 0, attack = 0.005, hold = 0, seconds, gain: peak }: { delay?: number; attack?: number; hold?: number; seconds: number; gain: number },
   ): void => {
     const at = context.currentTime + delay
     envelope.gain.setValueAtTime(0.0001, at)
     envelope.gain.linearRampToValueAtTime(peak, at + attack)
-    envelope.gain.exponentialRampToValueAtTime(0.0001, at + Math.max(seconds, attack + 0.01))
+    if (hold > attack) envelope.gain.setValueAtTime(peak, at + hold)
+    envelope.gain.exponentialRampToValueAtTime(0.0001, at + Math.max(seconds, attack + 0.01, hold + 0.01))
     source.connect(input)
     source.start(at)
     source.stop(at + seconds + 0.05)
@@ -318,7 +329,7 @@ function createGraph(context: AudioContext) {
   }
 
   return {
-    context, room, tv, alarm, alarmTones, whisperTv, whisperEar, whisperFormants, earSide, voice, formants, throat, breath, twinVoice, crowd, distortion, reversed, drone, field, fieldTone, snow, hum, siren, sirenTone,
+    context, ambience, echo, room, tv, alarm, alarmTones, whisperTv, whisperEar, whisperFormants, earSide, voice, formants, throat, breath, twinVoice, crowd, distortion, reversed, drone, field, fieldTone, snow, hum, siren, sirenTone,
     tone, burst, stopEffects,
   }
 }
@@ -497,11 +508,11 @@ function breatheBehind({ burst }: Graph, gain: number, delay = 0): void {
 }
 
 /** 水溜まりへ落ちる一滴。 */
-function dripOnFloor({ tone, burst }: Graph, gain: number, seed: number): void {
+function dripOnFloor({ tone, burst }: Graph, gain: number, seed: number, delay = 0): void {
   const from = 620 + random01(seed) * 260
-  tone({ from, to: from * 2.1, attack: 0.004, seconds: 0.09, gain, pan: 0.1 })
-  tone({ from: from * 1.5, to: from * 2.6, attack: 0.004, seconds: 0.06, gain: gain * 0.5, delay: 0.07, pan: 0.1 })
-  burst({ filter: 'highpass', from: 2600, seconds: 0.03, gain: gain * 0.25, pan: 0.1 })
+  tone({ from, to: from * 2.1, attack: 0.004, seconds: 0.09, gain, delay, pan: 0.1 })
+  tone({ from: from * 1.5, to: from * 2.6, attack: 0.004, seconds: 0.06, gain: gain * 0.5, delay: delay + 0.07, pan: 0.1 })
+  burst({ filter: 'highpass', from: 2600, seconds: 0.03, gain: gain * 0.25, delay, pan: 0.1 })
 }
 
 /** 木の扉を拳で叩く音。 */
@@ -849,6 +860,17 @@ function playOmen(graph: Graph, omen: WorldOmen): void {
     }
     return
   }
+  if (omen === 'moon') {
+    // 大きすぎる物が、音もなく空気を押してくる。引き寄せられた海が、遠くで鳴る
+    const { flash } = TIMELINE.omen
+    for (const [i, from] of [55, 82.6, 110.7].entries()) tone({ from, to: from * 1.02, attack: 1.8, seconds: 4, gain: 0.34 - i * 0.07, delay: flash, pan: 0.3 })
+    for (const [i, from] of [1244, 1251].entries()) tone({ from, attack: 1.6, seconds: 3.4, gain: 0.03, delay: flash + i * 0.3, pan: 0.6 })
+    for (const [i, delay] of [flash + 0.7, flash + 2.1].entries()) {
+      burst({ filter: 'lowpass', from: 260, to: 900, attack: 1.1, seconds: 2.4, gain: 0.55 + i * 0.25, delay, pan: 0.6 })
+      burst({ filter: 'highpass', from: 2600, attack: 0.9, seconds: 2.2, gain: 0.06 + i * 0.03, delay: delay + 0.5, pan: 0.6 })
+    }
+    return
+  }
   if (omen === 'heatwave') {
     const { flash } = TIMELINE.heatwave
     burst({ filter: 'bandpass', from: 2400, to: 300, q: 0.6, attack: 0.08, seconds: 2.4, gain: 0.7, delay: flash, pan: 0.55 })
@@ -958,6 +980,266 @@ function playDoorKnocker(graph: Graph): void {
   tone({ from: 84, to: 26, seconds: 1, gain: 1, delay: blackout - 0.05 })
 }
 
+/** 湿ったまぶたが開く音。 */
+function openEye({ tone, burst }: Graph, gain: number, delay: number, pan: number, seed: number): void {
+  burst({ filter: 'bandpass', from: 900 + random01(seed) * 700, to: 2300, q: 5, attack: 0.012, seconds: 0.07, gain, delay, pan })
+  tone({ from: 240 + random01(seed * 3) * 160, to: 520, attack: 0.01, seconds: 0.06, gain: gain * 0.35, delay: delay + 0.02, pan })
+}
+
+interface MutterOptions {
+  gain: number
+  delay: number
+  /** 音の数。1音は約0.13秒 */
+  count: number
+  pan: number
+  seed: number
+  /** 声の高さ（Hz）。省くと、声帯を使わない囁きになる */
+  pitch?: number
+}
+
+/** 言葉のように聞こえて、聞き取れない声。 */
+function mutter({ tone, burst }: Graph, { gain, delay, count, pan, seed, pitch }: MutterOptions): void {
+  for (let i = 0; i < count; i++) {
+    const at = delay + i * 0.13 + random01(seed + i * 3) * 0.03
+    const [low, high] = VOWELS[Math.floor(random01(seed * 7 + i) * VOWELS.length)]
+    const level = gain * SOUND.mutter * (0.55 + random01(seed * 3 + i) * 0.45)
+    burst({ filter: 'bandpass', from: low * 1.15, q: 7, attack: 0.035, seconds: 0.13, gain: level, delay: at, pan })
+    burst({ filter: 'bandpass', from: high * 1.15, q: 7, attack: 0.03, seconds: 0.12, gain: level * 0.8, delay: at, pan })
+    // 息の混じる子音
+    if (random01(seed + i * 11) > 0.5) burst({ filter: 'highpass', from: 4200, attack: 0.008, seconds: 0.05, gain: level * 0.22, delay: at, pan })
+    if (pitch !== undefined) tone({ type: 'sawtooth', from: pitch * (1 - i * 0.012), seconds: 0.13, attack: 0.03, gain: gain * 0.3, delay: at, pan, lowpass: 850 })
+  }
+}
+
+function playWallEyes(graph: Graph): void {
+  const { tone, burst } = graph
+  const { crawl, spread, addresses, full, stare, press, blackout } = TIMELINE.wallEyes
+  // 片側で1人が囁き、反対側が答え、次第に誰が話しているのか分からなくなる
+  const voices = 19
+  for (let i = 0; i < voices; i++) {
+    const delay = crawl + (blackout - crawl - 1) * (i / voices) ** 0.72
+    const side = i % 2 === 0 ? -1 : 1
+    mutter(graph, { gain: 0.1 + (i / voices) * 0.34, delay, count: 5 + Math.floor(random01(i * 5) * 4), pan: side * (0.95 - random01(i) * 0.35), seed: i + 1 })
+  }
+  // 原稿を読んでいたはずの声が、こちらに向かって話す
+  for (const [i, { show, text }] of addresses.entries()) mutter(graph, { gain: 0.6, delay: show, count: text.length, pan: 0, seed: 40 + i, pitch: 104 - i * 7 })
+  // 部屋の壁が息をする。吸う間に軋み、吐く間に膨らむ
+  for (let at = crawl, i = 0; at < press; at += 1.7, i++) {
+    const level = 0.22 + i * 0.07
+    burst({ filter: 'bandpass', from: 190, to: 420, q: 0.9, attack: 0.7, seconds: 0.95, gain: level, delay: at, pan: -0.4 })
+    burst({ filter: 'bandpass', from: 380, to: 150, q: 0.9, attack: 0.3, seconds: 0.95, gain: level * 1.3, delay: at + 0.85, pan: 0.4 })
+    tone({ type: 'sawtooth', from: 84 + random01(i) * 30, to: 131, attack: 0.3, seconds: 0.6, gain: 0.05 + i * 0.012, delay: at + 0.2, pan: random01(i * 3) * 1.6 - 0.8, lowpass: 900 })
+  }
+  for (let i = 0; i < 22; i++) openEye(graph, 0.16 + random01(i) * 0.2, spread + (full - spread) * (i / 22) ** 0.6, random01(i * 7) * 1.8 - 0.9, i)
+  // わずかにずれた高さの音が重なり、頭の内側で鳴っているように聞こえる
+  for (const [i, from] of [932, 941, 1397].entries()) tone({ from, attack: 3, hold: press - spread, seconds: blackout - spread, gain: 0.035, delay: spread, pan: i - 1 })
+  // 目が閉じなくなると、すべての声が揃って膨らみ、言い終える前に途切れる
+  openEye(graph, 1, stare, 0, 9)
+  tone({ from: 74, to: 31, attack: 0.004, seconds: 1.2, gain: 0.8, delay: stare })
+  const swell = blackout - press
+  for (const [i, [low, high]] of VOWELS.entries()) {
+    const pan = i * 0.45 - 0.9
+    for (const from of [low, high]) burst({ filter: 'bandpass', from, to: from * 1.25, q: 6, attack: swell, seconds: swell, gain: 0.8, delay: press, pan })
+    tone({ type: 'sawtooth', from: 96 + i * 13, to: 150 + i * 19, attack: swell, seconds: swell, gain: 0.13, delay: press, pan, lowpass: 1300 })
+  }
+  for (let at = stare, gap = 0.7; at < blackout; at += gap, gap = Math.max(gap * 0.86, 0.4)) heartbeat(graph, 0.7, at)
+  // 暗闇の中、耳元で一言だけ
+  mutter(graph, { gain: 0.5, delay: blackout + 0.55, count: 4, pan: 0.95, seed: 61 })
+}
+
+function playSignWorker(graph: Graph): void {
+  const { tone, burst } = graph
+  const { engine, reverse, tracks, breaker, silence, blackout } = TIMELINE.signWorker
+  const run = silence - engine
+  /** 0（動き出し）→1（すぐ後ろ） */
+  const near = (at: number): number => ((at - engine) / run) ** 2
+  // ディーゼルエンジン。近づくほど高い音まで聞こえるよう、層を重ねていく。どれも同じ瞬間に断ち切れる
+  for (const [from, to, start, level, lowpass] of [
+    [31, 38, 0, 0.5, 170],
+    [62, 77, 0.8, 0.42, 420],
+    [93, 116, 2.2, 0.3, 1100],
+    [187, 231, 3.6, 0.22, 2600],
+  ] as const) {
+    tone({ type: 'sawtooth', from, to, attack: run - start, seconds: run - start, gain: level, delay: engine + start, lowpass })
+  }
+  burst({ filter: 'bandpass', from: 240, to: 900, q: 0.6, attack: run, seconds: run, gain: 0.75, delay: engine })
+  // 耳に刺さる高さの音は、すぐそばまで来てから
+  burst({ filter: 'bandpass', from: 1500, to: 3200, q: 0.5, attack: silence - breaker, seconds: silence - breaker, gain: 0.9, delay: breaker })
+  for (let at = engine; at < silence - 0.05; at += 0.083) {
+    burst({ filter: 'bandpass', from: 620, to: 380, q: 1.8, attack: 0.004, seconds: 0.055, gain: 0.05 + near(at) * 0.55, delay: at })
+  }
+  // 後退の警告音
+  for (let at = reverse; at < silence - 0.1; at += 0.86) {
+    const seconds = Math.min(0.44, silence - at)
+    tone({ type: 'square', from: 1190, attack: 0.008, hold: seconds - 0.02, seconds, gain: 0.03 + near(at) * 0.2, delay: at, lowpass: 2400 })
+  }
+  // 床を踏む履帯。金属が擦れて鳴く
+  for (let at = tracks, i = 0; at < silence - 0.05; at += 0.19, i++) {
+    burst({ filter: 'bandpass', from: 1300 + random01(i) * 900, to: 700, q: 5, attack: 0.002, seconds: 0.08, gain: 0.1 + near(at) * 0.6, delay: at, pan: i % 2 ? 0.35 : -0.35 })
+    if (i % 5 === 0) tone({ type: 'sawtooth', from: 1750 + random01(i * 3) * 500, to: 2350, attack: 0.08, seconds: Math.min(0.32, silence - at), gain: 0.02 + near(at) * 0.07, delay: at, lowpass: 5000 })
+  }
+  // コンクリートを砕くブレーカー
+  for (let at = breaker, i = 0; at < silence - 0.05; at += 0.105, i++) {
+    tone({ from: 142, to: 47, attack: 0.002, seconds: 0.09, gain: 0.15 + near(at) * 0.85, delay: at })
+    burst({ filter: 'bandpass', from: 2100 + random01(i) * 700, to: 900, q: 1.1, attack: 0.001, seconds: 0.06, gain: 0.12 + near(at) * 0.88, delay: at })
+  }
+  // 突然、耳鳴りだけになる。ほかの音は escalation.ts の deafened が断つ
+  const ringing = blackout - silence
+  for (const [from, level] of [[5870, 1], [5912, 0.7], [3940, 0.35]] as const) {
+    const gain = level * SOUND.ringing
+    tone({ from, attack: 0.01, hold: ringing - 0.02, seconds: ringing, gain, delay: silence, lowpass: 16000 })
+    tone({ from, attack: 0.004, seconds: 1.8, gain: gain * 2.6, delay: silence, lowpass: 16000 })
+  }
+  // 振り下ろされたバケットの、鈍い金属音
+  for (const [i, from] of [118, 187, 311, 497, 803].entries()) tone({ type: 'triangle', from, to: from * 0.97, attack: 0.001, seconds: 1.3 - i * 0.2, gain: 0.5 - i * 0.07, delay: blackout })
+  burst({ filter: 'lowpass', from: 3600, to: 120, attack: 0.001, seconds: 0.5, gain: 1, delay: blackout })
+  tone({ from: 88, to: 24, attack: 0.001, seconds: 1, gain: 1, delay: blackout })
+}
+
+function playLastTrain(graph: Graph): void {
+  const { tone, burst } = graph
+  const { bell, bellEvery, front, lights, horn, cracks, crash, blackout } = TIMELINE.lastTrain
+  // 踏切の警報機。窓の外で鳴っていた音が、いつの間にか正面から聞こえる
+  for (let at = bell; at < crash; at += bellEvery) {
+    const close = smooth(bell, crash, at)
+    const pan = 0.6 * (1 - smooth(front - 0.6, front + 0.4, at))
+    const gain = 0.34 + close * 0.3
+    for (const [ratio, level, seconds] of [[1, 1, 0.42], [1.065, 0.8, 0.4], [2.74, 0.35, 0.16], [5.2, 0.16, 0.07]] as const) {
+      tone({ type: ratio < 2 ? 'triangle' : 'sine', from: 716 * ratio, attack: 0.002, seconds, gain: gain * level, delay: at, pan, lowpass: 9000 })
+    }
+    burst({ filter: 'bandpass', from: 3100, q: 3, attack: 0.001, seconds: 0.02, gain: gain * 0.7, delay: at, pan })
+  }
+  // 床から伝わる地鳴りが、押し寄せる轟音になる
+  const run = crash - lights
+  tone({ type: 'sawtooth', from: 29, to: 58, attack: run, hold: blackout - lights - 0.05, seconds: blackout - lights, gain: 0.6, delay: lights, lowpass: 260 })
+  burst({ filter: 'bandpass', from: 160, to: 1100, q: 0.5, attack: run, hold: blackout - lights - 0.05, seconds: blackout - lights, gain: 1, delay: lights })
+  // 継ぎ目を渡る車輪。2つずつ鳴り、次第に速く大きくなる
+  for (let at = lights + 0.2, gap = 0.6; at < crash - 0.05; at += gap, gap *= 0.89) {
+    const near = ((at - lights) / run) ** 1.5
+    for (const delay of [at, at + gap * 0.28]) {
+      tone({ from: 118, to: 52, attack: 0.002, seconds: 0.12, gain: 0.15 + near * 0.85, delay })
+      burst({ filter: 'bandpass', from: 2300, to: 1200, q: 3, attack: 0.001, seconds: 0.06, gain: 0.1 + near * 0.5, delay })
+    }
+  }
+  // 警笛は一度鳴り、二度目は鳴りやまない
+  for (const from of [311, 370, 466]) {
+    tone({ type: 'sawtooth', from, to: from * 1.02, attack: 0.04, hold: 0.42, seconds: 0.6, gain: 0.12, delay: horn, lowpass: 1900 })
+    tone({ type: 'sawtooth', from, to: from * 1.05, attack: crash - horn - 0.75, hold: blackout - horn - 0.8, seconds: blackout - horn - 0.75, gain: 0.3, delay: horn + 0.75, lowpass: 3400 })
+  }
+  // 掛からないブレーキ
+  for (const from of [2650, 2810]) tone({ type: 'sawtooth', from, to: from * 0.9, attack: crash - horn - 0.4, seconds: blackout - horn - 0.4, gain: 0.06, delay: horn + 0.4, lowpass: 6000 })
+  // 壁にひびが走り、欠片が落ちる
+  for (const [i, delay] of cracks.entries()) {
+    const gain = 0.6 + i * 0.2
+    tone({ from: 150 - i * 20, to: 44, attack: 0.001, seconds: 0.3, gain, delay })
+    burst({ filter: 'bandpass', from: 2600, to: 700, q: 0.8, attack: 0.001, seconds: 0.16, gain, delay })
+    for (let k = 0; k < 6; k++) burst({ filter: 'bandpass', from: 1900 + random01(i * 9 + k) * 2600, q: 5, attack: 0.001, seconds: 0.04, gain: gain * 0.4, delay: delay + 0.05 + random01(i * 5 + k) * 0.25, pan: random01(i * 7 + k) * 1.4 - 0.7 })
+  }
+  // 壁が突き破られる。木が折れ、ガラスが砕け、瓦礫が降る
+  burst({ filter: 'lowpass', from: 5200, to: 420, attack: 0.001, seconds: 1.3, gain: 1, delay: crash })
+  burst({ filter: 'highpass', from: 2400, attack: 0.002, seconds: 0.7, gain: 0.6, delay: crash + 0.02 })
+  tone({ from: 96, to: 21, attack: 0.001, seconds: 1.6, gain: 1, delay: crash })
+  for (let i = 0; i < 26; i++) {
+    const delay = crash + 0.03 + random01(i) * 0.6
+    burst({ filter: 'bandpass', from: 500 + random01(i * 3) * 2400, to: 260, q: 2, attack: 0.001, seconds: 0.09, gain: 0.7, delay, pan: random01(i * 7) * 1.8 - 0.9 })
+    if (i % 3 === 0) tone({ type: 'triangle', from: 2600 + random01(i * 5) * 3800, attack: 0.001, seconds: 0.18, gain: 0.08, delay, pan: random01(i * 11) * 1.6 - 0.8 })
+  }
+  tone({ from: 66, to: 20, attack: 0.001, seconds: 1.4, gain: 1, delay: blackout - 0.03 })
+  // 暗闇に、小さな欠片だけが落ちてくる
+  for (let i = 0; i < 9; i++) burst({ filter: 'bandpass', from: 1500 + random01(i * 3) * 2200, q: 5, attack: 0.001, seconds: 0.04, gain: 0.3 * (1 - i / 10), delay: blackout + 0.35 + i * 0.13 + random01(i) * 0.08, pan: random01(i * 7) * 1.6 - 0.8 })
+}
+
+function playCeilingShade(graph: Graph): void {
+  const { tone, burst } = graph
+  const { steps, near, flicker, flip, flipped, blackout } = TIMELINE.ceilingShade
+  // 頭の上を、裸足で歩く音。板が軋む
+  for (const [i, delay] of steps.entries()) {
+    tone({ from: 132, to: 66, attack: 0.003, seconds: 0.18, gain: 0.75, delay, pan: i % 2 ? 0.12 : -0.12 })
+    burst({ filter: 'lowpass', from: 850, to: 260, attack: 0.004, seconds: 0.13, gain: 0.5, delay })
+    if (i % 2) tone({ type: 'sawtooth', from: 210, to: 262, attack: 0.08, seconds: 0.26, gain: 0.05, delay: delay + 0.1, lowpass: 1500 })
+  }
+  for (const [i, at] of near.entries()) {
+    click(graph, at - flicker, 0.7)
+    click(graph, at, 0.5)
+    tone({ from: 66 - i * 6, to: 29, seconds: 1.2, gain: 0.7 + i * 0.15, delay: at })
+    // 髪から水が滴る
+    dripOnFloor(graph, 0.4, i, at + 0.55)
+  }
+  // 耳元で吸う息の後、上下の感覚が裏返る
+  const last = near[near.length - 1]
+  burst({ filter: 'bandpass', from: 480, to: 1300, q: 2, attack: 0.6, seconds: 0.8, gain: 0.5, delay: last + 0.05 })
+  const turn = flipped - flip
+  for (const [from, to] of [[330, 82], [82, 330], [349, 87]] as const) tone({ type: 'sawtooth', from, to, attack: turn * 0.5, seconds: turn + 0.5, gain: 0.2, delay: flip, lowpass: 1500 })
+  burst({ filter: 'bandpass', from: 1600, to: 240, q: 0.8, attack: turn * 0.7, seconds: turn + 0.3, gain: 0.6, delay: flip })
+  tone({ from: 86, to: 26, seconds: 1, gain: 1, delay: blackout - 0.05 })
+}
+
+function playRoomFire(graph: Graph): void {
+  const { tone, burst } = graph
+  const { strikes, leave, ignite, back, sink, blackout } = TIMELINE.roomFire
+  for (const [i, delay] of strikes.entries()) {
+    burst({ filter: 'bandpass', from: 2700, to: 4300, q: 1.2, attack: 0.03, seconds: 0.2, gain: 0.55, delay })
+    // 2度目で火が点く
+    if (i === strikes.length - 1) burst({ filter: 'highpass', from: 1500, to: 3200, attack: 0.04, seconds: 0.7, gain: 0.5, delay: delay + 0.12 })
+  }
+  // 火を点けた誰かは、急がずに立ち去る
+  for (let i = 0; i < 6; i++) tone({ from: 90, to: 47, seconds: 0.16, gain: 0.5 * (1 - i / 7), delay: leave + i * 0.48 })
+  burst({ filter: 'lowpass', from: 300, to: 900, attack: 0.25, seconds: 1.3, gain: 0.9, delay: ignite })
+  const burning = blackout - ignite
+  burst({ filter: 'lowpass', from: 240, to: 760, attack: burning * 0.6, seconds: burning + 0.8, gain: 0.95, delay: ignite })
+  burst({ filter: 'bandpass', from: 1100, to: 1700, q: 0.6, attack: burning * 0.6, seconds: burning + 0.6, gain: 0.35, delay: ignite })
+  // 爆ぜる音は、火が回るほど増える
+  for (let i = 0; i < 70; i++) {
+    burst({ filter: 'bandpass', from: 1500 + random01(i) * 3600, q: 4, attack: 0.001, seconds: 0.03 + random01(i * 3) * 0.04, gain: 0.25 + random01(i * 5) * 0.6, delay: ignite + burning * (i / 70) ** 0.7, pan: random01(i * 7) * 1.8 - 0.9 })
+  }
+  // 自分の咳と、途切れていく息
+  for (const [i, delay] of [back + 0.7, back + 1, sink + 0.1, sink + 0.35, sink + 0.6].entries()) {
+    burst({ filter: 'bandpass', from: 720, to: 330, q: 2, attack: 0.008, seconds: 0.17, gain: 0.8 - i * 0.08, delay })
+    tone({ type: 'sawtooth', from: 165, to: 98, attack: 0.01, seconds: 0.13, gain: 0.22, delay, lowpass: 900 })
+  }
+  for (let at = sink, gap = 0.7; at < blackout; at += gap, gap *= 1.16) heartbeat(graph, 0.6, at)
+}
+
+function playSealedFace(graph: Graph): void {
+  const { tone, burst } = graph
+  const { mouth, struggles, sealed, blackout } = TIMELINE.sealedFace
+  // 開かない口の中で、声だけがこもる
+  const moan = (delay: number, seconds: number, gain: number): void => {
+    for (const from of [138, 141]) tone({ type: 'sawtooth', from, to: from * 1.32, attack: seconds * 0.4, seconds, gain, delay, lowpass: 420 })
+  }
+  moan(mouth, 0.9, 0.35)
+  for (const [i, delay] of struggles.entries()) {
+    // 皮膚が糸を引き、また貼り付く
+    for (let k = 0; k < 7; k++) burst({ filter: 'bandpass', from: 700 + random01(i * 9 + k) * 900, to: 1900, q: 6, attack: 0.006, seconds: 0.06, gain: 0.55, delay: delay + k * 0.045 })
+    burst({ filter: 'lowpass', from: 900, to: 210, attack: 0.02, seconds: 0.3, gain: 0.7, delay: delay + 0.6 })
+    moan(delay + 0.1, 0.8, 0.42 + i * 0.08)
+  }
+  // 鼻だけの浅い息が、早くなって止まる
+  for (let at = mouth + 1, gap = 0.9; at < sealed; at += gap, gap = Math.max(gap * 0.88, 0.36)) {
+    burst({ filter: 'bandpass', from: 1900, to: 1200, q: 1.3, attack: gap * 0.3, seconds: gap * 0.6, gain: 0.28, delay: at })
+  }
+  for (let at = mouth, gap = 0.85; at < blackout + 0.6; at += gap, gap = at < sealed ? Math.max(gap * 0.92, 0.46) : gap * 1.35) heartbeat(graph, 0.75, at)
+  burst({ filter: 'lowpass', from: 500, to: 160, attack: 0.05, seconds: 0.6, gain: 0.9, delay: sealed })
+}
+
+/** 結末ごとの効果音。 */
+const ENDING_SOUNDS: Readonly<Record<Ending, (graph: Graph) => void>> = {
+  windowIntruder: playWindowIntruder,
+  windowPeeper: playWindowPeeper,
+  doorIntruder: playDoorIntruder,
+  tvShadow: playTvShadow,
+  windowFace: playWindowFace,
+  doorKnocker: playDoorKnocker,
+  wallEyes: playWallEyes,
+  signWorker: playSignWorker,
+  lastTrain: playLastTrain,
+  ceilingShade: playCeilingShade,
+  roomFire: playRoomFire,
+  sealedFace: playSealedFace,
+  erosion: playErosionEnd,
+  mistakes: playMistakesEnd,
+}
+
 /** ベッドの下の一呼吸。布団が持ち上がる間に吸い、沈む間に吐く。 */
 function breatheUnderBed({ burst }: Graph, gain: number, index: number): void {
   const pan = -0.75
@@ -1041,6 +1323,9 @@ export function createSoundManager(): SoundManager {
     const effect = effects.audio ?? null
     const distorted = effect === 'distortedAudio'
     const onAir = atmosphere.signal === 'on'
+    glide(g, g.tv.gain, 1 - atmosphere.muffle * 0.8, 0.1)
+    glide(g, g.ambience.gain, atmosphere.deafened ? 0 : 1, 0.004)
+    glide(g, g.echo.gain, atmosphere.deafened ? 0 : SOUND.echo, 0.004)
     // タイトルが画面を覆っている間、キャスターは映らず声も入らない
     const carded = interlude !== null && cardLevel(interlude) > 0.5
     const normal = onAir && !carded && !isVoiceReplaced(effect, effectSeconds)
@@ -1192,14 +1477,7 @@ export function createSoundManager(): SoundManager {
           break
         case 'dying':
           graph.stopEffects()
-          if (state.ending === 'windowIntruder') playWindowIntruder(graph)
-          else if (state.ending === 'windowPeeper') playWindowPeeper(graph)
-          else if (state.ending === 'doorIntruder') playDoorIntruder(graph)
-          else if (state.ending === 'tvShadow') playTvShadow(graph)
-          else if (state.ending === 'windowFace') playWindowFace(graph)
-          else if (state.ending === 'doorKnocker') playDoorKnocker(graph)
-          else if (state.ending === 'erosion') playErosionEnd(graph)
-          else playMistakesEnd(graph)
+          if (state.ending) ENDING_SOUNDS[state.ending](graph)
           break
         case 'finished':
           for (const [i, from] of [392, 330, 262].entries()) tone({ from, seconds: 1.8, gain: 0.1, delay: i * 0.45 })

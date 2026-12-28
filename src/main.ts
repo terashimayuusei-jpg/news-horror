@@ -27,6 +27,8 @@ import { createDebugPanel, createHud } from './ui/hud.ts'
 const RENDER = {
   exposure: 1.1,
   fov: 40,
+  /** 普段の部屋には長すぎるが、奥の壁を突き破る電車（ANM-46）が、遠くまで続いて見えるようにする（m） */
+  far: 60,
   /** ベッド脇に座った目線 */
   eye: [0, 1.1, 0.55],
 } as const
@@ -85,7 +87,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
   container.append(renderer.domElement)
 
   const scene = new Scene()
-  const camera = new PerspectiveCamera(RENDER.fov, 1, 0.05, 20)
+  const camera = new PerspectiveCamera(RENDER.fov, 1, 0.05, RENDER.far)
   camera.position.set(...RENDER.eye)
   const room = createRoom(scene)
   const hideLoading = showLoading(container)
@@ -159,9 +161,16 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
 
   const stage = (atmosphere: Atmosphere, elapsedSeconds: number): void => {
     room.update(atmosphere)
+    tv.object.visible = atmosphere.crash === null
     tv.update(elapsedSeconds, SCREEN_LIGHT[atmosphere.signal], atmosphere.handprints)
     const [x, y, z] = atmosphere.eyeOffset
     camera.position.set(RENDER.eye[0] + x, RENDER.eye[1] + y, RENDER.eye[2] + z)
+    camera.rotation.z = atmosphere.roll
+    const fov = RENDER.fov * atmosphere.fov
+    if (camera.fov !== fov) {
+      camera.fov = fov
+      camera.updateProjectionMatrix()
+    }
     haunting.update(atmosphere, elapsedSeconds, camera)
   }
 
@@ -169,12 +178,19 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
   // 怪異が現れる瞬間にも止まらないよう、玄関側と TV 側を一度ずつ描いておく
   const opening = computeAtmosphere(game.state, 0)
   program.render(0, toBroadcastFrame(game, opening, input.gaze()))
-  const previews = [
+  const previews: { yaw: number; scene: Partial<Atmosphere> }[] = [
     { yaw: ESCALATION.doorYaw, scene: { door: 1, intruder: 0.5 } },
     { yaw: 0, scene: { shadow: 0.5, stain: 1, leak: 1 } },
     { yaw: 0, scene: { breakIn: TIMELINE.windowIntruder.aware } },
     { yaw: ESCALATION.windowView.yaw, scene: { peeper: TIMELINE.windowPeeper.press } },
     { yaw: ESCALATION.windowView.yaw, scene: { paleFace: TIMELINE.windowFace.shatter } },
+    { yaw: 0, scene: { staged: { ending: 'wallEyes', seconds: TIMELINE.wallEyes.stare } } },
+    { yaw: ESCALATION.behindYaw, scene: { door: 1, staged: { ending: 'signWorker', seconds: TIMELINE.signWorker.swing } } },
+    { yaw: 0, scene: { staged: { ending: 'lastTrain', seconds: TIMELINE.lastTrain.cracks[2] } } },
+    { yaw: 0, scene: { crash: 0.2, staged: { ending: 'lastTrain', seconds: TIMELINE.lastTrain.crash + 0.2 } } },
+    { yaw: 0, scene: { staged: { ending: 'ceilingShade', seconds: TIMELINE.ceilingShade.near[2] } } },
+    { yaw: ESCALATION.doorYaw, scene: { staged: { ending: 'roomFire', seconds: TIMELINE.roomFire.back } } },
+    { yaw: 0, scene: { staged: { ending: 'sealedFace', seconds: TIMELINE.sealedFace.struggles[1] } } },
   ]
   for (const { yaw, scene: preview } of previews) {
     camera.rotation.y = yaw

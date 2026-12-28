@@ -10,6 +10,7 @@ import type { ActiveEffects, RegionId, TvEffect } from '../broadcast/tvCanvas.ts
  * dark: 窓の外の明かりが消え失せる / crowded: 窓の外の部屋に残らず明かりが点き、ざわめきが続く
  * heatwave: 窓の向こうを赤い光が走る / procession: 明かりを持った人の列が、窓の外を同じ方角へ流れ続ける
  * season: 真冬の窓の外に花びらが舞い続ける / laughter: 窓の外の笑い声が遠ざかり、ときどき戻ってくる
+ * moon: 顔のある月が、窓のすぐ外まで降りてきて居座る
  */
 export type WorldOmen =
   | 'fire'
@@ -24,6 +25,7 @@ export type WorldOmen =
   | 'procession'
   | 'season'
   | 'laughter'
+  | 'moon'
 
 /** 放置の瞬間に字幕で出す文面は、どの結果も message に書く。 */
 export interface WorldOutcome {
@@ -69,8 +71,25 @@ export interface ErodeOutcome {
  * doorIntruder: 玄関の鍵が開き、入ってくる / tvShadow: TV から影が溢れて停電
  * windowFace: 造作のない白い顔が窓に押し付けられ、ガラスが割れる
  * doorKnocker: 番組で鳴っていたノックが玄関で鳴り、ノブが回って開く
+ * wallEyes: 壁の模様が目と顔になって流れ、テレビに話しかけられ、壁ごと迫ってくる
+ * signWorker: 背後で重機の音が膨らんで途切れ、振り向くと、ショベルの腕を振りかぶった作業員がいる
+ * lastTrain: 踏切の音とともに、電車が奥の壁を突き破る / ceilingShade: 逆さの影が天井を歩いて近づき、天地が入れ替わる
+ * roomFire: ドアの外で火を点けられ、炎と煙に巻かれる
+ * sealedFace: 自分の口とまぶたが、皮膚で塞がっていく
+ *
+ * 異変1つに結末1つ。同じ結末を、別の異変で使い回さない。
  */
-export type FatalEnding = 'windowIntruder' | 'windowPeeper' | 'doorIntruder' | 'tvShadow' | 'windowFace' | 'doorKnocker'
+export type FatalEnding =
+  | 'windowIntruder'
+  | 'windowPeeper'
+  | 'doorIntruder'
+  | 'tvShadow'
+  | 'windowFace'
+  | 'doorKnocker'
+  | StagedEnding
+
+/** 専用の見せ場を fatalScenes.ts が描く結末 */
+export type StagedEnding = 'wallEyes' | 'signWorker' | 'lastTrain' | 'ceilingShade' | 'roomFire' | 'sealedFace'
 
 export interface FatalOutcome {
   kind: 'player_fatal'
@@ -620,8 +639,8 @@ export const ANOMALIES: readonly Anomaly[] = [
     fits: at('residential'),
     outcome: {
       kind: 'player_fatal',
-      message: '見てしまった。窓の外から、白いものが見返している。',
-      ending: 'windowFace',
+      message: '見てしまった。……壁が、見返している。',
+      ending: 'wallEyes',
     },
   },
   {
@@ -741,8 +760,8 @@ export const ANOMALIES: readonly Anomaly[] = [
     fits: at('highway'),
     outcome: {
       kind: 'player_fatal',
-      message: '玄関の鍵が、外から開いた。看板にいた男が、入ってくる。',
-      ending: 'doorIntruder',
+      message: 'すぐ後ろで、工事が始まった。……こんな時間に、この部屋で。',
+      ending: 'signWorker',
     },
   },
   {
@@ -803,8 +822,8 @@ export const ANOMALIES: readonly Anomaly[] = [
     fits: at('station'),
     outcome: {
       kind: 'player_fatal',
-      message: '玄関の鍵が、外から開いた。……次は、この部屋だった。',
-      ending: 'doorIntruder',
+      message: '踏切の音がする。……この部屋に、踏切などない。',
+      ending: 'lastTrain',
     },
   },
   {
@@ -876,8 +895,8 @@ export const ANOMALIES: readonly Anomaly[] = [
     fits: at('river'),
     outcome: {
       kind: 'player_fatal',
-      message: '画面が暗転し、橋の下にいた影が、部屋へ溢れ出した。',
-      ending: 'tvShadow',
+      message: '足音がする。上の階ではない。……この部屋の、天井だ。',
+      ending: 'ceilingShade',
     },
   },
   {
@@ -923,9 +942,12 @@ export const ANOMALIES: readonly Anomaly[] = [
     prop: true,
     fits: at('cityNight', 'sky'),
     outcome: {
-      kind: 'player_fatal',
-      message: '窓の外に、白い顔が浮かんでいる。……月が、ここまで降りてきた。',
-      ending: 'windowFace',
+      kind: 'world',
+      message: '窓の外が、明るすぎる。……月が、すぐそこまで降りてきた。',
+      omen: 'moon',
+      region: '湾岸 埋立地',
+      bulletin: '湾岸の埋立地で記録的な高潮 月までの距離は発表を差し控えます',
+      report: '月に引き寄せられた海の底へ沈んだ。月は、まだ近づいている。',
     },
   },
   {
@@ -937,8 +959,8 @@ export const ANOMALIES: readonly Anomaly[] = [
     fits: only('EXP-01'),
     outcome: {
       kind: 'player_fatal',
-      message: '玄関の鍵が、外から開いた。……今夜の1件は、この部屋だ。',
-      ending: 'doorIntruder',
+      message: 'ドアの外で、マッチを擦る音がした。……今夜の1件は、この部屋だ。',
+      ending: 'roomFire',
     },
   },
   {
@@ -995,8 +1017,8 @@ export const ANOMALIES: readonly Anomaly[] = [
     fits: inCommentary,
     outcome: {
       kind: 'player_fatal',
-      message: '窓の外に、白い顔が浮かんでいる。……さっきの、目も口もない顔だ。',
-      ending: 'windowFace',
+      message: '口が、開かない。……まぶたも、くっついていく。',
+      ending: 'sealedFace',
     },
   },
   {

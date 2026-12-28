@@ -13,8 +13,9 @@ import {
   PointLight,
   type Scene,
 } from 'three/webgpu'
-import { color, float, floor as floorNode, fract, hash, mix, sin, smoothstep, step, time as timeNode, uniform, uv, vec2 } from 'three/tsl'
+import { color, float, floor as floorNode, fract, hash, mix, sin, smoothstep, step, texture, time as timeNode, uniform, uv, vec2 } from 'three/tsl'
 import type { Atmosphere } from '../anomaly/escalation.ts'
+import { createMoonPicture } from '../broadcast/models/moon.ts'
 
 /** 単位はメートル。TV は奥の壁（-Z 側）に置く。 */
 export const ROOM = {
@@ -62,6 +63,11 @@ const MOOD = {
   /** ANM-23 の後に窓の外を流れる、人の持つ明かり */
   processionColor: 0xffc477,
   petalColor: 0xe6a9bf,
+  /** ANM-54 の後に窓の外へ居座る月。中心の位置（ガラスの左下が原点）と半径、室内へ差す光 */
+  moonAt: [0.66, 0.56],
+  moonRadius: 0.3,
+  moonColor: 0xc9d6ff,
+  moonIntensity: 1.5,
   corridorColor: 0xa9c4d8,
   corridorIntensity: 5,
 } as const
@@ -104,17 +110,19 @@ export function createRoom(scene: Scene): Room {
   const t = 0.1
   box([ROOM.width, t, depth], [0, -t / 2, midZ], floor)
   box([ROOM.width, t, depth], [0, ROOM.height + t / 2, midZ], wall)
-  // 奥の壁: 窓の左右と上下
+  // 奥の壁: 窓の左右と上下。壁際の家具とともに、ANM-46 の結末で突き破られる
   const backZ = ROOM.backZ - t / 2
   const wallEdge = ROOM.width / 2
   const windowLeft = WINDOW.x - WINDOW.width / 2
   const windowRight = WINDOW.x + WINDOW.width / 2
   const sill = WINDOW.y - WINDOW.height / 2
   const lintel = WINDOW.y + WINDOW.height / 2
-  box([windowLeft + wallEdge, ROOM.height, t], [(windowLeft - wallEdge) / 2, ROOM.height / 2, backZ], wall)
-  box([wallEdge - windowRight, ROOM.height, t], [(windowRight + wallEdge) / 2, ROOM.height / 2, backZ], wall)
-  box([WINDOW.width, sill, t], [WINDOW.x, sill / 2, backZ], wall)
-  box([WINDOW.width, ROOM.height - lintel, t], [WINDOW.x, (ROOM.height + lintel) / 2, backZ], wall)
+  const backWall = new Group()
+  room.add(backWall)
+  box([windowLeft + wallEdge, ROOM.height, t], [(windowLeft - wallEdge) / 2, ROOM.height / 2, backZ], wall, backWall)
+  box([wallEdge - windowRight, ROOM.height, t], [(windowRight + wallEdge) / 2, ROOM.height / 2, backZ], wall, backWall)
+  box([WINDOW.width, sill, t], [WINDOW.x, sill / 2, backZ], wall, backWall)
+  box([WINDOW.width, ROOM.height - lintel, t], [WINDOW.x, (ROOM.height + lintel) / 2, backZ], wall, backWall)
   for (const side of [-1, 1]) {
     box([t, ROOM.height, depth], [side * (ROOM.width / 2 + t / 2), ROOM.height / 2, midZ], wall)
   }
@@ -146,10 +154,10 @@ export function createRoom(scene: Scene): Room {
 
   // テレビ台
   const standZ = ROOM.backZ + ROOM.standDepth / 2 + 0.03
-  box([2.1, 0.05, ROOM.standDepth], [0, ROOM.standHeight - 0.025, standZ], wood)
-  box([2.1, 0.05, ROOM.standDepth], [0, 0.05, standZ], wood)
+  box([2.1, 0.05, ROOM.standDepth], [0, ROOM.standHeight - 0.025, standZ], wood, backWall)
+  box([2.1, 0.05, ROOM.standDepth], [0, 0.05, standZ], wood, backWall)
   for (const x of [-1.025, 0, 1.025]) {
-    box([0.05, ROOM.standHeight - 0.05, ROOM.standDepth], [x, (ROOM.standHeight - 0.05) / 2, standZ], wood)
+    box([0.05, ROOM.standHeight - 0.05, ROOM.standDepth], [x, (ROOM.standHeight - 0.05) / 2, standZ], wood, backWall)
   }
 
   // ベッド（左の壁沿い）
@@ -168,11 +176,11 @@ export function createRoom(scene: Scene): Room {
   for (const [radius, height, y] of [[0.09, 0.02, 0.01], [0.01, 0.92, 0.47]] as const) {
     const part = new Mesh(new CylinderGeometry(radius, radius, height, 20), leather)
     part.position.set(lampAt[0], y, lampAt[2])
-    room.add(part)
+    backWall.add(part)
   }
   const lampShade = new Mesh(new CylinderGeometry(0.06, 0.1, 0.16, 24), shade)
   lampShade.position.set(...lampAt)
-  room.add(lampShade)
+  backWall.add(lampShade)
 
   // 窓と半開きのカーテン（奥の壁の右側）
   // 遠方被害の後は、街並みの影の向こうで空が赤く燃える
@@ -184,6 +192,7 @@ export function createRoom(scene: Scene): Room {
   const heat = uniform(0)
   const procession = uniform(0)
   const petals = uniform(0)
+  const moon = uniform(0)
   const skyline = hash(floorNode(uv().x.mul(11))).mul(0.16).add(0.1)
   const burning = step(skyline, uv().y).mul(float(1).sub(uv().y).pow(1.6)).mul(fire)
   const glassMaterial = new MeshBasicNodeMaterial()
@@ -207,7 +216,15 @@ export function createRoom(scene: Scene): Room {
   const petal = hash(floorNode(drift.x).add(floorNode(drift.y).mul(131)))
   const blossom = smoothstep(0.3, 0.2, fract(drift).sub(0.5).mul(vec2(1, 1.5)).length()).mul(step(petal, 0.16))
   const strewn = mix(walked, color(MOOD.petalColor).mul(petal.mul(3).add(0.35)), blossom.mul(petals))
-  const noon = mix(strewn, color(MOOD.daylightColor), daylight.mul(above))
+  // 街並みの影の後ろから昇り、窓を塞ぐほど大きい月
+  const moonAt = vec2(MOOD.moonAt[0], moon.mul(MOOD.moonAt[1] + MOOD.moonRadius + 0.1).sub(MOOD.moonRadius + 0.1))
+  const disc = uv().sub(moonAt).div(vec2((MOOD.moonRadius * WINDOW.height) / WINDOW.width, MOOD.moonRadius))
+  const surface = texture(createMoonPicture(512, true), disc.mul(0.5).add(0.5)).rgb
+  const rim = smoothstep(1, 0.985, disc.length())
+  const moonGlow = color(MOOD.moonColor).mul(smoothstep(2.2, 0.9, disc.length()).pow(2).mul(0.16))
+  const moonlit = strewn.add(moonGlow.mul(step(skyline, uv().y)).mul(moon))
+  const watched = mix(moonlit, surface.mul(1.1), rim.mul(step(skyline, uv().y)).mul(step(0.001, moon)))
+  const noon = mix(watched, color(MOOD.daylightColor), daylight.mul(above))
   const scorched = mix(noon, color(MOOD.heatColor).mul(1.6), heat.mul(above))
   glassMaterial.colorNode = mix(scorched, color(MOOD.flashColor).mul(3), flash.mul(above))
   const glass = new Mesh(new PlaneGeometry(WINDOW.width, WINDOW.height), glassMaterial)
@@ -218,9 +235,9 @@ export function createRoom(scene: Scene): Room {
   outside.position.set(WINDOW.x + 0.5, WINDOW.y + 0.2, ROOM.backZ - 1.2)
   outside.visible = false
   room.add(outside)
-  box([0.03, 0.9, 0.03], [1.4, 1.65, ROOM.backZ + 0.02], metal)
+  box([0.03, 0.9, 0.03], [1.4, 1.65, ROOM.backZ + 0.02], metal, backWall)
   for (let i = 0; i < 4; i++) {
-    box([0.055, 1.1, 0.05], [1.12 + i * 0.05, 1.62, ROOM.backZ + 0.06 + (i % 2) * 0.02], fabric)
+    box([0.055, 1.1, 0.05], [1.12 + i * 0.05, 1.62, ROOM.backZ + 0.06 + (i % 2) * 0.02], fabric, backWall)
   }
 
   // 仕事帰りの小物: 鞄・ローテーブル・缶・コンビニ弁当
@@ -246,6 +263,7 @@ export function createRoom(scene: Scene): Room {
   const fireColor = new Color(MOOD.fireColor)
   const daylightColor = new Color(MOOD.daylightColor)
   const flashColor = new Color(MOOD.flashColor)
+  const moonColor = new Color(MOOD.moonColor)
   const heatColor = new Color(MOOD.heatColor)
   const ambient = new HemisphereLight(MOOD.ambientSky, MOOD.ambientGround, MOOD.ambientIntensity)
   const windowLight = new PointLight(MOOD.windowColor, MOOD.windowIntensity, 4, 2)
@@ -267,8 +285,10 @@ export function createRoom(scene: Scene): Room {
       ambient.groundColor.copy(ambientGround).lerp(erosionTint, redness * 0.3)
       lampLight.intensity = MOOD.lampIntensity * atmosphere.lamp
       shade.color.copy(shadeColor).multiplyScalar(0.03 + 0.97 * atmosphere.lamp)
-      glass.visible = atmosphere.breakIn === null && atmosphere.peeper === null && atmosphere.paleFace === null
-      outside.visible = !glass.visible
+      const opened = atmosphere.breakIn !== null || atmosphere.peeper !== null || atmosphere.paleFace !== null
+      backWall.visible = atmosphere.crash === null
+      glass.visible = !opened && atmosphere.crash === null
+      outside.visible = opened
       fire.value = atmosphere.fire
       daylight.value = atmosphere.daylight
       flash.value = atmosphere.flash
@@ -277,11 +297,13 @@ export function createRoom(scene: Scene): Room {
       heat.value = atmosphere.heat
       procession.value = atmosphere.procession
       petals.value = atmosphere.petals
+      moon.value = atmosphere.moon
       // 下から押されるように、布団の上面だけが持ち上がる
       blanket.scale.y = 1 + atmosphere.bedSwell * 0.7
       windowLight.color
         .copy(windowColor)
         .lerp(fireColor, atmosphere.fire)
+        .lerp(moonColor, atmosphere.moon)
         .lerp(daylightColor, atmosphere.daylight)
         .lerp(heatColor, atmosphere.heat)
         .lerp(flashColor, atmosphere.flash)
@@ -289,6 +311,7 @@ export function createRoom(scene: Scene): Room {
         MOOD.windowIntensity * (1 - 0.95 * atmosphere.darkness) +
         MOOD.neighborIntensity * atmosphere.crowded +
         (MOOD.fireIntensity - MOOD.windowIntensity) * atmosphere.fire +
+        MOOD.moonIntensity * atmosphere.moon +
         MOOD.daylightIntensity * atmosphere.daylight +
         MOOD.heatIntensity * atmosphere.heat +
         MOOD.flashIntensity * atmosphere.flash

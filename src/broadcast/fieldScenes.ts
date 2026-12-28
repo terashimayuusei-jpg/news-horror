@@ -61,7 +61,6 @@ import {
   createEdgeHands,
   createCurveMirror,
   createGarbageSpot,
-  createGhostTrain,
   createGiant,
   createHangingShade,
   createJizoShrine,
@@ -69,7 +68,6 @@ import {
   createMessageBoard,
   createNobori,
   createLifebuoy,
-  createMoon,
   createNoticeStand,
   createOfficeFront,
   createPlanter,
@@ -106,6 +104,8 @@ import {
   updateRain,
   type WetGround,
 } from './models/street.ts'
+import { createMoon } from './models/moon.ts'
+import { createGhostTrain } from './models/train.ts'
 import type { SceneId, ShotId } from './newsFeed.ts'
 import { clockSeconds, type TvEffect } from './tvCanvas.ts'
 

@@ -24,7 +24,7 @@
 「未作成」と書いたものは予定の置き場所で、まだ存在しない。
 - `src/main.ts` — エントリポイント、レンダラー初期化、メインループ、破棄処理
 - `src/core/` — `gameState.ts`（番組の進行表・生存状態・誤指摘・被害の記録・就寝クリアと、進行ルールの定数 `GAME`。リトライは状態を丸ごと作り直す）、`input.ts`（視点操作・RaycasterによるTVクリック座標→Canvas変換・ベッドのクリック）
-- `src/scene/` — `room.ts`（仕事終わり感のある暗いワンルーム・ベッド・照明・窓・玄関と廊下・霧）、`tv.ts`（TV筐体・スピーカー・番組映像の適用）、`haunting.ts`（自室に現れる怪異: 窓を破る侵入者・窓に張り付く人物・窓を割る白い顔〔ANM-22〕・玄関先の影・玄関からの侵入者〔ANM-16〕・TVから溢れる影・壁の染み・天井からの水滴と床の水溜まり）
+- `src/scene/` — `room.ts`（仕事終わり感のある暗いワンルーム・ベッド・照明・窓・玄関と廊下・霧）、`tv.ts`（TV筐体・スピーカー・番組映像の適用）、`haunting.ts`（自室に現れる怪異: 窓を破る侵入者・窓に張り付く人物・窓を割る白い顔〔ANM-22〕・玄関先の影・玄関からの侵入者〔ANM-16〕・TVから溢れる影・壁の染み・天井からの水滴と床の水溜まり）、`fatalScenes.ts`（専用の見せ場がある結末 `StagedEnding`: 動く壁と目・重機を振りかぶる作業員・電車・天井の影・火事・塞がる顔）、`hallucination.ts`（壁と天井が流れ、目と顔が浮かぶ幻覚。ANM-34）、`wallBreak.ts`（奥の壁のひびと、砕けて飛ぶ壁・瓦礫・粉塵。ANM-46）、`fire.ts`（流体計算で作った炎・煤・煙・火の粉。ANM-55）
 - `src/broadcast/` — 番組の内容と映像
   - `broadcastConfig.ts` — 番組映像の画質・負荷・演出の調整値（§4「調整用定数の場所」）
   - `newsFeed.ts` — ニュース本体 `NEWS`（36本。正しい内容だけを書く。`NRM-xx` と、元の異変と同じ番号の `NWS-xx`）・テロップ定義、ニュースの型（`NewsContent`）と、解説とも共通する原稿の型（`ScriptContent`）
@@ -37,7 +37,7 @@
   - `titleCards.ts` — オープニング・アイキャッチ・エンディングのCGと挨拶の帯。スタジオを覆う濃さ `cardLevel` は音声とも共有する
   - `textures.ts` — 自動生成テクスチャ（Albedo / Normal / Roughness・看板等）
   - `kit.ts` — 共通部品（材質の共有・形状生成・中継カメラとカット割り `cutAt`・静的メッシュの統合・破棄）
-  - `models/` — 3Dモデルのファクトリ関数: `people.ts`（通行人と、外部モデルが読めないときに使う仮モデルのキャスター・振り向く男・顔のない人影・ゾンビ）、`characters.ts`（外部モデルの人物4体の読み込み・表情・姿勢と、キャスターを作り替えた解説者。表情の強さや立ち位置は `CHARACTERS`、解説者の見た目は `COMMENTATOR`）、`zombie.ts`（外部モデルのゾンビの読み込み・正規化・姿勢。大きさや向きは `ZOMBIE`。読めないときだけ仮モデルを使う）、`head.ts`（頭部）、`street.ts`（路面・雨・街灯・住宅・店舗等）、`city.ts`（ビル街）、`park.ts`（ベンチ・木・柵・カピバラ・慰霊碑と献花台）、`infrastructure.ts`（アパート・作業車・川と橋・駅ホーム・望遠鏡）、`phenomena.ts`（キノコ雲・隕石・レンズの手形・水滴）、`props.ts`（小物の異変が起きる物と、道端を埋める小物）
+  - `models/` — 3Dモデルのファクトリ関数: `people.ts`（通行人と、外部モデルが読めないときに使う仮モデルのキャスター・振り向く男・顔のない人影・ゾンビ）、`characters.ts`（外部モデルの人物4体の読み込み・表情・姿勢と、キャスターを作り替えた解説者。表情の強さや立ち位置は `CHARACTERS`、解説者の見た目は `COMMENTATOR`、重機の作業員は `WORKER`）、`zombie.ts`（外部モデルのゾンビの読み込み・正規化・姿勢。大きさや向きは `ZOMBIE`。読めないときだけ仮モデルを使う）、`head.ts`（頭部）、`street.ts`（路面・雨・街灯・住宅・店舗等）、`city.ts`（ビル街）、`park.ts`（ベンチ・木・柵・カピバラ・慰霊碑と献花台）、`infrastructure.ts`（アパート・作業車・川と橋・駅ホーム・望遠鏡）、`phenomena.ts`（キノコ雲・隕石・レンズの手形・水滴）、`props.ts`（小物の異変が起きる物と、道端を埋める小物）、`moon.ts`（月と、顔になった月の絵。放送と窓の外で共有）、`train.ts`（回送電車。ANM-47 と ANM-46 の結末で共有）、`excavator.ts`（重機の腕とバケット。ANM-42 の結末）
 - `src/anomaly/` — `anomalies.ts`（異変データ定義：種別・難易度・対象領域・重ねられるニュースの条件・差し替える文面・放置時結果）、`escalation.ts`（放置結果の適用と、`computeAtmosphere` による部屋の様子の算出。演出時刻 `TIMELINE`・被害の強さ `ESCALATION`）
 - `src/audio/` — `soundManager.ts`（Web Audio の合成音による環境音・TV音声・異変ノイズ・SE。音量は `SOUND`）
 - `src/ui/` — `hud.ts`（タイトル・字幕・残り枠/誤指摘/侵食の表示・就寝ボタン・クリア/ゲームオーバー結果とリトライ・暗転・DEV用デバッグパネル）
@@ -85,7 +85,7 @@
   - 街頭時計は画面右上の時刻と同じ `clockSeconds` で動かす。食い違うと、正常な時計が異変に見える。
 - **番組用3Dモデルとシーン:**
   - モデルは `src/broadcast/models/` のファクトリ関数で生成する。`.glb` の人物も同じ戻り値の型（`AnchorModel` / `FacelessModel` 等）に合わせ、呼び出し側を変えずに済むようにする。
-  - 外部モデルの使い先: `newscaster` はキャスター・2人目（ANM-12）・中継のリポーター・解説者、`turning_man` は ANM-07 と玄関先の影・窓に張り付く人物（ANM-05）、`pale_figure` は ANM-10 と窓を割る白い顔、`door_intruder` は玄関からの侵入者（ANM-16 など）。
+  - 外部モデルの使い先: `newscaster` はキャスター・2人目（ANM-12）・中継のリポーター・解説者、`turning_man` は ANM-07 と玄関先の影・窓に張り付く人物（ANM-05）、`pale_figure` は ANM-10 と窓を割る白い顔、`door_intruder` は玄関からの侵入者（ANM-16 など）。壁に浮かぶ顔（ANM-34）は `newscaster` の頭から起伏だけを取り、重機の作業員（ANM-42）は `turning_man` に作業着・ヘルメット・覆面を着せたもの。
   - 骨の動きに姿勢を重ねるときは、骨を直接回さず `pivot` で挟んだ関節を動かす（アニメーションに上書きされるため）。材質の数値は後から変えても反映されないので、濡れた材質などは別に作って差し替える。
   - `SurfaceLibrary.material()` は同じ条件なら同じ material を返す。色などを個別に書き換えるときは `clone()` する。
   - 動かない物は `mergeStatic` で統合し、影は `freezeShadows` で固定して負荷を抑える。動かす物には `markDynamic` を付ける。
@@ -102,6 +102,14 @@
   - `src/core/gameState.ts` の `GAME` — ニュースの枠数と正常枠の数・アイキャッチと解説の位置（`eyecatchAfter` / `commentaryAfter`）・1枠に異変が現れる最大回数の比率（`anomalyCountWeights`）・異変が現れる時刻と間隔・1文の秒数（`pageSeconds`。1枠の長さもこれで決まる）・許容誤指摘回数・侵食の上限など
   - `src/anomaly/escalation.ts` の `TIMELINE`（襲来・停電・就寝などの演出時刻。映像・SE・字幕で共有）と `ESCALATION`（霧・赤み・染みなどの強さ）
   - `src/audio/soundManager.ts` の `SOUND` — 各音の音量
+- **死亡演出（ユーザーの指定）:** 致命的な異変（`player_fatal`）1つに、結末を1つ用意する。同じ結末を別の異変で使い回さない。映像の異変で起きたことが、そのまま部屋で起きる流れにする（例: 不審火の表に「この部屋」が載る → ドアの外で火を点けられる）。
+  - 致命的な異変を足すときは、`FatalEnding`（`anomalies.ts`）・`TIMELINE` と `applyEnding`（`escalation.ts`）・`ENDING_SOUNDS`（`soundManager.ts`）・`ENDING_TEXT`（`hud.ts`）に書く。専用の物が現れるなら `StagedEnding` に加え、`fatalScenes.ts` で描く。
+  - **人型以外の物（月・電車・炎・重機・壁など）は、写実的に作る（ユーザーの指定）。** 平らな色の面で済ませず、傷・汚れ・凹凸・陰影まで作り込む。時間のかかる計算（炎の流体・クレーター・流れる模様）は、最初に1度だけテクスチャへ焼き込む。
+  - 死ぬ理由を説明できない異変は、致命的にしない（ユーザーの指定）。顔になった月（ANM-54）は `world` の被害で、窓の外に降りてきたまま残る（`Atmosphere.moon`）。
+  - 壁の幻覚（ANM-34）は、見つめた壁が止まり、視界の端だけが動く。TV が自分に話しかけ、囁きが左右から重なる。ゲーム内の文には、病名を出さない。
+  - 重機（ANM-42）は、音が背後で大きくなりきってから、耳鳴り以外のすべての音を断つ（`Atmosphere.deafened`）。静まるまで、作業員の姿は見せない。
+  - 奥の壁が突き破られる間（`Atmosphere.crash`）は、`room.ts` の壁と TV を隠し、`wallBreak.ts` の破片に差し替える。
+  - 見せ場の照明は `haunting.ts` の `glare` を共有する。灯を足すと、全材質の計算が重くなる。初めて映る瞬間に止まらないよう、`main.ts` の `previews` にも加える。
 - **被害と演出の描画:** 部屋・TV・HUDの見た目は `computeAtmosphere(state, time)` の結果だけから決め、各モジュールに被害の状態を持たせない（リトライ時の戻し忘れを防ぐため）。
 - **音声とメーターの整合:** 口の動き・音量メーター・合成音声は `tvCanvas.ts` の `speechLevel` / `audioMeter` を共有する。音声の異変（ANM-27〜30）の鳴る時刻と強さも、同ファイルの `KNOCK_TIMES` / `intrusionLevel` / `whisperLevel` から決める。
 - **異変のバリエーションと難易度:**
