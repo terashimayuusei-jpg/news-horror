@@ -13,6 +13,7 @@ import { createSoundManager } from './audio/soundManager.ts'
 import { QUALITY } from './broadcast/broadcastConfig.ts'
 import { disposeSceneResources } from './broadcast/kit.ts'
 import { createBroadcastProgram } from './broadcast/program.ts'
+import { loadCharacters } from './broadcast/models/characters.ts'
 import { loadZombieFactory } from './broadcast/models/zombie.ts'
 import type { BroadcastFrame, CanvasPoint, Signal } from './broadcast/tvCanvas.ts'
 import { NEWS } from './broadcast/newsFeed.ts'
@@ -61,7 +62,6 @@ function toBroadcastFrame(game: Game, { signal, interference, interrupt }: Atmos
     interrupt,
     lookalike: hasOmen(damage, 'double'),
     viewer,
-    debugHitRect: anomaly?.extraHitRect ?? null,
   }
 }
 
@@ -88,7 +88,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
   camera.position.set(...RENDER.eye)
   const room = createRoom(scene)
   const hideLoading = showLoading(container)
-  const createZombie = await loadZombieFactory()
+  const [createZombie] = await Promise.all([loadZombieFactory(), loadCharacters()])
   const program = await createBroadcastProgram(
     renderer,
     [
@@ -136,7 +136,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     bed: room.bed,
     onClick(click) {
       if (click.source === 'bed') game.sleep()
-      game.report(click.region, click.point)
+      game.report(click.region, click.point, click.point !== null && program.isOnProp(click.point))
       if (import.meta.env.DEV) {
         debug.lastPoint = click.point
         debugPanel?.show(click)

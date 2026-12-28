@@ -12,6 +12,7 @@ import {
 } from 'three/webgpu'
 import { ANOMALY_TIMING } from '../broadcastConfig.ts'
 import { addMesh, loft, type Ring, sampleRings, type SurfaceLibrary, type Vec3 } from '../kit.ts'
+import { createLoadedAnchor, createLoadedPaleFigure, createLoadedTurningMan } from './characters.ts'
 import { createHead, type Head } from './head.ts'
 
 const ring = (x: number, y: number, z: number, rx: number, rz = rx): Ring => ({ center: [x, y, z], rx, rz })
@@ -31,10 +32,7 @@ export interface AnchorPose {
   turn: number
 }
 
-/**
- * 差し替え用の共通の形。.glb を使う場合は、読み込んだモデルを object に入れ、
- * setPose でボーンやモーフを動かせば、スタジオ側の変更は要らない。
- */
+/** 外部モデル（characters.ts）と仮モデルが同じ形に従う。 */
 export interface AnchorModel {
   object: Group
   setPose(pose: AnchorPose): void
@@ -129,8 +127,10 @@ function addHand(parent: Group, side: number, skin: Material, sleeve: Material):
   parent.add(hand)
 }
 
-/** スタジオのキャスター。原点は床、机に着席した高さ。detail は頭部の細かさ。 */
+/** スタジオのキャスター。原点は床、机に着席した高さ。detail は仮モデルの頭部の細かさ。 */
 export function createAnchorModel(library: SurfaceLibrary, detail = 256): AnchorModel {
+  const external = createLoadedAnchor()
+  if (external) return external
   const object = new Group()
   const upper = new Group()
   object.add(upper)
@@ -225,10 +225,14 @@ export interface FacelessModel {
   object: Group
   /** true で片手を前へ伸ばし、false で両腕を垂らす */
   setReach(reaching: boolean): void
+  /** hollow は目と口が窪む度合い、press はガラスに押し付けられた度合い（0〜1）。仮モデルの顔は変わらない */
+  setFace(hollow: number, press: number): void
 }
 
 /** ANM-10 の顔のない白い人影。原点は、手を置く相手（キャスター）の足元。 */
 export function createFacelessFigure(library: SurfaceLibrary): FacelessModel {
+  const external = createLoadedPaleFigure()
+  if (external) return external
   const object = new Group()
   const cloth = library.material('suit', 0xe9ebe6)
   const skin = new MeshStandardNodeMaterial({ color: 0xd9dbd4, roughness: 0.75 })
@@ -285,6 +289,7 @@ export function createFacelessFigure(library: SurfaceLibrary): FacelessModel {
       reach.visible = reaching
       rest.visible = !reaching
     },
+    setFace() {},
   }
 }
 
@@ -438,8 +443,11 @@ export interface PedestrianModel {
 /** ANM-07 で振り向く人物。放置すると、同じ姿が自室の玄関先に立つ。 */
 export const TURNING_PEDESTRIAN: PedestrianOptions = { coat: 0x3b3a40, umbrella: false, detail: 128 }
 
-/** 冬のコートを着た通行人。原点は足元、正面は +Z。 */
-export function createPedestrian(library: SurfaceLibrary, { coat, umbrella, detail }: PedestrianOptions): PedestrianModel {
+/** 冬のコートを着た通行人。原点は足元、正面は +Z。振り向く人物だけは外部モデルを使う。 */
+export function createPedestrian(library: SurfaceLibrary, options: PedestrianOptions): PedestrianModel {
+  const external = options === TURNING_PEDESTRIAN ? createLoadedTurningMan() : null
+  if (external) return external
+  const { coat, umbrella, detail } = options
   const object = new Group()
   const body = new Group()
   object.add(body)

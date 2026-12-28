@@ -119,6 +119,8 @@ export const ESCALATION = {
   /** doorVisitor: 影が見える間と、その後のドアの開き具合 */
   gapOpen: 0.5,
   gapRemain: 0.12,
+  /** 玄関からの侵入者が、歩いて近づく割合。残りは一気に飛びかかる */
+  intruderWalk: 0.72,
   /** 地鳴りによる視界の揺れ（m） */
   quakeShake: 0.014,
   /** daylight が窓に残る強さ（0〜1）。発生直後は 1 まで明るくなる */
@@ -553,7 +555,9 @@ function applyEnding(a: Atmosphere, ending: Ending, t: number, time: number): vo
       a.eyeOffset = [turn * -0.05, turn * 0.12, turn * -0.65]
       a.door = smooth(line.open, line.open + 1.5, t)
       a.intruder =
-        t < line.turn ? null : 0.72 * clamp01((t - line.enter) / (line.lunge - line.enter)) + 0.28 * smooth(line.lunge, blackout, t)
+        t < line.turn
+          ? null
+          : ESCALATION.intruderWalk * clamp01((t - line.enter) / (line.lunge - line.enter)) + (1 - ESCALATION.intruderWalk) * smooth(line.lunge, blackout, t)
       if (t > line.unlock) a.lamp *= blink(time, 5, 0.7)
       break
     }

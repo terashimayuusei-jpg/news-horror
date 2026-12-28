@@ -1,4 +1,5 @@
 import {
+  type Box3,
   BoxGeometry,
   BufferGeometry,
   CatmullRomCurve3,
@@ -334,6 +335,26 @@ export class FieldCamera {
     camera.fov = this.fov * (1 - this.zoomIn * smooth(0, this.zoomSeconds, cutSeconds))
     camera.updateProjectionMatrix()
   }
+}
+
+/** 3D の範囲がカメラにどう映るかを、番組画面の座標（1280x720、左上原点）で返す。映らなければ null。 */
+export function projectBox(camera: PerspectiveCamera, { min, max }: Box3): { x: number; y: number; w: number; h: number } | null {
+  camera.updateMatrixWorld()
+  const [xs, ys]: [number[], number[]] = [[], []]
+  for (const x of [min.x, max.x]) {
+    for (const y of [min.y, max.y]) {
+      for (const z of [min.z, max.z]) {
+        const corner = new Vector3(x, y, z).applyMatrix4(camera.matrixWorldInverse)
+        if (corner.z > -camera.near) return null
+        corner.applyMatrix4(camera.projectionMatrix)
+        xs.push((corner.x * 0.5 + 0.5) * 1280)
+        ys.push((0.5 - corner.y * 0.5) * 720)
+      }
+    }
+  }
+  const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
+  if (right <= 0 || left >= 1280 || bottom <= 0 || top >= 720) return null
+  return { x: left, y: top, w: right - left, h: bottom - top }
 }
 
 /** 1つの構図を撮る 1カメ・2カメ・3カメ。1カメは枠の始まりに使う全景。 */

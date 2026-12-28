@@ -1,6 +1,7 @@
 import {
   AmbientLight,
   BackSide,
+  Box3,
   Color,
   CylinderGeometry,
   DirectionalLight,
@@ -11,6 +12,7 @@ import {
   Mesh,
   MeshBasicNodeMaterial,
   MeshStandardNodeMaterial,
+  type Object3D,
   PlaneGeometry,
   PointLight,
   Scene,
@@ -48,6 +50,45 @@ import {
 import { createBareTree, createBrokenBench, createCapybara, createMemorial, createParkFence } from './models/park.ts'
 import { createPedestrian, type PedestrianModel, TURNING_PEDESTRIAN } from './models/people.ts'
 import { createLensPrints, createMeteor, createMushroomCloud } from './models/phenomena.ts'
+import {
+  createAdBalloon,
+  createApologySign,
+  createBicycle,
+  createBin,
+  createCagePanel,
+  createCrates,
+  createDuck,
+  createEdgeHands,
+  createCurveMirror,
+  createGarbageSpot,
+  createGhostTrain,
+  createGiant,
+  createHangingShade,
+  createJizoShrine,
+  createKadomatsu,
+  createMessageBoard,
+  createNobori,
+  createLifebuoy,
+  createMoon,
+  createNoticeStand,
+  createOfficeFront,
+  createPlanter,
+  createPlatformBench,
+  createPlatformDisplay,
+  createPopulationSign,
+  createRadioTower,
+  createRiverBoard,
+  createPostBox,
+  createRoadCrack,
+  createSandbags,
+  createStopSign,
+  createStreetClock,
+  createStreetVision,
+  createWaders,
+  createSwing,
+  createTanuki,
+  type PropModel,
+} from './models/props.ts'
 import type { ZombieFactory } from './models/zombie.ts'
 import {
   addPowerLines,
@@ -66,7 +107,7 @@ import {
   type WetGround,
 } from './models/street.ts'
 import type { SceneId, ShotId } from './newsFeed.ts'
-import type { TvEffect } from './tvCanvas.ts'
+import { clockSeconds, type TvEffect } from './tvCanvas.ts'
 
 export interface FieldState {
   time: number
@@ -75,6 +116,8 @@ export interface FieldState {
   effectSeconds: number
   shot: ShotId | null
   effect: TvEffect | null
+  /** 番組が始まってからの秒数。街頭時計を画面右上の時刻に合わせる */
+  broadcastSeconds: number
 }
 
 /** view は放送に出ているカメラ。view・exposure・saturation は、カット割り・構図・異変に応じて update が切り替える。 */
@@ -84,6 +127,8 @@ export interface FieldScene {
   /** 露出と彩度。中継機材ごとの画の違いを出す */
   exposure: number
   saturation: number
+  /** 小物の異変が起きる物の範囲（シーン内の位置）。画面上の判定は、放送に出ているカメラで投影して求める */
+  props?: Readonly<Partial<Record<TvEffect, Box3>>>
   update(state: FieldState): void
   /** 反射を使うシーンだけが持つ */
   setReflectionScale?(scale: number): void
@@ -148,7 +193,26 @@ function flash(seconds: number, at: number, fade: number): number {
   return smooth(at, at + 0.07, seconds) * (1 - smooth(at + fade * 0.3, at + fade, seconds))
 }
 
-/** NRM-01 / 04 / 05・ANM-02 / 03 / 26 ほか: 屋上から見た市街地。office は高層ビル街。 */
+/** 影と描画をまとめられるよう、異変の起きない小物を向きを付けて置く。 */
+function place(parent: Object3D, object: Group, position: Vec3, turn = 0): void {
+  object.position.set(...position)
+  object.rotation.y = turn
+  parent.add(object)
+}
+
+/** 動く物の範囲を、今の位置に合わせて測り直す。 */
+function track(box: Box3, object: Object3D): void {
+  object.updateWorldMatrix(true, true)
+  box.setFromObject(object)
+}
+
+/** 置いた物がシーンの中で占める範囲。隠してある異変の姿も含む。 */
+function boundsOf(object: Object3D): Box3 {
+  object.updateWorldMatrix(true, true)
+  return new Box3().setFromObject(object)
+}
+
+/** NRM-01 / 04 / 05・ANM-02 / 03 / 26 / 43〜45 / 52〜54 ほか: 屋上から見た市街地。office は高層ビル街。 */
 function createCityScene(library: SurfaceLibrary, office: boolean): FieldScene {
   const scene = baseScene(office ? 0x1a2030 : 0x232430, office ? 0.0036 : 0.0042)
   const sky = addSky(scene, 0x04060d, office ? 0x3a3b4e : 0x4c3f48, 0.9)
@@ -174,6 +238,16 @@ function createCityScene(library: SurfaceLibrary, office: boolean): FieldScene {
   scene.add(work)
 
   if (office) {
+    // 異変の起きる建物。位置は街並み（seed 90）のビルの正面に合わせてある。街並みを変えたら置き直す
+    const front = createOfficeFront(18, 25.2)
+    place(scene, front.object, [-21.1, 48.8, -71.1])
+    const vision = createStreetVision(library)
+    place(scene, vision.object, [-21.8, 54.6, -110.9])
+    const tower = createRadioTower(92)
+    place(scene, tower, [5, 0, -330])
+    const giant = createGiant()
+    place(scene, giant.object, [-3, 0, -320])
+    const giantBounds = new Box3()
     const views: CameraSet = [
       new FieldCamera(34, [0, eye, 24], [-6, 50, -140], 0.7),
       new FieldCamera(20, [7, eye + 0.4, 21], [-16, 47, -140], 0.5),
@@ -184,10 +258,15 @@ function createCityScene(library: SurfaceLibrary, office: boolean): FieldScene {
       view: views[0],
       exposure: 1.15,
       saturation: 1,
-      update({ time, cut }) {
+      props: { roomOnVision: boundsOf(vision.target), crowdedWindows: boundsOf(front.target), giant: giantBounds },
+      update({ time, cut, effectSeconds, effect }) {
         field.view = views[cut.camera]
         field.view.update(time, cut.seconds)
         city.update(time)
+        vision.setCorrupted(effect === 'roomOnVision')
+        front.setCorrupted(effect === 'crowdedWindows')
+        giant.update(effect === 'giant' ? effectSeconds : null)
+        if (effect === 'giant') track(giantBounds, giant.target)
       },
       dispose() {},
     }
@@ -213,6 +292,16 @@ function createCityScene(library: SurfaceLibrary, office: boolean): FieldScene {
     new FieldCamera(56, [3.4, eye + 0.5, 23.8], [-36, 66, -140], 0.6),
   ]
 
+  // 異変の起きる小物: 人口の看板（街並み seed 31 のビルの屋上に合わせてある）・アドバルーン・天文台の月
+  const sign = createPopulationSign(library)
+  place(scene, sign.object, [-19.6, 33.9, -131])
+  const balloon = createAdBalloon(library, 4.6)
+  place(scene, balloon.object, [12, 50, -130], -0.08)
+  const nightMoon = createMoon(24)
+  place(scene, nightMoon.object, [0, 267, -556])
+  nightMoon.object.lookAt(0, eye, 24)
+  const moonBounds = new Box3()
+
   const cloud = createMushroomCloud()
   cloud.object.position.set(-9, 0, -250)
   const meteor = createMeteor()
@@ -224,11 +313,13 @@ function createCityScene(library: SurfaceLibrary, office: boolean): FieldScene {
   scene.add(blaze)
 
   const windows: { material: MeshStandardNodeMaterial; intensity: number }[] = []
-  city.object.traverse((part) => {
-    if (part instanceof Mesh && part.material instanceof MeshStandardNodeMaterial && part.material.emissiveMap) {
-      windows.push({ material: part.material, intensity: part.material.emissiveIntensity })
-    }
-  })
+  for (const lit of [city.object, sign.object, balloon.object]) {
+    lit.traverse((part) => {
+      if (part instanceof Mesh && part.material instanceof MeshStandardNodeMaterial && part.material.emissiveMap) {
+        windows.push({ material: part.material, intensity: part.material.emissiveIntensity })
+      }
+    })
+  }
   const fog = new FogExp2(0x232430, 0.0042)
   scene.fog = fog
   const [fogNight, fogFire] = [new Color(0x232430), new Color(0x6b2a14)]
@@ -239,12 +330,21 @@ function createCityScene(library: SurfaceLibrary, office: boolean): FieldScene {
     view: cityViews[0],
     exposure: 1.3,
     saturation: 1,
+    props: { populationOne: boundsOf(sign.target), grinningBalloon: boundsOf(balloon.target), moonFace: moonBounds },
     update({ time, cut, effectSeconds: t, shot, effect }) {
       const upward = shot === 'sky'
       field.view = (upward ? skyViews : cityViews)[cut.camera]
       field.view.update(time, cut.seconds)
       city.update(time)
       telescope.visible = upward
+      nightMoon.object.visible = upward
+      balloon.object.visible = !upward
+      balloon.object.rotation.z = Math.sin(time * 0.5) * 0.02
+      sign.setCorrupted(effect === 'populationOne')
+      balloon.setCorrupted(effect === 'grinningBalloon')
+      nightMoon.setCorrupted(effect === 'moonFace')
+      nightMoon.update(effect === 'moonFace' ? t : null)
+      if (effect === 'moonFace') track(moonBounds, nightMoon.target)
       observing.intensity = upward ? 5 : 0
 
       const { blastDelay, blastFlashSeconds, cloudSeconds, meteorSeconds } = ANOMALY_TIMING
@@ -285,7 +385,7 @@ const CROWD: readonly { at: readonly [number, number]; facing: number; coat: num
   { at: [-1.3, -9.4], facing: 3.3, coat: 0x28333f, umbrella: false },
 ]
 
-/** NRM-02・ANM-07 / 08 / 14 / 23: 雨上がりの商店街。提灯が揺れ、路面に赤い光が伸びる。 */
+/** NRM-02・ANM-07 / 08 / 14 / 23 / 31〜33: 雨上がりの商店街。提灯が揺れ、路面に赤い光が伸びる。 */
 function createShoppingStreet(library: SurfaceLibrary): FieldScene {
   const scene = baseScene(0x0d0a0e, 0.022)
   const sky = addSky(scene, 0x040509, 0x241a20, 0.5)
@@ -317,6 +417,23 @@ function createShoppingStreet(library: SurfaceLibrary): FieldScene {
   const machineLight = new PointLight(0xd8ecff, 7, 7, 1.8)
   machineLight.position.set(-3, 1.4, -6.4)
   scene.add(machineLight)
+
+  // 異変の起きる小物: のぼり旗の列（中央だけ）・街頭時計・郵便ポスト
+  const banners = ([[-3.5, -9.6], [-3.1, -11.2], [-2.7, -12.8]] as const).map(([x, z], i) => {
+    const nobori = createNobori(library, '大売出', i === 1 ? '人売出' : undefined)
+    place(scene, nobori.object, [x, 0, z], 0.35)
+    return nobori
+  })
+  const clock = createStreetClock(library)
+  place(scene, clock.object, [3.1, 0, -10], -0.25)
+  const postBox = createPostBox(library)
+  place(scene, postBox.object, [-3.3, 0, -8.1], 0.5)
+  // 店先を埋める小物
+  place(scene, createCrates(library), [-3.35, 0, -3.6], 0.1)
+  place(scene, createTanuki(library), [3.3, 0, -7.4], -0.6)
+  place(scene, createBicycle(library, 0x2f5a8a), [3.25, 0, -12.6], 0.25)
+  for (const z of [-14.6, -16.4]) place(scene, createKadomatsu(library), [3.4, 0, z])
+  for (const [x, z, h] of [[-3.4, -4.9, 0.8], [-3.5, -5.4, 0.62], [3.4, -8.6, 0.85]] as const) place(scene, createPlanter(library, h), [x, 0, z])
 
   // 通りを横切る提灯の列
   const cord = new MeshStandardNodeMaterial({ color: 0x0c0a09, roughness: 0.7 })
@@ -400,10 +517,15 @@ function createShoppingStreet(library: SurfaceLibrary): FieldScene {
     view: views[0],
     exposure: 1.05,
     saturation: 1.02,
-    update({ time, cut, effectSeconds, effect }) {
+    props: { bannerText: boundsOf(banners[1].target), reverseClock: boundsOf(clock.target), blackPostBox: boundsOf(postBox.target) },
+    update({ time, cut, effectSeconds, effect, broadcastSeconds }) {
       field.view = views[cut.camera]
       field.view.update(time, cut.seconds)
       updateRain(rain, time, 8)
+
+      banners[1].setCorrupted(effect === 'bannerText')
+      postBox.setCorrupted(effect === 'blackPostBox')
+      clock.setTime(clockSeconds(broadcastSeconds) - (effect === 'reverseClock' ? effectSeconds * ANOMALY_TIMING.clockRewindRate : 0))
 
       const day = effect === 'midnightSun' ? 1 : 0
       sky.set({ day })
@@ -447,7 +569,7 @@ function createShoppingStreet(library: SurfaceLibrary): FieldScene {
   return field
 }
 
-/** NRM-06・ANM-01 / 05 / 16 / 18 / 22 / 25: 防犯カメラが見下ろす住宅街。人影は左端の電柱の陰から現れる。 */
+/** NRM-06・ANM-01 / 05 / 16 / 18 / 22 / 25 / 34〜36: 防犯カメラが見下ろす住宅街。人影は左端の電柱の陰から現れる。 */
 function createResidential(library: SurfaceLibrary, createZombie: ZombieFactory): FieldScene {
   const scene = baseScene(0x11151d, 0.026)
   addSky(scene, 0x030509, 0x171a22, 0.4)
@@ -503,6 +625,24 @@ function createResidential(library: SurfaceLibrary, createZombie: ZombieFactory)
   machineLight.position.set(2.3, 1.3, -9.6)
   scene.add(machineLight)
 
+  // 異変の起きる小物: 一時停止の標識・カーブミラー・地蔵の祠
+  const props = markDynamic(new Group())
+  const sign = createStopSign(library)
+  place(props, sign.object, [-2.85, 0, -6.3], 0.25)
+  const mirror = createCurveMirror(library)
+  place(props, mirror.object, [2.7, 0, -12.5], -0.1)
+  const shrine = createJizoShrine(library)
+  place(props, shrine.object, [-3.05, 0, -9], 0.5)
+  // 道端を埋める小物
+  const clutter = new Group()
+  place(clutter, createNoticeStand(library), [-3.2, 0, -12.4], 0.6)
+  place(clutter, createBicycle(library, 0x8a2f2f), [3.25, 0, -7.6], 0.12)
+  place(clutter, createGarbageSpot(library), [3.2, 0, -14.6])
+  for (const [x, z, h] of [[-3.45, -7.3, 0.7], [-3.45, -7.8, 0.5], [3.3, -11.2, 0.8]] as const) place(clutter, createPlanter(library, h), [x, 0, z])
+  mergeStatic(clutter)
+  props.add(clutter)
+  scene.add(props)
+
   // 防犯カメラ自身の投光器。人影の正面を浮かび上がらせる
   createSpot(scene, 0xe8f2ff, 150, [2.4, 3.9, 5.2], [-1.8, 0.8, -3], 0.62, 30)
 
@@ -541,6 +681,7 @@ function createResidential(library: SurfaceLibrary, createZombie: ZombieFactory)
     view: patrolViews[0],
     exposure: 1.15,
     saturation: 0.45,
+    props: { stopSign: boundsOf(sign.target), mirrorStranger: boundsOf(mirror.target), extraJizo: boundsOf(shrine.target) },
     update({ time, cut, effectSeconds, shot, effect }) {
       const visible = effect === 'zombie'
       const lurking = effect === 'ownRoom'
@@ -551,6 +692,11 @@ function createResidential(library: SurfaceLibrary, createZombie: ZombieFactory)
       field.saturation = upward ? 0.8 : 0.45
       field.exposure = upward ? 1.6 : 1.15
       apartment.object.visible = upward
+      // アパートを見上げる構図では、建物を隠さないよう道端の小物を置かない
+      props.visible = !upward
+      sign.setCorrupted(effect === 'stopSign')
+      mirror.setCorrupted(effect === 'mirrorStranger')
+      shrine.setCorrupted(effect === 'extraJizo')
       // 自室の TV と同じ、不規則な明滅
       const screen = 0.75 + 0.25 * Math.sin(time * 5.3) * Math.sin(time * 1.7) + 0.12 * Math.sin(time * 13.1)
       apartment.setScreenLight(surveying ? null : screen)
@@ -611,13 +757,19 @@ function createDrill(library: SurfaceLibrary): Group {
   return markDynamic(drill)
 }
 
-/** ANM-28: 柵で囲った寝床に、カピバラの親子がいる獣舎。 */
-function createZoo(library: SurfaceLibrary): { object: Group; update(time: number): void } {
+/** ANM-28 / 38: 柵で囲った寝床に、カピバラの親子がいる獣舎。 */
+function createZoo(library: SurfaceLibrary): { object: Group; cage: PropModel; update(time: number): void } {
   const object = markDynamic(new Group())
   const set = new Group()
-  const fence = createParkFence(library, 8)
-  fence.position.set(0, 0, -1.9)
-  set.add(fence)
+  // 柵は、異変で破られる1区画だけを分けて置く
+  const [gap, gapX] = [0.78, 0.35]
+  for (const side of [-1, 1]) {
+    const fence = createParkFence(library, 4)
+    fence.position.set(gapX + side * (gap / 2 + 2), 0, -1.9)
+    set.add(fence)
+  }
+  const cage = createCagePanel(library, createParkFence(library, gap), gap)
+  place(object, cage.object, [gapX, 0, -1.9])
   // 敷き藁と、木の寝小屋・水桶
   const straw = library.material('soil', 0xe8c878)
   addMesh(set, new CylinderGeometry(1.5, 1.6, 0.05, 40), straw, [-0.1, 0.02, -0.3]).scale.z = 0.62
@@ -639,6 +791,7 @@ function createZoo(library: SurfaceLibrary): { object: Group; update(time: numbe
   })
   return {
     object,
+    cage,
     update(time) {
       for (const { head, phase } of family) {
         // ときどき鼻先を下げ、辺りを嗅ぐ
@@ -649,13 +802,13 @@ function createZoo(library: SurfaceLibrary): { object: Group; update(time: numbe
   }
 }
 
-/** ANM-30: 慰霊碑へ頭を垂れる、喪服の参列者。 */
-function createMourning(library: SurfaceLibrary): Group {
+/** ANM-30 / 39: 慰霊碑へ頭を垂れる、喪服の参列者。witness は碑の横に立つ係の人で、ANM-39 ではこちらを向く。 */
+function createMourning(library: SurfaceLibrary): { object: Group; witness: PedestrianModel } {
   const mourning = markDynamic(new Group())
   const memorial = createMemorial(library)
   memorial.position.set(-0.2, 0, -2.3)
   mourning.add(memorial)
-  for (const [x, z, facing] of [[-1.75, -0.7, 2.6], [-1.3, 0.35, 2.75], [1.05, -0.65, 3.7], [1.6, 0.2, 3.65]] as const) {
+  for (const [x, z, facing] of [[-1.75, -0.7, 2.6], [-1.3, 0.35, 2.75], [1.35, -0.65, 3.7], [1.6, 0.2, 3.65]] as const) {
     const person = createPedestrian(library, { coat: 0x1b1c20, umbrella: false, detail: 48 })
     person.stand()
     person.head.group.rotation.x = 0.5
@@ -664,10 +817,13 @@ function createMourning(library: SurfaceLibrary): Group {
     mourning.add(person.object)
   }
   mergeStatic(mourning)
-  return mourning
+  const witness = createPedestrian(library, { coat: 0x1b1c20, umbrella: false, detail: 96 })
+  witness.stand()
+  place(mourning, markDynamic(witness.object), [0.85, 0.16, -2.75])
+  return { object: mourning, witness }
 }
 
-/** ANM-15 / 17 / 28 / 30: 街灯に照らされた公園。壊れたベンチだけの構図と、防災訓練・獣舎・慰霊碑の構図がある。 */
+/** ANM-15 / 17 / 28 / 30 / 37〜39: 街灯に照らされた公園。壊れたベンチだけの構図と、防災訓練・獣舎・慰霊碑の構図がある。 */
 function createPark(library: SurfaceLibrary): FieldScene {
   const scene = baseScene(0x161b24, 0.03)
   addSky(scene, 0x070a12, 0x30333e, 0.7)
@@ -699,11 +855,16 @@ function createPark(library: SurfaceLibrary): FieldScene {
     bar.rotation.y = -Math.atan2(z1 - z0, x1 - x0)
     damaged.add(bar)
   }
+  // 遊具とごみ箱。ほかの構図では片づける
+  const swing = createSwing(library)
+  place(damaged, swing.object, [-0.6, 0, -5.5], 0.95)
+  place(damaged, createBin(library), [2.3, 0, -2.4])
+  place(damaged, createPlanter(library, 0.7), [-2.9, 0, -2.2])
   mergeStatic(damaged)
   const drill = createDrill(library)
   const zoo = createZoo(library)
   const mourning = createMourning(library)
-  scene.add(markDynamic(damaged), drill, zoo.object, mourning)
+  scene.add(markDynamic(damaged), drill, zoo.object, mourning.object)
 
   for (const [x, z, h, seed] of [[-3.6, -3.4, 8, 1], [3.2, -5.5, 9, 2], [-7.5, -9, 10, 3], [0.4, -11, 10, 4], [7.5, -10, 9, 5], [-3.4, -17, 11, 6]] as const) {
     const tree = createBareTree(library, seed, h)
@@ -771,7 +932,8 @@ function createPark(library: SurfaceLibrary): FieldScene {
     view: wideView,
     exposure: 1.35,
     saturation: 0.95,
-    update({ time, cut, shot }) {
+    props: { emptySwing: boundsOf(swing.target), brokenCage: boundsOf(zoo.cage.target), staringMourner: boundsOf(mourning.witness.object) },
+    update({ time, cut, effectSeconds, shot, effect }) {
       field.view = ((shot && shotViews[shot]) ?? benchViews)[cut.camera]
       field.view.update(time, cut.seconds)
       lights[1].setLevel(flicker(time, 2))
@@ -779,9 +941,19 @@ function createPark(library: SurfaceLibrary): FieldScene {
       drill.visible = shot === 'drill'
       zoo.object.visible = shot === 'zoo'
       zoo.update(time)
+      zoo.cage.setCorrupted(effect === 'brokenCage')
+      // 風もないのに、誰かが漕ぐように揺れ幅が増えていく
+      swing.setAngle(effect === 'emptySwing' ? Math.sin(effectSeconds * 2.3) * 0.62 * smooth(0, 5, effectSeconds) : 0)
       // 追悼式は取材の照明を絞り、色味も抑える
       const solemn = shot === 'memorial'
-      mourning.visible = solemn
+      mourning.object.visible = solemn
+      const { witness } = mourning
+      const staring = effect === 'staringMourner'
+      const { x, z } = field.view.camera.position
+      // 普段は碑へ頭を垂れ、異変の間は放送に出ているカメラを見つめる
+      witness.object.rotation.y = staring ? Math.atan2(x - witness.object.position.x, z - witness.object.position.z) : -Math.PI / 2 - 0.2
+      witness.head.group.rotation.x = staring ? 0 : 0.5
+      witness.head.setExpression({ blink: staring ? 0 : 1, mouth: 0, warp: staring ? 0.1 : 0, gaze: 0 })
       crew.intensity = solemn ? 13 : 30
       candles.intensity = solemn ? 1.5 + Math.sin(time * 9.1) * Math.sin(time * 5.3) * 0.25 : 0
       field.saturation = solemn ? 0.7 : 0.95
@@ -794,7 +966,7 @@ function createPark(library: SurfaceLibrary): FieldScene {
   return field
 }
 
-/** NRM-03・ANM-12 / 29: 車線を絞って工事を進める高速道路。 */
+/** NRM-03・ANM-12 / 29 / 40〜42: 車線を絞って工事を進める高速道路。 */
 function createHighway(library: SurfaceLibrary): FieldScene {
   const scene = baseScene(0x10131a, 0.017)
   addSky(scene, 0x04060b, 0x2a2628, 0.6)
@@ -843,6 +1015,20 @@ function createHighway(library: SurfaceLibrary): FieldScene {
     light.position.set(x, 3.3, z + 0.1)
     scene.add(light)
   }
+  // 異変の起きる小物: 可搬式の電光板・路面のひび・工事看板
+  const board = createMessageBoard(library)
+  place(scene, board.object, [0.4, 0, -9], 0.08)
+  const crack = createRoadCrack()
+  place(scene, crack.object, [0.2, 0, -5], 0.3)
+  const apology = createApologySign(library)
+  place(scene, apology.object, [-0.85, 0, -7.4], 0.12)
+  // 裂け目から漏れる火の明かり。照明の数が変わらないよう、普段は明るさ 0 で置いておく
+  const ember = new PointLight(0xff5a1c, 0, 8, 1.7)
+  ember.position.set(0.2, 0.5, -5)
+  scene.add(ember)
+  place(scene, createSandbags(library), [-4.9, 0, -3.4], 0.3)
+  place(scene, createSandbags(library), [2.6, 0, -11.5], -0.1)
+
   const camera = createSpot(scene, 0xe8f0ff, 130, [2.4, 4.6, 7], [-2, 0.8, -5], 0.6, 34)
   camera.shadow.radius = 5
   const amber = new PointLight(0xff9a20, 0, 13, 1.7)
@@ -859,10 +1045,16 @@ function createHighway(library: SurfaceLibrary): FieldScene {
     view: views[0],
     exposure: 1.1,
     saturation: 0.95,
-    update({ time, cut }) {
+    props: { roadless: boundsOf(board.target), burningCrack: boundsOf(crack.target), emptySign: boundsOf(apology.target) },
+    update({ time, cut, effect }) {
       field.view = views[cut.camera]
       field.view.update(time, cut.seconds)
       truck.update(time)
+      board.setCorrupted(effect === 'roadless')
+      apology.setCorrupted(effect === 'emptySign')
+      const burning = effect === 'burningCrack'
+      crack.setCorrupted(burning)
+      ember.intensity = burning ? 22 + Math.sin(time * 9.1) * Math.sin(time * 5.3) * 6 : 0
       amber.intensity = 34 * Math.max(0, Math.sin(time * 6.5)) ** 4
     },
     dispose() {},
@@ -870,7 +1062,7 @@ function createHighway(library: SurfaceLibrary): FieldScene {
   return field
 }
 
-/** ANM-06 / 24: 護岸から見た夜の川と橋。水面だけが動く。 */
+/** ANM-06 / 24 / 49〜51: 護岸から見た夜の川と橋。水面だけが動く。 */
 function createRiver(library: SurfaceLibrary): FieldScene {
   const scene = baseScene(0x141821, 0.013)
   const sky = addSky(scene, 0x05070d, 0x2e2c34, 0.7)
@@ -896,6 +1088,22 @@ function createRiver(library: SurfaceLibrary): FieldScene {
   const gauge = createWaterGauge(3)
   gauge.position.set(-6.4, -0.3, bridgeZ + 1.62)
   scene.add(gauge)
+  // 異変の起きる小物: 欄干の表示板。川の中の人と橋の裏の影は、異変の間だけ現れる
+  const board = createRiverBoard(library)
+  place(scene, board.object, [-2.6, deck + 0.85, bridgeZ + 2.35])
+  const waders = createWaders(library)
+  place(scene, waders.object, [0, 0, -13.9])
+  const shade = createHangingShade()
+  place(scene, shade.object, [-2.9, deck - 0.5, -14.9])
+  const [wadersBounds, shadeBounds] = [new Box3(), new Box3()]
+  place(scene, createLifebuoy(library), [1.6, deck + 0.75, bridgeZ + 2.3])
+  // カモは水面と一緒に上下する
+  const ducks = [[-5.6, -8.6], [-4.9, -9.4], [-6.2, -9.9], [1.2, -11.6], [2, -10.9]].map(([x, z], i) => {
+    const duck = markDynamic(createDuck(library))
+    mergeStatic(duck)
+    place(water.object, duck, [x, 0, z], 0.5 + i * 1.3)
+    return duck
+  })
   const post = library.material('paintedMetal', 0x5b6466, 0.5)
   for (const [x, z, tint] of [[-7.2, bridgeZ - 1.9, 0xffd9a8], [3.6, bridgeZ - 1.9, 0xffd9a8], [-15.4, -6, 0xe6f0ff], [-15.4, -34, 0xffd9a8]] as const) {
     addMesh(scene, worldBox(0.1, 4.6, 0.1), post, [x, deck + 2.3, z])
@@ -917,9 +1125,23 @@ function createRiver(library: SurfaceLibrary): FieldScene {
     view: views[0],
     exposure: 1.15,
     saturation: 1,
+    props: { waterAtCeiling: boundsOf(board.target), waders: wadersBounds, hangingShade: shadeBounds },
     update({ time, cut, effectSeconds, effect }) {
       field.view = views[cut.camera]
       field.view.update(time, cut.seconds)
+      board.setCorrupted(effect === 'waterAtCeiling')
+      waders.update(effect === 'waders' ? effectSeconds : null)
+      if (effect === 'waders') {
+        track(wadersBounds, waders.target)
+        // 水面より下は見えない
+        wadersBounds.min.y = 0
+      }
+      shade.update(effect === 'hangingShade' ? effectSeconds : null)
+      if (effect === 'hangingShade') track(shadeBounds, shade.target)
+      for (const [i, duck] of ducks.entries()) {
+        duck.position.y = Math.sin(time * 1.3 + i * 2) * 0.02
+        duck.rotation.y = 0.5 + i * 1.3 + Math.sin(time * 0.35 + i) * 0.4
+      }
       const { riverDelay, riverSeconds } = ANOMALY_TIMING
       const red = effect === 'redRiver'
       const flood = red ? smooth(riverDelay, riverDelay + riverSeconds, effectSeconds) : 0
@@ -936,7 +1158,7 @@ function createRiver(library: SurfaceLibrary): FieldScene {
   return field
 }
 
-/** ANM-04 / 27: 終電後の誰もいない駅ホーム。手形は中継カメラのレンズに付く。 */
+/** ANM-04 / 27 / 46〜48: 終電後の誰もいない駅ホーム。手形は中継カメラのレンズに付く。 */
 function createStation(library: SurfaceLibrary, handprint: Texture): FieldScene {
   const scene = baseScene(0x0c1016, 0.03)
   addSky(scene, 0x030509, 0x1c1f27, 0.4)
@@ -946,6 +1168,17 @@ function createStation(library: SurfaceLibrary, handprint: Texture): FieldScene 
   machine.position.set(-4.3, 0, -5.4)
   machine.rotation.y = 0.9
   scene.add(machine)
+  // 異変の起きる小物: 縦型の表示板。電車と手は、異変の間だけ現れる
+  const display = createPlatformDisplay(library)
+  place(scene, display.object, [-1.6, 0, -10.8])
+  const train = createGhostTrain(library)
+  place(scene, train.object, [1.3, 0, -17.5])
+  const hands = createEdgeHands()
+  place(scene, hands.object, [0, 0, -8.2])
+  const [trainBounds, handsBounds] = [new Box3(), new Box3()]
+  // ホームを埋める小物
+  for (const z of [-9.4, -13.6]) place(scene, createPlatformBench(library), [-4.7, 0, z], Math.PI / 2)
+  place(scene, createBin(library), [-3.7, 0, -7])
   const tubes = [0.6, -4.4, -9.4, -14.4, -24.4].map((z) => {
     const light = new PointLight(0xdcecff, 22, 14, 1.6)
     light.position.set(-1.6, 2.85, z)
@@ -966,12 +1199,18 @@ function createStation(library: SurfaceLibrary, handprint: Texture): FieldScene 
     view: views[0],
     exposure: 1.45,
     saturation: 0.85,
+    props: { youAreNext: boundsOf(display.target), ghostTrain: trainBounds, edgeHands: handsBounds },
     update({ time, cut, effectSeconds, effect }) {
       field.view = views[cut.camera]
       field.view.update(time, cut.seconds)
       // 切り替えた先のカメラのレンズにも、同じ手形が付いている
       if (prints.object.parent !== field.view.camera) field.view.camera.add(prints.object)
       tubes[2].intensity = 22 * flicker(time, 6)
+      display.setCorrupted(effect === 'youAreNext')
+      train.update(effect === 'ghostTrain' ? effectSeconds : null)
+      if (effect === 'ghostTrain') track(trainBounds, train.target)
+      hands.update(effect === 'edgeHands' ? effectSeconds : null)
+      if (effect === 'edgeHands') track(handsBounds, hands.target)
       prints.update(effect === 'handprints' ? effectSeconds : null)
     },
     dispose() {},

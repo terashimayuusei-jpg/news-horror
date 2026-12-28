@@ -18,6 +18,7 @@ import {
 import { color, float, max, mx_fractal_noise_float, smoothstep, step, uniform, uv, vec2, vec3 } from 'three/tsl'
 import { type Atmosphere, ESCALATION, TIMELINE } from '../anomaly/escalation.ts'
 import { addMesh, clamp01, loft, type Ring, smooth, type SurfaceLibrary } from '../broadcast/kit.ts'
+import { createDoorIntruder } from '../broadcast/models/characters.ts'
 import { createFacelessFigure, createPedestrian, TURNING_PEDESTRIAN } from '../broadcast/models/people.ts'
 import type { ZombieFactory } from '../broadcast/models/zombie.ts'
 import { DOOR, ROOM, WINDOW } from './room.ts'
@@ -150,6 +151,9 @@ function createShards(): { mesh: InstancedMesh; scatter(seconds: number, brightn
 /** 自室に現れる怪異と、侵食で壁に広がる染み。 */
 export function createHaunting(scene: Scene, library: SurfaceLibrary, createZombie: ZombieFactory): Haunting {
   const intruder = createZombie(library)
+  // 玄関から入ってくる男。外部モデルが無いときは、窓の侵入者が代わりに入ってくる
+  const doorIntruder = createDoorIntruder()
+  if (doorIntruder) scene.add(doorIntruder.object)
   const shards = createShards()
   scene.add(shards.mesh)
   const shadow = createShadowFigure()
@@ -246,6 +250,8 @@ export function createHaunting(scene: Scene, library: SurfaceLibrary, createZomb
       pale.object.position.set(paleAt[0], paleAt[1], paleFrom + (paleTo - paleFrom) * near - crack * 0.05 + (paleInside - paleTo) * enter)
       pale.object.rotation.z = Math.sin(time * 0.9) * 0.012 * near
       pale.setReach(t >= line.shatter)
+      // ガラスに触れると潰れ、叩くたびに目と口が窪んでいく
+      pale.setFace(smooth(line.press, line.shatter, t), smooth(line.press - 0.2, line.press, t) * (1 - enter))
     }
     const broken = t >= line.shatter
     setPresent(shards.mesh, broken)
@@ -305,7 +311,8 @@ export function createHaunting(scene: Scene, library: SurfaceLibrary, createZomb
 
       const approach = atmosphere.intruder
       const { breakIn, peeper, paleFace } = atmosphere
-      setPresent(intruder.object, approach !== null || breakIn !== null)
+      setPresent(intruder.object, (approach !== null && !doorIntruder) || breakIn !== null)
+      if (doorIntruder) setPresent(doorIntruder.object, approach !== null)
       if (breakIn === null) {
         setPresent(shards.mesh, false)
         glare.intensity = approach === null ? 0 : HAUNTING.glareIntensity
@@ -324,9 +331,16 @@ export function createHaunting(scene: Scene, library: SurfaceLibrary, createZomb
       }
       if (approach !== null) {
         const { intruderFrom, intruderTo, stepsPerSecond } = HAUNTING
-        intruder.object.rotation.set(0, Math.PI, 0)
-        intruder.object.position.set(DOOR.x - approach * 0.3, 0, intruderFrom + (intruderTo - intruderFrom) * approach)
-        intruder.setWalk(elapsedSeconds * stepsPerSecond)
+        const { object } = doorIntruder ?? intruder
+        object.rotation.set(0, Math.PI, 0)
+        object.position.set(DOOR.x - approach * 0.3, 0, intruderFrom + (intruderTo - intruderFrom) * approach)
+        const { intruderWalk } = ESCALATION
+        doorIntruder?.setPose({
+          walked: Math.min(approach, intruderWalk) * (intruderFrom - intruderTo),
+          lunge: clamp01((approach - intruderWalk) / (1 - intruderWalk)),
+          seconds: elapsedSeconds,
+        })
+        if (!doorIntruder) intruder.setWalk(elapsedSeconds * stepsPerSecond)
       }
 
       if (peeper !== null) {
@@ -340,7 +354,7 @@ export function createHaunting(scene: Scene, library: SurfaceLibrary, createZomb
           visitor.object.position.set(x, 0, z)
           visitor.object.rotation.set(0, Math.PI, 0)
           visitor.object.scale.x = 1
-          visitor.setWalk(0)
+          visitor.stand()
           visitor.turnHead(0)
           visitor.head.group.rotation.z = 0
           visitor.head.setExpression({ blink: 0, mouth: 0, warp: 0, gaze: 0 })

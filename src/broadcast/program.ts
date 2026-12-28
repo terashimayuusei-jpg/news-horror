@@ -38,16 +38,16 @@ import {
   vec4,
 } from 'three/tsl'
 import { bloom } from 'three/addons/tsl/display/BloomNode.js'
-import { ANOMALY_TIMING, FILTER, QUALITY } from './broadcastConfig.ts'
+import { ANOMALY_TIMING, FILTER, PROP_HIT, QUALITY } from './broadcastConfig.ts'
 import { createFieldScene, type FieldScene } from './fieldScenes.ts'
 import { createInsertFootage, type InsertFootage } from './insertScenes.ts'
-import { CAMERA_INDEXES, type Cut, cutAt, disposeSceneResources, smooth, SurfaceLibrary } from './kit.ts'
+import { CAMERA_INDEXES, type Cut, cutAt, disposeSceneResources, projectBox, smooth, SurfaceLibrary } from './kit.ts'
 import { type AnchorPose, createAnchorModel } from './models/people.ts'
 import type { ZombieFactory } from './models/zombie.ts'
 import type { InsertId, NewsContent, SceneId } from './newsFeed.ts'
 import { createStudio } from './studioScene.ts'
 import { createHandprint } from './textures.ts'
-import { type ActiveEffects, type BroadcastFrame, REGIONS, REPORTER_RECT, TV_CANVAS_SIZE, TvCanvas } from './tvCanvas.ts'
+import { type ActiveEffects, type BroadcastFrame, type CanvasPoint, containsPoint, type Rect, REGIONS, REPORTER_RECT, TV_CANVAS_SIZE, TvCanvas } from './tvCanvas.ts'
 
 /** UI の文字を描き直す間隔（秒）。3D 映像は毎フレーム撮影する。 */
 const UI_INTERVAL = 0.03
@@ -61,6 +61,8 @@ export interface BroadcastProgram {
   /** TV 画面に貼る完成映像。左上が原点（V が下向き）。 */
   texture: Texture
   render(elapsedSeconds: number, frame: BroadcastFrame): void
+  /** その点に、いま異変が起きている小物が映っているか */
+  isOnProp(point: CanvasPoint): boolean
   /** GPU に積んだ描画がすべて終わるまで待つ */
   settle(): Promise<void>
   dispose(): void
@@ -267,7 +269,7 @@ export async function createBroadcastProgram(
 
   /** 中継現場を写す準備をする。 */
   const cueField = (field: FieldScene, frame: BroadcastFrame, time: number, cut: Cut, pose: AnchorPose): FieldScene => {
-    field.update({ time, cut, effectSeconds: frame.effectSeconds, shot: frame.news.shot ?? null, effect: frame.effects.video ?? null })
+    field.update({ time, cut, effectSeconds: frame.effectSeconds, shot: frame.news.shot ?? null, effect: frame.effects.video ?? null, broadcastSeconds: frame.broadcastSeconds })
     tearing.value = frame.effects.video === 'handprints' ? handprintNoise(frame.effectSeconds) : 0
     tearSeed.value = Math.floor(time * 13) % 89
     const crewLight = crewLights.get(frame.news.scene)
@@ -312,6 +314,25 @@ export async function createBroadcastProgram(
     return camera === 'insert' ? { ...cut, insert: cut.insert ?? 0 } : { ...cut, camera, insert: null }
   }
 
+  // 小物の異変の画面上の範囲。手ブレやズームに合わせて、撮影のたびに求め直す
+  let propRect: Rect | null = null
+  let formerPropRect: Rect | null = null
+  let lastCut: Cut | null = null
+
+  const trackProp = (field: FieldScene, { effects }: BroadcastFrame, cut: Cut): void => {
+    // 差し込み映像の間は、切り替わる直前の範囲を残す（指摘を認めるかは gameState.ts が決める）
+    if (cut.insert === null) {
+      const box = effects.video && field.props?.[effects.video]
+      if (lastCut?.camera !== cut.camera) formerPropRect = propRect
+      if (!box || lastCut?.insert !== null) formerPropRect = null
+      const rect = box ? projectBox(field.view.camera, box) : null
+      const { padding } = PROP_HIT
+      propRect = rect && { x: rect.x - padding, y: rect.y - padding, w: rect.w + padding * 2, h: rect.h + padding * 2 }
+    }
+    lastCut = cut
+    ui.debug.propRect = propRect
+  }
+
   const render = (now: number, frame: BroadcastFrame): void => {
     // 初回フレームの経過時間はわずかに負になることがある
     const elapsedSeconds = Math.max(now, 0)
@@ -330,6 +351,7 @@ export async function createBroadcastProgram(
       const field = fields.get(news.scene)
       if (!field) throw new Error(`準備されていない中継シーン: ${news.scene}`)
       shoot(field, frame, elapsedSeconds, cut)
+      trackProp(field, frame, cut)
     }
     interference.value = frame.interference * FILTER.interferenceGrain
     seed.value = (elapsedSeconds * 61.7) % 97
@@ -375,7 +397,6 @@ export async function createBroadcastProgram(
       interrupt: null,
       lookalike,
       viewer: { x: 0, y: 0 },
-      debugHitRect: null,
     }, 0, { camera, seconds: 0, insert })
     renderer.setRenderTarget(null)
     await nextFrame()
@@ -387,6 +408,11 @@ export async function createBroadcastProgram(
     handprint,
     texture: output.texture,
     render,
+    isOnProp(point) {
+      if (propRect && containsPoint(propRect, point)) return true
+      const justCut = lastCut !== null && lastCut.seconds < PROP_HIT.cutGraceSeconds
+      return justCut && formerPropRect !== null && containsPoint(formerPropRect, point)
+    },
     async settle() {
       // 1画素の読み戻しは、それまでの描画の完了を待つ
       await renderer.readRenderTargetPixelsAsync(output, 0, 0, 1, 1)

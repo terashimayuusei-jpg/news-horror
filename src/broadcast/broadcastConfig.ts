@@ -48,6 +48,14 @@ export const CAMERA = {
   zoomSeconds: 12.5,
 } as const
 
+/** 小物の異変を指摘できる範囲。 */
+export const PROP_HIT = {
+  /** 小物の周りに足す余白（px、1280x720 基準） */
+  padding: 14,
+  /** カメラが切り替わった直後、直前のカメラに映っていた位置の指摘も認める秒数 */
+  cutGraceSeconds: 0.5,
+} as const
+
 export const ANCHOR_MOTION = {
   blinkSeconds: 0.16,
   blinkMinInterval: 2.2,
@@ -91,6 +99,20 @@ export const ANOMALY_TIMING = {
   crowdFreeze: 3.2,
   crowdTurnDelay: 6,
   crowdTurnSeconds: 5.5,
+  /** ANM-32: 時計の針が逆に回る速さ（実際の何倍か）。1200 なら長針が3秒で1周する */
+  clockRewindRate: 1200,
+  /** ANM-45: 巨人が大通りを歩いてくる時間 */
+  giantSeconds: 18,
+  /** ANM-47: 電車がホームへ入って止まるまで */
+  trainSeconds: 11,
+  /** ANM-48: 手が縁へ這い上がるまで */
+  handsSeconds: 2.5,
+  /** ANM-50: 川の中の人が胸まで立ち上がる時間 */
+  wadersSeconds: 5,
+  /** ANM-51: 影が橋の裏から降りてくる時間 */
+  hangSeconds: 3,
+  /** ANM-54: 顔になった月が近づき続ける時間 */
+  moonSeconds: 16,
   /** ANM-10: 人影が壁際に立つ時刻と、真後ろで肩に手を置く時刻。直前に照明が落ちる */
   ghostAppear: 2.4,
   ghostTouch: 5,

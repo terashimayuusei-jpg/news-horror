@@ -78,6 +78,30 @@ export type TvEffect =
   | 'redRiver'
   | 'frozenCrowd'
   | 'midnightSun'
+  | 'bannerText'
+  | 'reverseClock'
+  | 'blackPostBox'
+  | 'stopSign'
+  | 'mirrorStranger'
+  | 'extraJizo'
+  | 'emptySwing'
+  | 'brokenCage'
+  | 'staringMourner'
+  | 'roadless'
+  | 'burningCrack'
+  | 'emptySign'
+  | 'roomOnVision'
+  | 'crowdedWindows'
+  | 'giant'
+  | 'youAreNext'
+  | 'ghostTrain'
+  | 'edgeHands'
+  | 'waterAtCeiling'
+  | 'waders'
+  | 'hangingShade'
+  | 'populationOne'
+  | 'grinningBalloon'
+  | 'moonFace'
   | 'distortedAnchor'
   | 'distortedAudio'
   | 'corruptedBody'
@@ -99,6 +123,11 @@ export type TvEffect =
   | 'emergencyAlarm'
   | 'whisper'
   | 'cheerfulMourning'
+
+/** 画面右上の時刻（0時からの秒数）。中継に映る時計も同じ値を使う。 */
+export function clockSeconds(broadcastSeconds: number): number {
+  return (SCREEN.clockStartSeconds + Math.floor(broadcastSeconds)) % (24 * 60 * 60)
+}
 
 /** 放送中の異変。対象の領域から引く。 */
 export type ActiveEffects = Partial<Record<RegionId, TvEffect>>
@@ -138,8 +167,6 @@ export interface BroadcastFrame {
   lookalike: boolean
   /** 視聴者の視線の向き（-1〜1、右と上が正） */
   viewer: CanvasPoint
-  /** DEV のヒットボックス表示用 */
-  debugHitRect: Rect | null
 }
 
 export interface TvDebugOverlay {
@@ -147,6 +174,8 @@ export interface TvDebugOverlay {
   /** 固定するカメラ（insert は差し込み映像）。null はカット割りどおり。指摘の判定はカット割りに従ったまま */
   camera: CameraIndex | 'insert' | null
   lastPoint: CanvasPoint | null
+  /** 小物の異変を指摘できる範囲 */
+  propRect: Rect | null
 }
 
 export function containsPoint(r: Rect, point: CanvasPoint): boolean {
@@ -260,7 +289,7 @@ function headlineAt(formerHeadline: string, headline: string, seconds: number): 
 /** 3D 映像の上に重ねる番組 UI。何も描かない部分は透明のまま残す。 */
 export class TvCanvas {
   readonly canvas: HTMLCanvasElement
-  readonly debug: TvDebugOverlay = { showRegions: false, camera: null, lastPoint: null }
+  readonly debug: TvDebugOverlay = { showRegions: false, camera: null, lastPoint: null, propRect: null }
   frame: BroadcastFrame | null = null
   private readonly ctx: CanvasRenderingContext2D
 
@@ -427,7 +456,7 @@ export class TvCanvas {
 
   private drawClock(broadcastSeconds: number): void {
     const { ctx } = this
-    const total = (SCREEN.clockStartSeconds + Math.floor(broadcastSeconds)) % (24 * 60 * 60)
+    const total = clockSeconds(broadcastSeconds)
     const pad = (value: number): string => String(value).padStart(2, '0')
     const text = `${pad(Math.floor(total / 3600))}:${pad(Math.floor(total / 60) % 60)}:${pad(total % 60)}`
     ctx.font = `800 40px ${FONT}`
@@ -619,7 +648,7 @@ export class TvCanvas {
         ctx.strokeRect(r.x, r.y, r.w, r.h)
         ctx.fillText(id, r.x + 6, r.y + r.h - 4)
       }
-      const extra = this.frame?.debugHitRect
+      const extra = this.debug.propRect
       if (extra) {
         ctx.strokeStyle = '#ff40ff'
         ctx.strokeRect(extra.x, extra.y, extra.w, extra.h)

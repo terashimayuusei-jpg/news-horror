@@ -121,7 +121,8 @@ export interface Game {
   /** いま流れている文の番号。原稿の文の数と同じなら予想表 */
   page(): number
   update(deltaSeconds: number): void
-  report(region: RegionId | null, point: CanvasPoint | null): void
+  /** onProp は、異変の起きている小物の上をクリックしたか */
+  report(region: RegionId | null, point: CanvasPoint | null, onProp: boolean): void
   /** 最初から放送を始める。リトライも同じ。 */
   start(): void
   toTitle(): void
@@ -416,7 +417,7 @@ export function createGame({ onEvent, log }: GameOptions): Game {
       else if (phase === 'dying' && state.ending && phaseSeconds >= TIMELINE[state.ending].end) enter('gameover')
       else if (phase === 'sleeping' && phaseSeconds >= TIMELINE.sleep.end) enter('cleared')
     },
-    report(region, point) {
+    report(region, point, onProp) {
       if (state.phase !== 'airing') return
       const { news } = current()
       // 差し込み映像の間は中継現場が映っていないため、映像の異変は指摘できない
@@ -424,7 +425,7 @@ export function createGame({ onEvent, log }: GameOptions): Game {
       const offAir = cut.insert !== null && cut.seconds >= GAME.insertGraceSeconds
       const active = activeAnomaly()
       const found = active?.target === 'video' && offAir ? null : active
-      if (found && (region === found.target || (point && found.extraHitRect && containsPoint(found.extraHitRect, point)))) {
+      if (found && region === found.target && (!found.prop || onProp)) {
         log(`正解: ${found.id} (${found.target})`)
         state.corrects++
         state.solvedCount++
