@@ -36,23 +36,14 @@ const SCREEN_LIGHT: Record<Signal, number> = { standby: 0.45, on: 1, ended: 0.45
 
 function toBroadcastFrame(game: Game, { signal, interference, interrupt }: Atmosphere, viewer: CanvasPoint): BroadcastFrame {
   const { phase, phaseSeconds, slotSeconds, broadcastSeconds, damage } = game.state
-  const { news } = game.current()
-  const page = game.page()
+  const slot = game.current()
   // 指摘されると外れ、ニュース本来の内容に戻る
   const anomaly = game.activeAnomaly()
   const effects = effectsOf(anomaly)
   // 放置の結果が始まったら、音声の異変は自室の音に譲る
   if (phase === 'missed' || phase === 'dying') delete effects.audio
-  return {
-    news: {
-      ...news,
-      ...anomaly?.patch,
-      body: news.body.map((sentence, i) => (i === page ? (anomaly?.sentence ?? sentence) : sentence)),
-    },
-    formerHeadline: news.headline,
+  const base = {
     effects,
-    slotSeconds,
-    page,
     effectSeconds: anomaly ? slotSeconds - game.state.appearAt : 0,
     broadcastSeconds,
     ticker: createTicker(damage),
@@ -62,6 +53,21 @@ function toBroadcastFrame(game: Game, { signal, interference, interrupt }: Atmos
     interrupt,
     lookalike: hasOmen(damage, 'double'),
     viewer,
+  }
+  if (slot.kind !== 'news') return { ...base, interlude: { kind: slot.kind, seconds: slotSeconds, upcoming: slot.upcoming } }
+  const { news } = slot
+  const page = game.page()
+  return {
+    ...base,
+    interlude: null,
+    news: {
+      ...news,
+      ...anomaly?.patch,
+      body: news.body.map((sentence, i) => (i === page ? (anomaly?.sentence ?? sentence) : sentence)),
+    },
+    formerHeadline: news.headline,
+    slotSeconds,
+    page,
   }
 }
 
@@ -134,6 +140,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     scene,
     tv,
     bed: room.bed,
+    regionAt: (point) => game.regionAt(point),
     onClick(click) {
       if (click.source === 'bed') game.sleep()
       game.report(click.region, click.point, click.point !== null && program.isOnProp(click.point))

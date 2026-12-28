@@ -1,6 +1,7 @@
 import { ANCHOR_MOTION, ANOMALY_TIMING } from './broadcastConfig.ts'
 import { type CameraIndex, clamp01, smooth } from './kit.ts'
 import type { Forecast, NewsContent, VideoCaption } from './newsFeed.ts'
+import { cardLevel, drawInterlude, type Interlude } from './titleCards.ts'
 
 export const TV_CANVAS_SIZE = { width: 1280, height: 720 } as const
 
@@ -18,13 +19,24 @@ export interface CanvasPoint {
   y: number
 }
 
-/** 描画とクリック判定で共有する領域（1280x720 基準、左上原点）。 */
+/**
+ * 画面の構成。relay: 中継や差し込み映像の右に、スタジオのワイプが出る / studio: スタジオの全画面
+ */
+export type ScreenLayout = 'relay' | 'studio'
+
+/** relay の画面で、描画とクリック判定が共有する領域（1280x720 基準、左上原点）。 */
 export const REGIONS: Readonly<Record<RegionId, Rect>> = {
   video: { x: 0, y: 0, w: 1280, h: 500 },
   anchor: { x: 812, y: 146, w: 440, h: 338 },
   headline: { x: 0, y: 500, w: 1280, h: 84 },
   body: { x: 0, y: 584, w: 1280, h: 136 },
   audio: { x: 1088, y: 84, w: 164, h: 48 },
+}
+
+/** 画面の構成ごとの領域。スタジオの全画面では、見出しより上がすべてキャスターの映像になり、中継の映像はない。 */
+const LAYOUT_REGIONS: Readonly<Record<ScreenLayout, Partial<Record<RegionId, Rect>>>> = {
+  relay: REGIONS,
+  studio: { anchor: REGIONS.video, headline: REGIONS.headline, body: REGIONS.body, audio: REGIONS.audio },
 }
 
 /** 重なった領域は先頭ほど優先する。 */
@@ -62,6 +74,9 @@ const COLOR = {
   accent: '#c8152d',
   white: '#ffffff',
 } as const
+
+/** タイトルやアイキャッチの一枚絵（titleCards.ts）に渡す見た目。 */
+const CARD_STYLE = { ...TV_CANVAS_SIZE, ...COLOR, font: FONT, station: STATION.name, program: STATION.program }
 
 const EFFECT = {
   noiseCells: 900,
@@ -141,16 +156,9 @@ export interface Ticker {
 /** standby: 放送開始前（光るだけで何も映さない） / on: 放送中 / ended: 放送終了 / lost: 受信途絶 / off: 電源断 */
 export type Signal = 'standby' | 'on' | 'ended' | 'lost' | 'off'
 
-export interface BroadcastFrame {
-  /** 異変の文面を重ねた、画面に出す内容 */
-  news: NewsContent
-  /** 異変が書き換える前の見出し */
-  formerHeadline: string
+/** どのパートにも共通する、1フレーム分の放送の状態。 */
+interface FrameBase {
   effects: ActiveEffects
-  /** 枠が始まってからの秒数 */
-  slotSeconds: number
-  /** 流れている文の番号。news.body を過ぎたら予想表 */
-  page: number
   /** 今の異変が現れてからの秒数。異変がなければ 0 */
   effectSeconds: number
   /** 番組が始まってからの秒数。時計とティッカーに使う */
@@ -169,10 +177,32 @@ export interface BroadcastFrame {
   viewer: CanvasPoint
 }
 
+export interface NewsFrame extends FrameBase {
+  interlude: null
+  /** 異変の文面を重ねた、画面に出す内容 */
+  news: NewsContent
+  /** 異変が書き換える前の見出し */
+  formerHeadline: string
+  /** 枠が始まってからの秒数 */
+  slotSeconds: number
+  /** 流れている文の番号。news.body を過ぎたら予想表 */
+  page: number
+}
+
+export interface InterludeFrame extends FrameBase {
+  interlude: Interlude
+}
+
+export type BroadcastFrame = NewsFrame | InterludeFrame
+
+export type DebugCamera = CameraIndex | 'studio' | 'insert' | null
+
 export interface TvDebugOverlay {
   showRegions: boolean
-  /** 固定するカメラ（insert は差し込み映像）。null はカット割りどおり。指摘の判定はカット割りに従ったまま */
-  camera: CameraIndex | 'insert' | null
+  /** 固定するカメラ（studio はスタジオの全画面、insert は差し込み映像）。null はカット割りどおり。指摘の判定はカット割りに従ったまま */
+  camera: DebugCamera
+  /** カット割りどおりの画面構成。領域枠はこれに合わせる。ニュース以外のパートでは null */
+  layout: ScreenLayout | null
   lastPoint: CanvasPoint | null
   /** 小物の異変を指摘できる範囲 */
   propRect: Rect | null
@@ -182,9 +212,10 @@ export function containsPoint(r: Rect, point: CanvasPoint): boolean {
   return point.x >= r.x && point.x < r.x + r.w && point.y >= r.y && point.y < r.y + r.h
 }
 
-export function hitTest(point: CanvasPoint): RegionId | null {
+export function hitTest(point: CanvasPoint, layout: ScreenLayout): RegionId | null {
   for (const id of HIT_PRIORITY) {
-    if (containsPoint(REGIONS[id], point)) return id
+    const region = LAYOUT_REGIONS[layout][id]
+    if (region && containsPoint(region, point)) return id
   }
   return null
 }
@@ -289,8 +320,10 @@ function headlineAt(formerHeadline: string, headline: string, seconds: number): 
 /** 3D 映像の上に重ねる番組 UI。何も描かない部分は透明のまま残す。 */
 export class TvCanvas {
   readonly canvas: HTMLCanvasElement
-  readonly debug: TvDebugOverlay = { showRegions: false, camera: null, lastPoint: null, propRect: null }
+  readonly debug: TvDebugOverlay = { showRegions: false, camera: null, layout: null, lastPoint: null, propRect: null }
   frame: BroadcastFrame | null = null
+  /** いま映している画面の構成。ニュースのときだけ使う */
+  layout: ScreenLayout = 'relay'
   private readonly ctx: CanvasRenderingContext2D
 
   /** resolutionScale は 1280x720 に対する実際の画素数の倍率。 */
@@ -314,17 +347,9 @@ export class TvCanvas {
       if (frame?.signal === 'ended') this.drawNotice('本日の放送は終了しました')
       else if (frame?.signal === 'lost') this.drawNoise(1)
     } else {
-      const { news, formerHeadline, effects, page, effectSeconds, broadcastSeconds, ticker, recovery, interference, interrupt } = frame
-      this.drawTopShade()
-      this.drawWipeFrame()
-      this.drawStationLogo()
-      this.drawCaption(news.caption)
-      this.drawClock(broadcastSeconds)
-      this.drawAudioIcon(elapsedSeconds, effects.audio ?? null, effectSeconds)
-      this.drawHeadline(effects.headline === 'namedWarning' ? headlineAt(formerHeadline, news.headline, effectSeconds) : news.headline)
-      if (news.forecast && page >= news.body.length) this.drawForecast(news.forecast)
-      else this.drawBody(news.body[page], news.corruptedTail, effects.body === 'corruptedBody' ? effectSeconds : null)
-      this.drawTicker(broadcastSeconds, ticker)
+      const { recovery, interference, interrupt } = frame
+      if (frame.interlude) this.drawInterlude(frame)
+      else this.drawNews(frame, elapsedSeconds)
       if (interference > 0) this.drawNoise(interference ** 2 * 0.3 * Math.random())
       if (interrupt !== null) {
         ctx.fillStyle = 'rgba(0, 0, 0, 0.9)'
@@ -338,6 +363,30 @@ export class TvCanvas {
       }
     }
     if (import.meta.env.DEV) this.drawDebug()
+  }
+
+  private drawNews({ news, formerHeadline, effects, page, effectSeconds, broadcastSeconds, ticker }: NewsFrame, elapsedSeconds: number): void {
+    this.drawTopShade()
+    if (this.layout === 'relay') {
+      this.drawWipeFrame()
+      this.drawCaption(news.caption)
+    }
+    this.drawStationLogo()
+    this.drawClock(broadcastSeconds)
+    this.drawAudioIcon(elapsedSeconds, effects.audio ?? null, effectSeconds)
+    this.drawHeadline(effects.headline === 'namedWarning' ? headlineAt(formerHeadline, news.headline, effectSeconds) : news.headline)
+    if (news.forecast && page >= news.body.length) this.drawForecast(news.forecast)
+    else this.drawBody(news.body[page], news.corruptedTail, effects.body === 'corruptedBody' ? effectSeconds : null)
+    this.drawTicker(broadcastSeconds, ticker)
+  }
+
+  private drawInterlude({ interlude, broadcastSeconds }: InterludeFrame): void {
+    if (cardLevel(interlude) < 1) {
+      this.drawTopShade()
+      this.drawStationLogo()
+      this.drawClock(broadcastSeconds)
+    }
+    drawInterlude(this.ctx, interlude, CARD_STYLE)
   }
 
   private drawNoise(strength: number): void {
@@ -644,7 +693,8 @@ export class TvCanvas {
       ctx.textAlign = 'left'
       ctx.textBaseline = 'bottom'
       for (const id of HIT_PRIORITY) {
-        const r = REGIONS[id]
+        const r = this.debug.layout && LAYOUT_REGIONS[this.debug.layout][id]
+        if (!r) continue
         ctx.strokeRect(r.x, r.y, r.w, r.h)
         ctx.fillText(id, r.x + 6, r.y + r.h - 4)
       }

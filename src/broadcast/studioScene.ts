@@ -5,6 +5,7 @@ import {
   Group,
   HemisphereLight,
   MeshBasicNodeMaterial,
+  MeshPhysicalNodeMaterial,
   MeshStandardNodeMaterial,
   PerspectiveCamera,
   PlaneGeometry,
@@ -16,7 +17,7 @@ import { addMesh, clamp01, createSpot, glow, mergeStatic, smooth, type SurfaceLi
 import { type AnchorModel, type AnchorPose, createAnchorModel, createFacelessFigure } from './models/people.ts'
 import { createDrips } from './models/phenomena.ts'
 import { createPicture } from './textures.ts'
-import { type CanvasPoint, speechLevel, type TvEffect } from './tvCanvas.ts'
+import { type CanvasPoint, speechLevel, TV_CANVAS_SIZE, type TvEffect } from './tvCanvas.ts'
 
 export interface StudioState {
   time: number
@@ -27,9 +28,12 @@ export interface StudioState {
   viewer: CanvasPoint
 }
 
+/** wipe: 中継の右に出すワイプ / full: 枠の冒頭の全画面 / wide: 番組の始まりと終わりの全景 */
+export type StudioShot = 'wipe' | 'full' | 'wide'
+
 export interface Studio {
   scene: Scene
-  camera: PerspectiveCamera
+  cameras: Readonly<Record<StudioShot, PerspectiveCamera>>
   /** 撮影したキャスターの姿勢を返す（同じ顔のリポーターが真似るため） */
   update(state: StudioState): AnchorPose
 }
@@ -42,7 +46,8 @@ const GHOST_FAR = [0.12, 0, -1.15] as const
 /** 番組セット。背面の大型モニター・発光パネル・机。 */
 function createSet(library: SurfaceLibrary): Group {
   const set = new Group()
-  const panel = library.material('paintedMetal', 0x1b2b52, 0.25)
+  // 全画面のカメラから見て、右端のパネルが主光源の照り返しで白く飛ばないよう、鏡面反射を弱める
+  const panel = new MeshPhysicalNodeMaterial({ ...library.get('paintedMetal'), color: 0x1b2b52, metalness: 0.25, specularIntensity: 0.15 })
   const dark = library.material('paintedMetal', 0x0d1426, 0.4)
 
   // 湾曲した背面壁
@@ -132,10 +137,36 @@ function createSet(library: SurfaceLibrary): Group {
   return set
 }
 
+/** 全景でだけ見える、天井の照明と両脇の壁。ワイプと全画面には映らない位置に置く。 */
+function createSurroundings(library: SurfaceLibrary): Group {
+  const group = new Group()
+  const dark = library.material('paintedMetal', 0x0d1426, 0.4)
+  const steel = library.material('paintedMetal', 0x2c3442, 0.5)
+  const lamp = glow(0xdfe9ff, 2.2)
+  addMesh(group, worldBox(12, 0.1, 9, 2.5), dark, [0, 4.1, 0])
+  for (const side of [-1, 1]) {
+    addMesh(group, worldBox(0.12, 4.2, 6, 2.5), dark, [side * 4.6, 2, 0.6])
+    addMesh(group, worldBox(1.6, 4.2, 0.12, 2.5), dark, [side * 3.95, 2, -1.3], [0, side * -0.75, 0])
+    // 壁際で縦に光る柱
+    addMesh(group, worldBox(0.07, 3, 0.07), glow(0x4f8cff, 1.6), [side * 3.45, 1.6, -0.72]).castShadow = false
+  }
+  // 照明を吊る2本の梁
+  for (const z of [-1.5, 0.4]) {
+    for (const y of [3.42, 3.62]) addMesh(group, new CylinderGeometry(0.025, 0.025, 8.4, 10), steel, [0, y, z], [0, 0, Math.PI / 2])
+    for (let i = 0; i < 7; i++) {
+      const x = (i - 3) * 1.15
+      addMesh(group, new CylinderGeometry(0.075, 0.1, 0.24, 18), dark, [x, 3.25, z], [0.45, 0, 0])
+      addMesh(group, new CylinderGeometry(0.07, 0.07, 0.012, 18), lamp, [x, 3.135, z - 0.055], [0.45, 0, 0]).castShadow = false
+    }
+  }
+  return group
+}
+
 export function createStudio(library: SurfaceLibrary, aspect: number): Studio {
   const scene = new Scene()
   scene.background = new Color(0x060a16)
   const set = createSet(library)
+  set.add(createSurroundings(library))
   mergeStatic(set)
   scene.add(set)
   const anchor: AnchorModel = createAnchorModel(library)
@@ -166,12 +197,20 @@ export function createStudio(library: SurfaceLibrary, aspect: number): Studio {
   const bounce = new PointLight(0xffeedd, 1.1, 4)
   bounce.position.set(0, 0.95, 1.3)
   scene.add(bounce)
-  const wash = new PointLight(0x3a74ff, 5, 7)
-  wash.position.set(0, 0.6, -1.2)
-  scene.add(wash)
+  // 背面の壁だけを青く染める。前へ漏れると、体をすり抜けてキャスターの顎の下まで青く照らす
+  const wash = createSpot(scene, 0x3a74ff, 5, [0, 0.6, -1.2], [0, 0.6, -2.6], 1.5, 7, false)
+  wash.penumbra = 0.3
+  wash.decay = 2
   const lights = [key, fill, rim, bounce, wash].map((light) => ({ light, intensity: light.intensity }))
 
-  const camera = new PerspectiveCamera(18.8, aspect, 0.1, 40)
+  const { width, height } = TV_CANVAS_SIZE
+  const cameras = {
+    wipe: new PerspectiveCamera(18.8, aspect, 0.1, 40),
+    full: new PerspectiveCamera(23, width / height, 0.1, 40),
+    wide: new PerspectiveCamera(29, width / height, 0.1, 40),
+  }
+  // 見出しと本文の帯に隠れない、上寄りの範囲の中央に被写体を置く
+  cameras.full.setViewOffset(width, height, 0, 104, width, height)
   let nextBlink: number = ANCHOR_MOTION.blinkMinInterval
   let mouth = 0
   let previous = 0
@@ -180,7 +219,7 @@ export function createStudio(library: SurfaceLibrary, aspect: number): Studio {
 
   return {
     scene,
-    camera,
+    cameras,
     update({ time, effectSeconds, effect, viewer }) {
       const delta = Math.min(Math.max(time - previous, 0), 0.1)
       previous = time
@@ -237,8 +276,13 @@ export function createStudio(library: SurfaceLibrary, aspect: number): Studio {
       // 黒塗りは顔の動きに合わせて付いていく
       censor.visible = effect === 'censoredAnchor'
       censor.position.set(anchor.head.position.x + pose.turn * 0.09, anchor.head.position.y - 0.012 - pose.nod * 0.09, 0.17)
-      camera.position.set(Math.sin(time * 0.31) * 0.006, 1.36 + Math.sin(time * 0.23) * 0.004, 3.35)
-      camera.lookAt(0, 1.272, 0)
+      for (const camera of [cameras.wipe, cameras.full]) {
+        camera.position.set(Math.sin(time * 0.31) * 0.006, 1.36 + Math.sin(time * 0.23) * 0.004, 3.35)
+        camera.lookAt(0, 1.272, 0)
+      }
+      // 全景は、クレーンで吊ったようにゆっくり横へ流れ続ける
+      cameras.wide.position.set(0.75 + Math.sin(time * 0.13) * 0.4, 1.75, 5.4)
+      cameras.wide.lookAt(0, 1.2, -0.3)
       return pose
     },
   }

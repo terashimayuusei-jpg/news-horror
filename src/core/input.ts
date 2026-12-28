@@ -6,7 +6,7 @@ import {
   type Scene,
   Vector2,
 } from 'three/webgpu'
-import { type CanvasPoint, hitTest, type RegionId, TV_CANVAS_SIZE } from '../broadcast/tvCanvas.ts'
+import { type CanvasPoint, type RegionId, TV_CANVAS_SIZE } from '../broadcast/tvCanvas.ts'
 import type { Tv } from '../scene/tv.ts'
 
 const VIEW = {
@@ -51,10 +51,12 @@ interface InputOptions {
   scene: Scene
   tv: Tv
   bed: Object3D
+  /** 番組画面の座標が、いまの画面構成でどの領域に当たるか */
+  regionAt: (point: CanvasPoint) => RegionId | null
   onClick: (click: TvClick) => void
 }
 
-export function createInput({ canvas, camera, scene, tv, bed, onClick }: InputOptions): Input {
+export function createInput({ canvas, camera, scene, tv, bed, regionAt, onClick }: InputOptions): Input {
   const raycaster = new Raycaster()
   const pointer = new Vector2()
   camera.rotation.set(VIEW.basePitch, 0, 0, 'YXZ')
@@ -74,7 +76,7 @@ export function createInput({ canvas, camera, scene, tv, bed, onClick }: InputOp
     const hit = raycaster.intersectObjects(scene.children, true)[0]
     if (hit?.object === tv.screen && hit.uv) {
       const point = uvToCanvas(hit.uv)
-      return { source: 'screen', region: hitTest(point), point }
+      return { source: 'screen', region: regionAt(point), point }
     }
     let node: Object3D | null = hit?.object ?? null
     while (node) {

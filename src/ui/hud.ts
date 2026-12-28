@@ -1,7 +1,8 @@
 import { type Atmosphere, type Ending, TIMELINE } from '../anomaly/escalation.ts'
 import { ANOMALIES } from '../anomaly/anomalies.ts'
-import { CAMERA_INDEXES, type CameraIndex } from '../broadcast/kit.ts'
+import { CAMERA_INDEXES } from '../broadcast/kit.ts'
 import { NEWS } from '../broadcast/newsFeed.ts'
+import type { DebugCamera } from '../broadcast/tvCanvas.ts'
 import { type Game, GAME, type Phase } from '../core/gameState.ts'
 import type { TvClick } from '../core/input.ts'
 
@@ -158,7 +159,7 @@ export function createHud(game: Game): Hud {
       setText(
         status,
         onAir
-          ? `残り ${state.program.length - state.slotIndex} 枠　誤指摘 ${state.mistakes}/${GAME.maxMistakes}　侵食 ${state.damage.haunts.length}/${GAME.maxErosion}`
+          ? `残り ${state.program.slice(state.slotIndex).filter(({ kind }) => kind === 'news').length} 枠　誤指摘 ${state.mistakes}/${GAME.maxMistakes}　侵食 ${state.damage.haunts.length}/${GAME.maxErosion}`
           : '',
       )
       setText(message, messageText())
@@ -181,7 +182,7 @@ export interface DebugPanel {
 export function createDebugPanel(
   game: Game,
   onToggleRegions: () => void,
-  onSelectCamera: (camera: CameraIndex | 'insert' | null) => void,
+  onSelectCamera: (camera: DebugCamera) => void,
 ): DebugPanel {
   const panel = document.createElement('div')
   panel.className = 'debug-panel'
@@ -203,9 +204,15 @@ export function createDebugPanel(
     row('異変', ANOMALIES.map(({ id }) => [id, () => game.debugPlay(id)] as const)),
     row('連続', [1, 2, 3].map((count) => [`最大${count}回`, () => game.debugPlayMany(count)] as const)),
     row('放置', ANOMALIES.map(({ id, outcome }) => [`${outcome.kind} ${id}`, () => game.debugMiss(id)] as const)),
+    row('パート', [
+      ['オープニング', () => game.debugInterlude('opening')],
+      ['アイキャッチ', () => game.debugInterlude('eyecatch')],
+      ['エンディング', () => game.debugInterlude('ending')],
+    ]),
     row('カメラ', [
       ['自動', () => onSelectCamera(null)],
       ...CAMERA_INDEXES.map((index) => [`${index + 1}カメ`, () => onSelectCamera(index)] as const),
+      ['スタジオ', () => onSelectCamera('studio')],
       ['差し込み', () => onSelectCamera('insert')],
     ]),
     row('進行', [
@@ -233,11 +240,13 @@ export function createDebugPanel(
     },
     update() {
       const { state } = game
-      const { news, anomalies } = game.current()
+      const slot = game.current()
+      const anomalies = slot.kind === 'news' ? slot.anomalies : []
+      const name = slot.kind === 'news' ? slot.news.id : slot.kind
       const targets = anomalies.map((anomaly, index) => `${anomaly.id}:${anomaly.target}${index < state.solvedCount ? '(済)' : anomaly === game.activeAnomaly() ? '(出現中)' : ''}`)
       setText(
         info,
-        `${news.id} [${targets.join(' ') || '正常'}] ${state.phase} ${state.phaseSeconds.toFixed(1)}s\n${clickText}\n[H] 領域枠の表示切替`,
+        `${name} [${targets.join(' ') || '正常'}] ${state.phase} ${state.phaseSeconds.toFixed(1)}s\n${clickText}\n[H] 領域枠の表示切替`,
       )
     },
     dispose() {

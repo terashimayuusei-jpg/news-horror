@@ -1,8 +1,9 @@
 import type { HauntId, WorldOmen } from '../anomaly/anomalies.ts'
 import { type Atmosphere, ESCALATION, hasOmen, TIMELINE } from '../anomaly/escalation.ts'
 import { ANCHOR_MOTION, ANOMALY_TIMING } from '../broadcast/broadcastConfig.ts'
-import { smooth } from '../broadcast/kit.ts'
+import { cutAt, smooth } from '../broadcast/kit.ts'
 import type { SceneId } from '../broadcast/newsFeed.ts'
+import { cardLevel, type InterludeKind } from '../broadcast/titleCards.ts'
 import { audioMeter, type BroadcastFrame, intrusionLevel, isVoiceReplaced, KNOCK_TIMES, speechLevel, type TvEffect, whisperLevel } from '../broadcast/tvCanvas.ts'
 import type { GameEvent, GameState } from '../core/gameState.ts'
 
@@ -19,6 +20,8 @@ export const SOUND = {
   /** 中継現場の環境音と、映像の異変に付く現場の音 */
   fieldAmbience: 0.05,
   relay: 0.55,
+  /** オープニング・アイキャッチ・エンディングの音楽 */
+  jingle: 0.5,
   /** 受信途絶の砂嵐 */
   static: 0.05,
   /** 効果音全体 */
@@ -551,6 +554,27 @@ const LULLABY = [659, 523, 587, 392, 440, 523, 494, 392] as const
 /** ANM-30 で流れる、跳ねるような行進曲（Hz）。0 は休符 */
 const MARCH = [523, 659, 784, 659, 880, 784, 659, 0, 587, 698, 880, 698, 988, 880, 784, 0] as const
 
+/** 番組の音楽の1音。鐘に近い音色で、低い音を薄く重ねる。 */
+function chime({ tone }: Graph, from: number, seconds: number, gain: number): void {
+  const level = gain * SOUND.jingle
+  tone({ bus: 'tv', type: 'triangle', from, attack: 0.008, seconds, gain: level })
+  tone({ bus: 'tv', from: from * 2, attack: 0.004, seconds: seconds * 0.6, gain: level * 0.35 })
+  tone({ bus: 'tv', type: 'sawtooth', from: from / 2, attack: 0.03, seconds, gain: level * 0.3, lowpass: 900 })
+}
+
+const melody = (notes: readonly (readonly [at: number, frequency: number, seconds: number])[], gain: number): RelayCue[] =>
+  notes.map(([at, frequency, seconds]) => ({ at, play: (graph) => chime(graph, frequency, seconds, gain) }))
+
+/** ニュース以外のパートの音楽（パートが始まってからの秒数と Hz）。実在の番組の曲には似せない */
+const JINGLES: Readonly<Record<InterludeKind, readonly RelayCue[]>> = {
+  opening: melody([
+    [0.1, 294, 0.7], [0.4, 440, 0.7], [0.7, 392, 0.7], [1, 587, 1.4], [1.6, 523, 0.7], [1.9, 440, 0.7], [2.2, 494, 0.8],
+    [2.6, 370, 2.4], [2.6, 587, 2.4], [2.6, 440, 2.4],
+  ], 0.4),
+  eyecatch: melody([[0.1, 440, 0.8], [0.35, 587, 0.8], [0.6, 494, 0.8], [0.95, 370, 2], [0.95, 587, 2]], 0.36),
+  ending: melody([[0.2, 587, 1.4], [1.1, 494, 1.4], [2, 440, 1.4], [2.9, 392, 1.6], [4, 294, 3.2], [4, 370, 3.2], [4, 440, 3.2]], 0.22),
+}
+
 const RELAY_CUES: Partial<Record<TvEffect, readonly RelayCue[]>> = {
   // 予想表が出ると空気が焼け、鉛の粒が屋上を打つ
   heatForecast: [
@@ -975,26 +999,32 @@ export function createSoundManager(): SoundManager {
   }
   document.addEventListener('visibilitychange', handleVisibility)
 
-  /** 映像の異変が進む時刻に合わせて、現場の音を鳴らす。 */
-  const updateRelay = (g: Graph, { effects, news, effectSeconds, signal }: BroadcastFrame, airing: boolean): void => {
-    const onAir = signal === 'on'
+  /** 映像の異変が進む時刻に合わせて、現場の音を鳴らす。ニュース以外のパートでは音楽を鳴らす。 */
+  const updateRelay = (g: Graph, frame: BroadcastFrame, airing: boolean): void => {
+    const { effects, interlude } = frame
+    const onAir = frame.signal === 'on'
     // 指摘された・枠が変わった・電源が切れたら、鳴りかけの音も止める
     const current = onAir ? Object.values(effects) : []
-    const key = current.join()
+    const key = onAir && interlude ? interlude.kind : current.join()
+    const cues = onAir && interlude ? JINGLES[interlude.kind] : current.flatMap((effect) => RELAY_CUES[effect] ?? [])
+    const effectSeconds = interlude?.seconds ?? frame.effectSeconds
     if (key !== cueEffects || effectSeconds < cueSeconds) {
       g.stopEffects('tv')
       cueEffects = key
       // 途中から音が有効になったときに、過ぎた分をまとめて鳴らさない
       cueSeconds = effectSeconds < 0.5 ? -1 : effectSeconds
     }
-    if (airing && current.length > 0) {
-      for (const effect of current) {
-        for (const { at, play } of RELAY_CUES[effect] ?? []) if (at > cueSeconds && at <= effectSeconds) play(g)
-      }
+    if (airing && key !== '') {
+      for (const { at, play } of cues) if (at > cueSeconds && at <= effectSeconds) play(g)
       cueSeconds = effectSeconds
     }
 
-    const [frequency, level] = FIELD_AMBIENCE[news.scene]
+    // スタジオだけが映っている間は、現場の空気の音を切る
+    if (frame.interlude || cutAt(frame.news.id, frame.slotSeconds).studio) {
+      glide(g, g.field.gain, 0, 0.05)
+      return
+    }
+    const [frequency, level] = FIELD_AMBIENCE[frame.news.scene]
     const { riverDelay, riverSeconds, crowdFreeze } = ANOMALY_TIMING
     let presence = onAir ? level : 0
     if (effects.video === 'redRiver') presence *= 1 + 3 * smooth(riverDelay, riverDelay + riverSeconds, effectSeconds)
@@ -1004,11 +1034,13 @@ export function createSoundManager(): SoundManager {
     glide(g, g.field.gain, presence * SOUND.fieldAmbience, 0.05)
   }
 
-  const updateTv = (g: Graph, time: number, atmosphere: Atmosphere, { effects, effectSeconds }: BroadcastFrame): void => {
+  const updateTv = (g: Graph, time: number, atmosphere: Atmosphere, { effects, effectSeconds, interlude }: BroadcastFrame): void => {
     const effect = effects.audio ?? null
     const distorted = effect === 'distortedAudio'
     const onAir = atmosphere.signal === 'on'
-    const normal = onAir && !isVoiceReplaced(effect, effectSeconds)
+    // タイトルが画面を覆っている間、キャスターは映らず声も入らない
+    const carded = interlude !== null && cardLevel(interlude) > 0.5
+    const normal = onAir && !carded && !isVoiceReplaced(effect, effectSeconds)
     const { phraseSeconds, syllableRate } = ANCHOR_MOTION
     const level = normal ? speechLevel(time) : 0
     const index = Math.floor(time * syllableRate)

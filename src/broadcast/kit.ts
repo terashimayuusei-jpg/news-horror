@@ -366,6 +366,8 @@ export const CAMERA_INDEXES: readonly CameraIndex[] = [0, 1, 2]
 
 /** いま放送に出ているカメラと、切り替わってからの秒数。 */
 export interface Cut {
+  /** 枠の冒頭の、スタジオの全画面か。その間、中継現場は映らない */
+  studio: boolean
   camera: CameraIndex
   seconds: number
   /** 差し込み映像なら、枠の中で何回目か（0始まり）。中継なら null */
@@ -375,28 +377,40 @@ export interface Cut {
 /** どのニュースも、用意した差し込み映像（2種）を必ず1度ずつ見せる。 */
 const INSERTS_PER_NEWS = 2
 
-/**
- * 枠の経過時間から決まるカット割り。ニュースごとに決まった並びで、同じカメラも差し込み映像も続かない。
- * 異変の手がかりにならないよう、異変の有無や時刻は渡さない。
- */
-export function cutAt(newsId: string, slotSeconds: number): Cut {
+/** ニュースごとに決まった並びの、カットの長さと乱数。 */
+function createCutDice(newsId: string): { random: () => number; lengthIn: (range: readonly [number, number]) => number } {
   let seed = [...newsId].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) % 9973, 7)
   const random = (): number => {
     seed = (seed * 16807 + 11) % 2147483647
     return seed / 2147483647
   }
   random()
-  const lengthIn = ([min, max]: readonly [number, number]): number => min + random() * (max - min)
+  return { random, lengthIn: ([min, max]) => min + random() * (max - min) }
+}
+
+/** 枠の冒頭にスタジオを全画面で映す秒数。過ぎると中継へ切り替わる。 */
+export function leadSecondsOf(newsId: string): number {
+  return createCutDice(newsId).lengthIn(CAMERA.leadSeconds)
+}
+
+/**
+ * 枠の経過時間から決まるカット割り。スタジオの全画面で始まり、中継へ切り替わる。
+ * ニュースごとに決まった並びで、同じカメラも差し込み映像も続かない。
+ * 異変の手がかりにならないよう、異変の有無や時刻は渡さない。
+ */
+export function cutAt(newsId: string, slotSeconds: number): Cut {
+  const { random, lengthIn } = createCutDice(newsId)
   let camera: CameraIndex = 0
-  let start = 0
+  let start = lengthIn(CAMERA.leadSeconds)
+  if (slotSeconds < start) return { studio: true, camera, seconds: slotSeconds, insert: null }
   let inserts = 0
   for (;;) {
     const length = lengthIn(CAMERA.cutSeconds)
-    if (slotSeconds < start + length) return { camera, seconds: slotSeconds - start, insert: null }
+    if (slotSeconds < start + length) return { studio: false, camera, seconds: slotSeconds - start, insert: null }
     start += length
     if (inserts < INSERTS_PER_NEWS || random() < CAMERA.insertChance) {
       const insertLength = lengthIn(CAMERA.insertSeconds)
-      if (slotSeconds < start + insertLength) return { camera, seconds: slotSeconds - start, insert: inserts }
+      if (slotSeconds < start + insertLength) return { studio: false, camera, seconds: slotSeconds - start, insert: inserts }
       start += insertLength
       inserts++
     }

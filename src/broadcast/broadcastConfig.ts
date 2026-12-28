@@ -37,15 +37,28 @@ export const CAMERA = {
   /** 手ブレの角度（ラジアン）と位置（m） */
   shakeAngle: 0.0022,
   shakePosition: 0.012,
-  /** 1カットの長さ（秒、最短・最長）。異変の有無とは関係なく切り替わる */
-  cutSeconds: [7, 12.5],
+  /** 各ニュースの冒頭に、スタジオを全画面で映す長さ（秒、最短・最長）。本文の1文（GAME.pageSeconds）より短くする */
+  leadSeconds: [5, 6.5],
+  /** 1カットの長さ（秒、最短・最長）。異変の有無とは関係なく切り替わる。長くすると、短い枠に差し込み映像2種が収まらなくなる */
+  cutSeconds: [7, 11],
   /** 差し込み映像の長さ（秒、最短・最長）。この間、映像の異変は見えず、指摘もできない */
   insertSeconds: [4, 5.5],
   /** 中継のカットの後に差し込み映像を挟む確率。2種を1度ずつ見せるまでは必ず挟む */
   insertChance: 0.6,
   /** 1カットのあいだに狭める画角の割合。zoomSeconds は最長のカットに合わせる */
   zoomIn: 0.07,
-  zoomSeconds: 12.5,
+  zoomSeconds: 11,
+} as const
+
+/** ニュース以外のパートの長さ（秒）。 */
+export const INTERLUDE = {
+  /** パート全体の長さ */
+  seconds: { opening: 10, eyecatch: 6.5, ending: 8 },
+  /** オープニングの、番組タイトルからスタジオの全景へ替わる時刻と、溶けて替わる長さ */
+  openingCardSeconds: 4.5,
+  dissolveSeconds: 0.5,
+  /** エンディングの最後に、画面が暗くなっていく長さ */
+  endingFadeSeconds: 1.2,
 } as const
 
 /** 小物の異変を指摘できる範囲。 */
