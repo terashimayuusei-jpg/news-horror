@@ -4,9 +4,10 @@ import type { Atmosphere } from '../anomaly/escalation.ts'
 import { addMesh, markDynamic, mergeStatic, type Vec3 } from '../broadcast/kit.ts'
 import { createMoonPicture } from '../broadcast/models/moon.ts'
 import { bake } from '../core/profiler.ts'
-import { createBed, createBelongings, createFixtures, createFrontDoor, createLamp, createStand, createWindowFittings } from './furniture.ts'
+import { createBed, createFixtures, createFrontDoor, createLamp, createStand, createWindowFittings } from './furniture.ts'
 import { createRoomSurfaces, type RoomSurfaces, TILE } from './roomSurfaces.ts'
 import { projectUv } from './shapes.ts'
+import { createScattering, TOPPLED, toppleLevel } from './wreck.ts'
 
 /** 単位はメートル。TV は奥の壁（-Z 側）に置く。 */
 export const ROOM = {
@@ -136,8 +137,15 @@ export function createRoom(scene: Scene): Room {
 
   const shadeLight = uniform(new Color(MOOD.lampColor))
   const bed = createBed(surfaces)
-  backWall.add(createStand(surfaces), createLamp(surfaces, shadeLight.rgb), createWindowFittings(surfaces), fixtures.back)
-  room.add(bed.object, door.object, fixtures.room, markDynamic(fixtures.entrance), createBelongings(surfaces))
+  // 電気スタンドは、足元を中心に倒れる
+  const lampStand = markDynamic(new Group())
+  const lamp = createLamp(surfaces, shadeLight.rgb)
+  lampStand.position.set(LAMP_AT[0], 0, LAMP_AT[2])
+  lamp.position.set(-LAMP_AT[0], 0, -LAMP_AT[2])
+  lampStand.add(lamp)
+  const belongings = createScattering(surfaces)
+  backWall.add(createStand(surfaces), lampStand, createWindowFittings(surfaces), fixtures.back)
+  room.add(bed.object, door.object, fixtures.room, markDynamic(fixtures.entrance), belongings.object)
   // 揃って消える奥の壁・揺れるドア・クリックできるベッドと、普段は映らない玄関は、部屋の他の物とまとめない
   mergeStatic(backWall)
   markDynamic(backWall)
@@ -151,6 +159,7 @@ export function createRoom(scene: Scene): Room {
   const flash = uniform(0)
   const darkness = uniform(0)
   const crowded = uniform(0)
+  const unlit = uniform(0)
   const heat = uniform(0)
   const procession = uniform(0)
   const petals = uniform(0)
@@ -163,7 +172,7 @@ export function createRoom(scene: Scene): Room {
   // 昼の光と閃光は、街並みに陰影を残して空を塗り替える
   const above = mix(town.r.mul(0.55).add(0.06), float(1), sky)
   // 建物の窓が一部屋ずつ点く。crowded が 1 で、残らず点いた状態になる
-  const lit = town.g.mul(0.95).mul(step(town.b, max(crowded, MOOD.neighborLit)))
+  const lit = town.g.mul(0.95).mul(step(town.b, max(crowded.sub(0.001), unlit.oneMinus().mul(MOOD.neighborLit).sub(0.001))))
   // 夜空は、街の明かりを映して地平ほど明るい
   const gloom = color(MOOD.windowGlass).mul(mix(town.r.mul(1.1).add(0.1), uv().y.oneMinus().pow(1.5).mul(1.1).add(0.75), sky))
   const dusk = mix(gloom, color(MOOD.fireColor), burning.add(town.r.mul(fire).mul(sky.oneMinus()).mul(0.12)))
@@ -241,11 +250,16 @@ export function createRoom(scene: Scene): Room {
       flash.value = atmosphere.flash
       darkness.value = atmosphere.darkness
       crowded.value = atmosphere.crowded
+      unlit.value = atmosphere.unlit
       heat.value = atmosphere.heat
       procession.value = atmosphere.procession
       petals.value = atmosphere.petals
       moon.value = atmosphere.moon
       bed.setSwell(atmosphere.bedSwell)
+      belongings.update(atmosphere.wreck)
+      const toppled = toppleLevel(atmosphere.wreck) * TOPPLED.lamp
+      lampStand.rotation.z = toppled
+      lampLight.position.x = LAMP_AT[0] + 0.05 - Math.sin(toppled) * LAMP_AT[1]
       windowLight.color
         .copy(windowColor)
         .lerp(fireColor, atmosphere.fire)

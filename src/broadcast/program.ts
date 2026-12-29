@@ -45,12 +45,14 @@ import { bloom } from 'three/addons/tsl/display/BloomNode.js'
 import { markLoad, PROFILING } from '../core/profiler.ts'
 import { ANOMALY_TIMING, FILTER, PROP_HIT, QUALITY } from './broadcastConfig.ts'
 import { COMMENTARIES } from './commentary.ts'
-import { createFieldScene, type FieldScene } from './fieldScenes.ts'
+import type { FieldScene } from './fieldKit.ts'
+import { createFieldScene } from './fieldScenes.ts'
 import { createInsertFootage, type InsertFootage } from './insertScenes.ts'
 import { CAMERA_INDEXES, type CameraIndex, type Cut, cutAt, disposeSceneResources, nextFrame, projectBox, smooth, SurfaceLibrary } from './kit.ts'
 import { type AnchorModel, type AnchorPose, createAnchorModel } from './models/people.ts'
 import type { ZombieFactory } from './models/zombie.ts'
 import type { InsertId, NewsContent, SceneId } from './newsFeed.ts'
+import { createCatPhoto, type HumanPhoto, stageHumanPhoto } from './petPhoto.ts'
 import { type CommentarySet, createCommentarySet, createStudio, type Studio, type StudioShot } from './studioScene.ts'
 import { createHandprint } from './textures.ts'
 import { cardLevel } from './titleCards.ts'
@@ -74,11 +76,13 @@ export interface BroadcastProgram {
   isOnProp(point: CanvasPoint): boolean
   /**
    * 放送の準備。build → rehearse の順に1度ずつ呼ぶ。終わるまで、frame.signal が 'on' の映像は描けない。
-   * build: 現場・スタジオ・差し込み映像を作り、映りうる全場面のシェーダーを並行して作る /
+   * build: 夜の中継現場とスタジオ、today のニュースの取材現場と差し込み映像を作り、映りうる全場面のシェーダーを並行して作る /
    * rehearse: 全場面を一度ずつ撮り、影などの残りの準備を済ませる
    */
-  build(): Promise<void>
+  build(today: readonly NewsContent[]): Promise<void>
   rehearse(): Promise<void>
+  /** 日が替わったときに、まだ作っていない取材現場と差し込み映像だけを作り足す。build と rehearse の後に呼ぶ */
+  prepareNews(today: readonly NewsContent[]): Promise<void>
   /** GPU に積んだ描画がすべて終わるまで待つ */
   settle(): Promise<void>
   dispose(): void
@@ -117,7 +121,6 @@ interface Take {
   lookalike: boolean
   camera: CameraIndex
   studio: boolean
-  insert: number | null
 }
 
 /** 本線に写す1枚。exposure と saturation は現像に使う */
@@ -139,9 +142,13 @@ interface Sets {
   commentary: CommentarySet
   /** ANM-12 の後、どの中継にも立つ同じ顔のリポーター。1体を使い回し、撮影するシーンへ移す */
   reporter: AnchorModel
-  fields: ReadonlyMap<SceneId, FieldScene>
-  crewLights: ReadonlyMap<SceneId, PointLight>
+  fields: Map<SceneId, FieldScene>
+  crewLights: Map<SceneId, PointLight>
+  /** 中継現場と差し込み映像の映り込み */
+  environment: Texture
   footage: InsertFootage
+  /** ANM-67 の写真に写る人物の舞台。準備のときに1枚だけ撮る */
+  humanPhoto: HumanPhoto
 }
 
 /**
@@ -242,6 +249,27 @@ export function createBroadcastProgram(
   const onSet = (): Sets => {
     if (!sets) throw new Error('番組のセットが、まだ用意されていません')
     return sets
+  }
+
+  /** 作ったが、まだ一度も撮っていない中継現場 */
+  const unshotFields = new Set<SceneId>()
+
+  /** 中継現場。まだなければ作る。放送では先に準備してあり、ここで作るのは、確認用の操作で呼び出したときだけ。 */
+  const fieldOf = (id: SceneId): FieldScene => {
+    const { fields, crewLights, environment } = onSet()
+    const ready = fields.get(id)
+    if (ready) return ready
+    const field = createFieldScene(id, { library, createZombie, handprint })
+    field.scene.environment = environment
+    field.scene.environmentIntensity = 0.5
+    field.scene.add(createCover())
+    fields.set(id, field)
+    // 照明の数が変わらないよう、普段は明るさ 0 で置いておく
+    const crewLight = new PointLight(0xfff0e0, 0, 1.5, 1.6)
+    field.scene.add(crewLight)
+    crewLights.set(id, crewLight)
+    unshotFields.add(id)
+    return field
   }
 
   const ui = new TvCanvas(QUALITY.resolutionScale)
@@ -445,8 +473,8 @@ export function createBroadcastProgram(
   }
 
   /** DEV でカメラを固定していれば、そのカメラに差し替えたカット割り。 */
-  const directedCut = (news: NewsContent, slotSeconds: number, presented: boolean): Cut => {
-    const cut = cutAt(news, slotSeconds, presented)
+  const directedCut = ({ news, slotSeconds, presented, pageSeconds }: NewsFrame): Cut => {
+    const cut = cutAt(news, slotSeconds, presented, pageSeconds)
     const { camera } = ui.debug
     if (camera === null) return cut
     if (camera === 'studio') return { ...cut, studio: true, insert: null }
@@ -487,15 +515,15 @@ export function createBroadcastProgram(
 
   // 放送中以外と、タイトルが覆っている間は、UI 側が画面全体を塗るため撮影を省く
   const renderNews = (time: number, frame: NewsFrame): void => {
-    const { news, slotSeconds, presented } = frame
-    const cut = directedCut(news, slotSeconds, presented)
+    const { news, slotSeconds, presented, pageSeconds } = frame
+    const cut = directedCut(frame)
     ui.layout = newsLayout(cut, presented)
-    if (import.meta.env.DEV) ui.debug.layout = newsLayout(cutAt(news, slotSeconds, presented), presented)
-    const shown: NewsFrame = cut.insert === null ? frame : { ...frame, news: { ...news, caption: { kind: 'file', place: onSet().footage.place(insertOf(news, cut.insert)) } } }
-    drawUi(time, shown, `${news.id}/${ui.layout}/${cut.insert}`)
+    if (import.meta.env.DEV) ui.debug.layout = newsLayout(cutAt(news, slotSeconds, presented, pageSeconds), presented)
+    const caption: NewsContent['caption'] = cut.insert === null ? news.caption : { kind: 'file', place: onSet().footage.place(insertOf(news, cut.insert)) }
+    const speaker = !cut.studio && cut.insert === null && cut.camera === news.speaker?.camera ? news.speaker : undefined
+    drawUi(time, { ...frame, news: { ...news, caption, speaker } }, `${news.id}/${ui.layout}/${cut.insert}/${speaker?.name ?? ''}`)
     if (frame.signal !== 'on') return
-    const field = onSet().fields.get(news.scene)
-    if (!field) throw new Error(`準備されていない中継シーン: ${news.scene}`)
+    const field = fieldOf(news.scene)
     shootNews(field, frame, time, cut)
     trackProp(field, frame, cut)
   }
@@ -547,17 +575,17 @@ export function createBroadcastProgram(
     renderer.setRenderTarget(null)
   }
 
-  // 初めて映る瞬間に止まらないよう、全構図・全カメラ・差し込み映像を一度ずつ撮影しておく。
+  // 初めて映る瞬間に止まらないよう、全構図・全カメラを一度ずつ撮影しておく。差し込み映像は、その日の分だけを別に準備する。
   // 固定した影に異変の物体が焼き付かないよう、各シーンは異変のない状態から撮る
   const sceneIds = [...new Set(items.map(({ news }) => news.scene))]
+  /** 1つのニュースだけで使う取材現場は、流す日にだけ作る。ほかの現場は、毎日のように使うので、初めに作る */
+  const permanentIds = sceneIds.filter((id) => id === items[0].news.scene || items.every(({ news }) => news.scene !== id || !news.cuts))
   const firstLive = sceneIds.flatMap((id) => items.find(({ news }) => news.scene === id && news.caption.kind === 'live') ?? [])
   // 構図（現場と shot の組）ごとに、2カメ・3カメからも撮る
   const framings = new Map(items.map(({ news }) => [`${news.scene}/${news.shot ?? ''}`, news]))
-  const insertNews = new Map(items.flatMap(({ news }) => news.inserts.map((id) => [id, news] as const)))
-  const plain = { effects: {}, lookalike: false, studio: false, insert: null }
+  const plain = { effects: {}, lookalike: false, studio: false }
   const takes: readonly Take[] = [
     ...[...framings.values()].flatMap((news) => CAMERA_INDEXES.map((camera) => ({ ...plain, news, camera }))),
-    ...[...insertNews].map(([id, news]) => ({ ...plain, news, camera: CAMERA_INDEXES[0], insert: news.inserts.indexOf(id) })),
     ...items
       .filter(({ effects }) => effects.video ?? effects.anchor)
       .flatMap((item) => (item.effects.video ? CAMERA_INDEXES : [CAMERA_INDEXES[0]]).map((camera) => ({ ...plain, ...item, camera }))),
@@ -578,13 +606,11 @@ export function createBroadcastProgram(
     viewer: { x: 0, y: 0 },
   } as const
   /** takes の1枚を映す準備をする。 */
-  const cueTake = ({ news, effects, lookalike, camera, studio: lead, insert }: Take): { field: FieldScene; frame: NewsFrame; cut: Cut } => {
-    const field = onSet().fields.get(news.scene)
-    if (!field) throw new Error(`準備されていない中継シーン: ${news.scene}`)
+  const cueTake = ({ news, effects, lookalike, camera, studio: lead }: Take): { field: FieldScene; frame: NewsFrame; cut: Cut } => {
     return {
-      field,
-      frame: { ...still, interlude: null, commentary: null, presented: true, bulletin: null, urgent: false, news, formerHeadline: news.headline, effects, slotSeconds: 0, page: 0, lookalike },
-      cut: { studio: lead, camera, seconds: 0, insert },
+      field: fieldOf(news.scene),
+      frame: { ...still, interlude: null, commentary: null, presented: true, bulletin: null, urgent: false, news, formerHeadline: news.headline, effects, slotSeconds: 0, pageSeconds: 1, page: 0, lookalike },
+      cut: { studio: lead, camera, seconds: 0, insert: null },
     }
   }
   const [firstCommentary] = COMMENTARIES
@@ -601,7 +627,7 @@ export function createBroadcastProgram(
     return done
   }
 
-  /** この現場のニュースで映りうるすべての場面（差し込み映像と異変を含む）のシェーダーを作る。 */
+  /** この現場のニュースで映りうるすべての場面（異変を含む）のシェーダーを作る。 */
   const compileScene = async (id: SceneId): Promise<void> => {
     const running: Promise<void>[] = []
     let mirrored: Shot | null = null
@@ -625,7 +651,74 @@ export function createBroadcastProgram(
     if (mirrored) await compileShot(mirrored, fieldShot)
   }
 
-  const build = async (): Promise<void> => {
+  /** シェーダーを作ったが、まだ一度も撮っていない差し込み映像 */
+  const unshot = new Set<InsertId>()
+
+  /** 差し込み映像を1枚映す準備をする。画角外の物も描かれるので、もう一方の画角の分も済む */
+  const cueSet = (id: InsertId): Pick<Shot, 'scene' | 'camera'> => {
+    const { footage } = onSet()
+    footage.update(id, 0, 0, { studio: false, camera: CAMERA_INDEXES[0], seconds: 0, insert: 0 })
+    return { scene: footage.scene, camera: footage.view.camera }
+  }
+
+  /** まだ作っていない差し込み映像を作り、シェーダーを並行して作る。 */
+  const buildInserts = async (ids: readonly InsertId[]): Promise<void> => {
+    const compiling: Promise<void>[] = []
+    try {
+      for (const id of ids) {
+        if (onSet().footage.has(id)) continue
+        compiling.push(compileShot(cueSet(id), fieldShot))
+        unshot.add(id)
+        await pause('差し込み映像 生成')
+      }
+    } finally {
+      await Promise.all(compiling)
+    }
+  }
+
+  const rehearseInserts = async (): Promise<void> => {
+    for (const id of unshot) {
+      rehearseShot(cueSet(id))
+      unshot.delete(id)
+      await pause('差し込み映像 撮影')
+    }
+  }
+
+  /** まだない現場を作り、シェーダーを並行して作る。 */
+  const buildFields = async (ids: readonly SceneId[]): Promise<void> => {
+    // シェーダーの作成は GPU 側で進むため、次の現場を作っている間に重ねる
+    const compiling: Promise<void>[] = []
+    try {
+      for (const id of ids) {
+        if (onSet().fields.has(id)) continue
+        fieldOf(id)
+        await pause(`中継 ${id} 生成`)
+        compiling.push(compileScene(id))
+      }
+    } finally {
+      await Promise.all(compiling)
+    }
+  }
+
+  const rehearseFields = async (): Promise<void> => {
+    for (const take of takes) {
+      const { news, effects, camera, studio: lead } = take
+      // シェーダーは3台ぶん作ってある。異変の影は、1台で撮れば足りる
+      if (!unshotFields.has(news.scene) || (effects.video && camera !== CAMERA_INDEXES[0])) continue
+      const { field, frame, cut } = cueTake(take)
+      rehearseShot(cueNews(field, frame, 0, cut))
+      await pause(lead ? 'スタジオ 撮影' : `中継 ${news.scene} 撮影${effects.video ? '（異変）' : ''}`)
+    }
+    unshotFields.clear()
+  }
+
+  const prepareNews = async (today: readonly NewsContent[]): Promise<void> => {
+    await Promise.all([buildInserts(today.flatMap(({ inserts }) => inserts)), buildFields(today.map(({ scene }) => scene))])
+    await rehearseFields()
+    await rehearseInserts()
+  }
+
+  const build = async (today: readonly NewsContent[]): Promise<void> => {
     const fieldEnvironment = createEnvironment(renderer, false)
     const studioEnvironment = createEnvironment(renderer, true)
     targets.push(fieldEnvironment, studioEnvironment)
@@ -641,31 +734,16 @@ export function createBroadcastProgram(
     commentary.scene.environment = studioEnvironment.texture
     commentary.scene.environmentIntensity = 0.45
     await pause('解説 生成')
-    const footage = createInsertFootage(library, new Set(items.flatMap(({ news }) => news.inserts)))
+    const footage = createInsertFootage(library)
     footage.scene.environment = fieldEnvironment.texture
     footage.scene.environmentIntensity = 0.5
     footage.scene.add(createCover())
-    await pause('差し込み映像 生成')
-    const fields = new Map<SceneId, FieldScene>()
-    const crewLights = new Map<SceneId, PointLight>()
-    sets = { studio, commentary, reporter, fields, crewLights, footage }
+    sets = { studio, commentary, reporter, fields: new Map(), crewLights: new Map(), environment: fieldEnvironment.texture, footage, humanPhoto: stageHumanPhoto(renderer, library) }
 
-    // シェーダーの作成は GPU 側で進むため、次の現場を作っている間に重ねる
     const compiling = commentaryTakes.map((frame) => compileShot(cueCommentary(frame, 0), fieldShot))
+    compiling.push(onSet().humanPhoto.compile(), buildInserts(today.flatMap(({ inserts }) => inserts)))
     try {
-      for (const id of sceneIds) {
-        const field = createFieldScene(id, { library, createZombie, handprint })
-        field.scene.environment = fieldEnvironment.texture
-        field.scene.environmentIntensity = 0.5
-        field.scene.add(createCover())
-        fields.set(id, field)
-        // 照明の数が変わらないよう、普段は明るさ 0 で置いておく
-        const crewLight = new PointLight(0xfff0e0, 0, 1.5, 1.6)
-        field.scene.add(crewLight)
-        crewLights.set(id, crewLight)
-        await pause(`中継 ${id} 生成`)
-        compiling.push(compileScene(id))
-      }
+      await buildFields([...permanentIds, ...today.map(({ scene }) => scene)])
     } finally {
       await Promise.all(compiling)
     }
@@ -673,38 +751,31 @@ export function createBroadcastProgram(
   }
 
   /** 絵は使わないため、画素の計算を省いて写す。影と反射は、いつもどおり描かれる */
-  const rehearseShot = ({ scene, camera }: Shot): void => {
+  const rehearseShot = ({ scene, camera }: Pick<Shot, 'scene' | 'camera'>): void => {
+    fieldShot.scissor.set(0, 0, 1, 1)
+    fieldShot.scissorTest = true
     renderer.setRenderTarget(fieldShot)
     renderer.render(scene, camera)
     renderer.setRenderTarget(null)
+    fieldShot.scissorTest = false
   }
 
   const rehearse = async (): Promise<void> => {
+    ui.photos = { cat: createCatPhoto(), human: await onSet().humanPhoto.develop() }
+    await pause('迷い猫の写真')
     // ワイプ・現像・UI 合成は、最初の1枚で済む
     const first = cueTake(takes[0])
     shootNews(first.field, first.frame, 0, first.cut)
     renderer.setRenderTarget(null)
     await pause('最初の撮影（ワイプ・現像）')
-    fieldShot.scissor.set(0, 0, 1, 1)
-    fieldShot.scissorTest = true
-    try {
-      for (const take of takes) {
-        const { news, effects, camera, studio: lead, insert } = take
-        // シェーダーは build で3台ぶん作ってある。異変の影は、1台で撮れば足りる
-        if (effects.video && camera !== CAMERA_INDEXES[0]) continue
-        const { field, frame, cut } = cueTake(take)
-        rehearseShot(cueNews(field, frame, 0, cut))
-        await pause(lead ? 'スタジオ 撮影' : insert === null ? `中継 ${news.scene} 撮影${effects.video ? '（異変）' : ''}` : '差し込み映像 撮影')
-      }
-      rehearseShot(cueStudio({ ...still, effects: {}, lookalike: false, interlude: { kind: 'opening', seconds: 0, upcoming: [] } }, 0, 'wide'))
-      await pause('スタジオ 撮影')
-      for (const frame of commentaryTakes) {
-        rehearseShot(cueCommentary(frame, 0))
-        await pause('解説 撮影')
-      }
-    } finally {
-      fieldShot.scissorTest = false
+    await rehearseFields()
+    rehearseShot(cueStudio({ ...still, effects: {}, lookalike: false, interlude: { kind: 'opening', seconds: 0, upcoming: [] } }, 0, 'wide'))
+    await pause('スタジオ 撮影')
+    for (const frame of commentaryTakes) {
+      rehearseShot(cueCommentary(frame, 0))
+      await pause('解説 撮影')
     }
+    await rehearseInserts()
   }
 
   return {
@@ -714,6 +785,7 @@ export function createBroadcastProgram(
     texture: output.texture,
     build,
     rehearse,
+    prepareNews,
     render,
     setDisplayWidth,
     isOnProp(point) {

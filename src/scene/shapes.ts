@@ -1,4 +1,4 @@
-import { BoxGeometry, BufferGeometry, Float32BufferAttribute, LatheGeometry, Vector2, Vector3 } from 'three/webgpu'
+import { BoxGeometry, BufferGeometry, CatmullRomCurve3, Float32BufferAttribute, LatheGeometry, TubeGeometry, Vector2, Vector3 } from 'three/webgpu'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import type { Vec3 } from '../broadcast/kit.ts'
 import { createRandom } from '../broadcast/textures.ts'
@@ -35,6 +35,10 @@ export function roundedBox([w, h, d]: Vec3, radius: number, tile = 1, upright = 
   const geometry = corner < 0.0025 ? new BoxGeometry(w, h, d) : new RoundedBoxGeometry(w, h, d, corner < 0.012 ? 1 : 3, corner)
   return projectUv(geometry, tile, upright, (w * 7.3 + h * 3.1 + d * 5.7) % 1)
 }
+
+/** 点をなめらかに結ぶ管。取っ手・ホース・紐・水道管に使う。 */
+export const pipe = (points: readonly Vec3[], radius: number, steps = 20, sides = 8, closed = false): BufferGeometry =>
+  new TubeGeometry(new CatmullRomCurve3(points.map((point) => new Vector3(...point)), closed), steps, radius, sides, closed)
 
 /** 断面（半径, 高さ）を Y 軸の周りに回した形。 */
 export function turned(profile: readonly (readonly [number, number])[], segments = 24): BufferGeometry {

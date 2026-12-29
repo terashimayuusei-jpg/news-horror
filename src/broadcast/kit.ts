@@ -398,7 +398,7 @@ export interface Cut {
 }
 
 /** カット割りを決めるのに使う、ニュースの内容 */
-export type CutSource = Pick<NewsContent, 'id' | 'inserts'>
+export type CutSource = Pick<NewsContent, 'id' | 'inserts' | 'cuts'>
 
 /** ニュースごとに決まった並びの、カットの長さと乱数。 */
 function createCutDice(newsId: string): { random: () => number; lengthIn: (range: readonly [number, number]) => number } {
@@ -411,26 +411,46 @@ function createCutDice(newsId: string): { random: () => number; lengthIn: (range
   return { random, lengthIn: ([min, max]) => min + random() * (max - min) }
 }
 
-/** 枠の冒頭にスタジオを全画面で映す秒数。過ぎると中継へ切り替わる。キャスターの出ないニュースでは 0。 */
-export function leadSecondsOf({ id }: CutSource, presented: boolean): number {
-  return presented ? createCutDice(id).lengthIn(CAMERA.leadSeconds) : 0
+/** 枠の冒頭にスタジオを全画面で映す秒数。過ぎると、そのニュース専用の絵に切り替わる。キャスターの出ないニュースでは 0。 */
+export function leadSecondsOf({ id, cuts }: CutSource, presented: boolean, pageSeconds: number): number {
+  if (!presented) return 0
+  return cuts ? pageSeconds * CAMERA.directedLead : createCutDice(id).lengthIn(CAMERA.leadSeconds)
+}
+
+/** 中継現場が初めて映る秒数。スタジオと、そのニュース専用の絵の後になる。 */
+export function relaySecondsOf({ id, cuts }: CutSource, presented: boolean, pageSeconds: number): number {
+  if (cuts) return cuts[0] === 'insert' ? cuts.findIndex((shot) => shot !== 'insert') * pageSeconds : presented ? pageSeconds * CAMERA.directedLead : 0
+  const { lengthIn } = createCutDice(id)
+  const lead = lengthIn(CAMERA.leadSeconds)
+  return (presented ? lead : 0) + lengthIn(CAMERA.insertSeconds)
 }
 
 /**
- * 枠の経過時間から決まるカット割り。スタジオの全画面で始まり、中継へ切り替わる。
- * presented が false（キャスターの出ないニュース）なら、初めから中継で始まる。
+ * 枠の経過時間から決まるカット割り。スタジオの全画面 → そのニュース専用の絵（差し込み映像の1種目）→ 中継の順に始まる。
+ * presented が false（キャスターの出ないニュース）なら、スタジオは映らない。
  * ニュースごとに決まった並びで、同じカメラも差し込み映像も続かない。用意した差し込み映像は、必ず1度ずつ見せる。
- * 差し込み映像が1種なら短いニュースなので、カットを短くし、差し込みは1度きりにする。
+ * 差し込み映像が1種なら短いニュースなので、カットを短くし、差し込みは最初の1度きりにする。
  * 異変の手がかりにならないよう、異変の有無や時刻は渡さない。
+ * cuts を書いたニュースは、原稿の1文（pageSeconds）ごとに、決めた映像へ替わる。スタジオは、最初の1文の途中（CAMERA.directedLead）まで映る。
  */
-export function cutAt({ id, inserts: footage }: CutSource, slotSeconds: number, presented: boolean): Cut {
+export function cutAt({ id, inserts: footage, cuts }: CutSource, slotSeconds: number, presented: boolean, pageSeconds: number): Cut {
+  if (cuts) {
+    const page = Math.min(Math.floor(slotSeconds / pageSeconds), cuts.length - 1)
+    const lead = presented && page === 0 ? pageSeconds * CAMERA.directedLead : 0
+    const seconds = slotSeconds - page * pageSeconds
+    const shot = cuts[page]
+    if (seconds < lead) return { studio: true, camera: 0, seconds, insert: null }
+    return shot === 'insert' ? { studio: false, camera: 0, seconds: seconds - lead, insert: 0 } : { studio: false, camera: shot, seconds: seconds - lead, insert: null }
+  }
   const { random, lengthIn } = createCutDice(id)
   const short = footage.length === 1
   let camera: CameraIndex = 0
   const lead = lengthIn(CAMERA.leadSeconds)
-  let start = presented ? lead : 0
-  if (slotSeconds < start) return { studio: true, camera, seconds: slotSeconds, insert: null }
-  let inserts = 0
+  const onAirAt = presented ? lead : 0
+  if (slotSeconds < onAirAt) return { studio: true, camera, seconds: slotSeconds, insert: null }
+  let start = onAirAt + lengthIn(CAMERA.insertSeconds)
+  if (slotSeconds < start) return { studio: false, camera, seconds: slotSeconds - onAirAt, insert: 0 }
+  let inserts = 1
   for (;;) {
     const length = lengthIn(short ? CAMERA.shortCutSeconds : CAMERA.cutSeconds)
     if (slotSeconds < start + length) return { studio: false, camera, seconds: slotSeconds - start, insert: null }

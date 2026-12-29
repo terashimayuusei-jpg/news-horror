@@ -3,7 +3,6 @@ import {
   AmbientLight,
   type BufferGeometry,
   CapsuleGeometry,
-  CatmullRomCurve3,
   CircleGeometry,
   Color,
   CylinderGeometry,
@@ -25,16 +24,17 @@ import {
   type SpotLight,
   type Texture,
   TorusGeometry,
-  TubeGeometry,
   Vector3,
 } from 'three/webgpu'
 import { addMesh, createSpot, type Cut, FieldCamera, freezeShadows, glow, loft, markDynamic, mergeStatic, type Ring, smooth, type SurfaceLibrary, type Vec3, worldBox } from './kit.ts'
+import { createCabbageGeometry, createLeafMaterial } from './models/farm.ts'
 import { createPlatform, createRiverWater } from './models/infrastructure.ts'
 import { createBareTree, createGrassTufts, growFur } from './models/park.ts'
+import { addFaucet } from './models/plumbing.ts'
 import { type Brush, brush, createBookbinder, createDuck, createPlatformBench, tinted } from './models/props.ts'
 import { addRod, createTrafficCone } from './models/street.ts'
 import type { InsertId } from './newsFeed.ts'
-import { createRelief, roundedBox, sheet, turned } from '../scene/shapes.ts'
+import { createRelief, pipe, roundedBox, sheet, turned } from '../scene/shapes.ts'
 import { createPicture, createRandom, type Ctx } from './textures.ts'
 
 const JP_FONT = '"Noto Sans JP", "BIZ UDPGothic", "Yu Gothic", sans-serif'
@@ -68,16 +68,14 @@ export interface InsertFootage {
   exposure: number
   saturation: number
   place(id: InsertId): string
-  /** order は枠の中で何回目の差し込みか */
+  /** もう作ってあるか */
+  has(id: InsertId): boolean
+  /** order は枠の中で何回目の差し込みか。まだ作っていないセットは、その場で作る（準備を済ませておけば、止まらない） */
   update(id: InsertId, order: number, time: number, cut: Cut): void
 }
 
 const plain = (color: number, roughness = 0.6, metalness = 0): MeshStandardNodeMaterial =>
   new MeshStandardNodeMaterial({ color, roughness, metalness })
-
-/** 点をなめらかに結ぶ管。取っ手・ホース・紐に使う。 */
-const pipe = (points: readonly Vec3[], radius: number, steps = 20, sides = 8, closed = false): BufferGeometry =>
-  new TubeGeometry(new CatmullRomCurve3(points.map((point) => new Vector3(...point)), closed), steps, radius, sides, closed)
 
 /** 模様の繰り返しの数を変える。 */
 function tileUv(geometry: BufferGeometry, columns: number, rows: number): BufferGeometry {
@@ -722,19 +720,7 @@ function createTap(library: SurfaceLibrary): InsertSet {
   chrome(object, new CylinderGeometry(0.0265, 0.0265, 0.02, 6), 0xbfc4c6, [0, 0.745, 0.03])
   chrome(object, turned([[0.019, -0.03], [0.025, -0.022], [0.027, 0], [0.025, 0.02], [0.018, 0.03], [0, 0.032]], 28), 0xb8bdbf, [0, 0.845, 0.03])
   chrome(object, turned([[0.0175, 0], [0.02, 0.012], [0.02, 0.022], [0.0175, 0.028], [0.0195, 0.05], [0.0195, 0.075], [0.0165, 0.095]], 28), 0xc4c9cb, [0, 0.845, 0.045], [Math.PI / 2, 0, 0])
-  // 下へ曲がる吐水口と、横縞の口金
-  chrome(object, pipe([[0, 0.845, 0.12], [0, 0.846, 0.155], [0, 0.838, 0.187], [0, 0.815, 0.205], [0, 0.785, 0.209]], 0.0145, 24, 20), 0xc4c9cb)
-  chrome(object, turned([[0.015, 0.02], [0.0185, 0.016], [0.0185, 0.004], [0.0165, 0.002], [0.0185, 0], [0.0185, -0.012], [0.013, -0.014]], 28), 0xaab0b2, [0, 0.775, 0.209])
-  matte(object, new CircleGeometry(0.0128, 20), 0x07090a, [0, 0.7612, 0.209], [Math.PI / 2, 0, 0])
-  // 弁の首と、三つ又の握り。中央の青い蓋は水の印
-  chrome(object, turned([[0.0165, 0], [0.0165, 0.012], [0.0125, 0.018], [0.0125, 0.03], [0.009, 0.034], [0.0075, 0.06]], 24), 0xb4b9bb, [0, 0.862, 0.105])
-  for (let i = 0; i < 3; i++) {
-    const a = (i / 3) * Math.PI * 2 + 0.5
-    const [cx, cz] = [Math.cos(a), Math.sin(a)]
-    chrome(object, loft([{ center: [cx * 0.004, 0.924, 0.105 + cz * 0.004], rx: 0.009, rz: 0.008 }, { center: [cx * 0.024, 0.926, 0.105 + cz * 0.024], rx: 0.0075, rz: 0.0065 }, { center: [cx * 0.042, 0.93, 0.105 + cz * 0.042], rx: 0.011, rz: 0.0095 }, { center: [cx * 0.052, 0.931, 0.105 + cz * 0.052], rx: 0.003, rz: 0.003 }], 0.4, 0, 14), 0xc8cdcf)
-  }
-  chrome(object, turned([[0.014, -0.012], [0.0155, 0], [0.013, 0.01], [0.01, 0.0115]], 24), 0xc4c9cb, [0, 0.926, 0.105])
-  matte(object, turned([[0.0102, 0], [0.0095, 0.0025], [0, 0.0035]], 20), 0x2468b8, [0, 0.9375, 0.105])
+  addFaucet(object, chrome, matte)
   // 管を壁へ留める金具
   chrome(object, new TorusGeometry(0.0185, 0.004, 8, 28), 0x8d9294, [0, 0.8, 0.03], [Math.PI / 2, 0, 0])
   chrome(object, roundedBox([0.012, 0.012, 0.08], 0.003), 0x8d9294, [0, 0.8, -0.02])
@@ -4081,45 +4067,14 @@ function createVegetables(library: SurfaceLibrary): InsertSet {
   const object = createTable(library, library.material('wood', 0x9a7450), 0xa89c80)
   const random = createRandom(67)
   const relief = createRelief(67)
-  const leaf = new MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.55, side: DoubleSide })
   const firm = brush(0.42)
   const wood = library.material('wood', 0xd8b080)
-  // 外の葉が、芯を包むように重なる白菜
+  // 畑の映像（fieldScenes.ts の createCabbageFarm）と同じ白菜
+  const leaf = createLeafMaterial(library)
+  const shapes = [21, 22, 23].map((seed) => createCabbageGeometry(seed, false, 16))
   const addCabbage = (at: Vec3, size: number, turn: number, tilt: number): void => {
-    const cabbage = new Group()
-    // 根元から胴で膨らみ、先は内へ閉じる
-    const belly = (v: number): number => 0.022 + 0.082 * Math.sin(Math.PI * (0.16 + v * 0.74))
-    firm(cabbage, turned([[0, 0.004], [0.045, 0], [0.078, 0.05], [0.092, 0.13], [0.076, 0.23], [0.04, 0.285], [0, 0.295]], 24), (_, y) => new Color(0xe4e6c4).lerp(new Color(0xc4cc70), y * 3))
-    for (let k = 0; k < 13; k++) {
-      const outer = k / 12
-      const a = k * 2.4
-      const [high, spread] = [0.3 + 0.03 * random() - outer * 0.03, 1.1 + outer * 0.5]
-      const blade = sheet(18, 16, [1, 1], 1, (u, v) => {
-        const across = u * 2 - 1
-        // 縁だけが波打つ。葉どうしが突き抜けないよう、外の葉ほど外側を通す
-        const edge = Math.max(Math.abs(across) ** 6, v ** 8)
-        const r = belly(v) + outer * 0.02 + edge * (0.004 + 0.007 * Math.sin(u * 29 + v * 17 + k))
-        const theta = a + across * spread * (0.42 + 0.58 * Math.min(1, v * 2.2)) * (1 - 0.35 * v ** 4)
-        return [Math.sin(theta) * r, high * v * (1 - 0.1 * across * across), Math.cos(theta) * r]
-      })
-      // 太く白い軸から、縁へ向かって緑になる
-      const green = new Color(0x7f9f38).lerp(new Color(0x4c7a2c), outer)
-      const colors = tinted(blade, new Color(0xffffff))
-      const color = colors.getAttribute('color')
-      const uv = colors.getAttribute('uv')
-      for (let i = 0; i < color.count; i++) {
-        const [u, v] = [Math.abs(uv.getX(i) * 2 - 1), uv.getY(i)]
-        const rib = smooth(0.12, 0.5, u + (v - 0.35) * 0.75)
-        const vein = 0.14 * Math.max(0, Math.sin(v * 46 + u * 14)) * rib
-        const tone = new Color(0xeceedc).lerp(green, rib).lerp(new Color(0xdfe6b8), vein)
-        color.setXYZ(i, tone.r, tone.g, tone.b)
-      }
-      addMesh(cabbage, colors, leaf)
-    }
-    cabbage.position.set(...at)
-    cabbage.rotation.set(tilt, turn, 0)
+    const cabbage = addMesh(object, shapes[Math.floor(turn * 10) % shapes.length].clone(), leaf, at, [tilt, turn, 0])
     cabbage.scale.setScalar(size)
-    object.add(cabbage)
   }
   for (let i = 0; i < 6; i++) addCabbage([-0.92 + i * 0.27, 0.02, -0.3 + (i % 2) * 0.04], 1, i * 1.7, -0.12)
   for (let i = 0; i < 4; i++) addCabbage([-0.76 + i * 0.27, 0.02, -0.02 + (i % 2) * 0.03], 0.96, i * 2.3 + 1, -0.1)
@@ -4323,7 +4278,7 @@ const FACTORIES: Readonly<Record<InsertId, (library: SurfaceLibrary) => InsertSe
   ramen: createRamen,
 }
 
-export function createInsertFootage(library: SurfaceLibrary, ids: Iterable<InsertId>): InsertFootage {
+export function createInsertFootage(library: SurfaceLibrary): InsertFootage {
   const scene = new Scene()
   const backdrop = new Color()
   scene.background = backdrop
@@ -4336,7 +4291,9 @@ export function createInsertFootage(library: SurfaceLibrary, ids: Iterable<Inser
   scene.add(fill)
 
   const sets = new Map<InsertId, InsertSet>()
-  for (const id of ids) {
+  const find = (id: InsertId): InsertSet => {
+    const made = sets.get(id)
+    if (made) return made
     const set = FACTORIES[id](library)
     mergeStatic(set.object)
     // 初回撮影の1画角だけで、もう一方の画角に映る物も準備を終えるようにする
@@ -4344,10 +4301,6 @@ export function createInsertFootage(library: SurfaceLibrary, ids: Iterable<Inser
     set.object.visible = false
     scene.add(set.object)
     sets.set(id, set)
-  }
-  const find = (id: InsertId): InsertSet => {
-    const set = sets.get(id)
-    if (!set) throw new Error(`準備されていない差し込み映像: ${id}`)
     return set
   }
 
@@ -4361,6 +4314,7 @@ export function createInsertFootage(library: SurfaceLibrary, ids: Iterable<Inser
     exposure: 1.1,
     saturation: 0.95,
     place: (id) => find(id).place,
+    has: (id) => sets.has(id),
     update(id, order, time, cut) {
       const set = find(id)
       if (set !== shown) {

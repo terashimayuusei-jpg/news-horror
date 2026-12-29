@@ -20,6 +20,7 @@ import {
   SkinnedMesh,
   SRGBColorSpace,
   type Texture,
+  SphereGeometry,
   TorusGeometry,
   Vector3,
 } from 'three/webgpu'
@@ -28,7 +29,9 @@ import { type GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import { bake } from '../../core/profiler.ts'
 import { ANOMALY_TIMING } from '../broadcastConfig.ts'
-import { addMesh, smooth, type Vec3 } from '../kit.ts'
+import { pipe, sheet, turned } from '../../scene/shapes.ts'
+import { addMesh, smooth, type SurfaceLibrary, type Vec3 } from '../kit.ts'
+import { createHead } from './head.ts'
 import type { AnchorModel, AnchorPose, FacelessModel, PedestrianModel } from './people.ts'
 
 /** 外部モデルの人物。public/ からの相対パス。どれも原点は足元、正面は +Z で、骨の初期姿勢に回転はない。 */
@@ -302,15 +305,24 @@ function dye(source: MeshStandardMaterial, { tint, gain }: { tint: number; gain:
   return material
 }
 
-/** 頬から顎と、鼻を広げて別人の顔立ちにする。頭の部品すべてに同じ変形を掛ける。 */
-function reshapeFace(mesh: Mesh): void {
+/** 立っているモデル（振り向く男）の顔が、着席したキャスターの顔からずれている高さと奥行き（m） */
+const STANDING_FACE = { y: 0.16, z: -0.015 } as const
+
+/** 頬から顎と、鼻の幅を広げる割合。負にすると細くなる */
+interface FaceShape {
+  jaw: number
+  nose: number
+}
+
+/** 顎と鼻の幅を変えて、別人の顔立ちにする。頭の部品すべてに同じ変形を掛ける。at は、キャスターの顔からのずれ。 */
+function reshapeFace(mesh: Mesh, at: { y: number; z: number } = { y: 0, z: 0 }, shape: FaceShape = { jaw: COMMENTATOR.jaw, nose: 0.35 }): void {
   mesh.geometry = mesh.geometry.clone()
   const position = mesh.geometry.getAttribute('position')
   for (let i = 0; i < position.count; i++) {
-    const [x, y, z] = [position.getX(i), position.getY(i), position.getZ(i)]
-    const jaw = smooth(1.44, 1.37, y) * smooth(1.29, 1.33, y) * COMMENTATOR.jaw
+    const [x, y, z] = [position.getX(i), position.getY(i) - at.y, position.getZ(i) - at.z]
+    const jaw = smooth(1.44, 1.37, y) * smooth(1.29, 1.33, y) * shape.jaw
     const nose = Math.max(1 - Math.hypot(x / 0.024, (y - 1.405) / 0.022), 0) * smooth(0.12, 0.14, z)
-    position.setXYZ(i, x * (1 + jaw + nose * 0.35), y - nose * 0.003, z)
+    position.setXYZ(i, x * (1 + jaw + nose * shape.nose), y - nose * 0.003 + at.y, z + at.z)
   }
 }
 
@@ -465,6 +477,24 @@ function createArm(character: Character, side: 'Left' | 'Right', elbow: Vec3): (
   }
 }
 
+/** 眼鏡。座標は、着席したキャスターの足元が原点。at は、顔のずれ。 */
+function addGlasses(parent: Group, tint: number, at: { y: number; z: number } = { y: 0, z: 0 }): void {
+  const frame = new MeshStandardMaterial({ color: tint, roughness: 0.35 })
+  const glasses = new Group()
+  glasses.position.set(0, at.y, at.z)
+  parent.add(glasses)
+  for (const side of [-1, 1]) {
+    const rim = addMesh(glasses, new TorusGeometry(0.0235, 0.0017, 10, 40), frame, [side * 0.0325, 1.446, 0.137], [-0.08, side * 0.16, 0])
+    rim.scale.set(1.08, 0.82, 1)
+    // つる: 縁の外側から耳まで
+    const [hinge, ear] = [new Vector3(side * 0.0575, 1.449, 0.133), new Vector3(side * 0.082, 1.452, 0.02)]
+    const temple = addMesh(glasses, new CylinderGeometry(0.0014, 0.0014, hinge.distanceTo(ear), 8), frame, hinge.clone().lerp(ear, 0.5).toArray())
+    temple.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), ear.sub(hinge).normalize())
+    temple.castShadow = false
+  }
+  addMesh(glasses, new CylinderGeometry(0.0015, 0.0015, 0.016, 8), frame, [0, 1.45, 0.1415], [0, 0, Math.PI / 2])
+}
+
 /** 着席した解説者。キャスターのモデルの色と顔立ちを変え、眼鏡と指し棒を持たせる。 */
 export function createLoadedCommentator(): CommentatorModel | null {
   const character = createCharacter('newscaster')
@@ -506,21 +536,11 @@ export function createLoadedCommentator(): CommentatorModel | null {
   }
 
   // 眼鏡は頭の骨の座標に置く
-  const frame = new MeshStandardMaterial({ color: 0x15130f, roughness: 0.35 })
   const glasses = new Group()
   const origin = character.bone('Head').getWorldPosition(new Vector3())
   glasses.position.copy(origin).negate()
   neck.add(glasses)
-  for (const side of [-1, 1]) {
-    const rim = addMesh(glasses, new TorusGeometry(0.0235, 0.0017, 10, 40), frame, [side * 0.0325, 1.446, 0.137], [-0.08, side * 0.16, 0])
-    rim.scale.set(1.08, 0.82, 1)
-    // つる: 縁の外側から耳まで
-    const [hinge, ear] = [new Vector3(side * 0.0575, 1.449, 0.133), new Vector3(side * 0.082, 1.452, 0.02)]
-    const temple = addMesh(glasses, new CylinderGeometry(0.0014, 0.0014, hinge.distanceTo(ear), 8), frame, hinge.clone().lerp(ear, 0.5).toArray())
-    temple.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), ear.sub(hinge).normalize())
-    temple.castShadow = false
-  }
-  addMesh(glasses, new CylinderGeometry(0.0015, 0.0015, 0.016, 8), frame, [0, 1.45, 0.1415], [0, 0, Math.PI / 2])
+  addGlasses(glasses, 0x15130f)
 
   const reachTo = createArm(character, 'Left', [0.55, -1, -0.25])
   const hand = character.bone('LeftHand')
@@ -831,5 +851,278 @@ export function createLoadedShade(light?: PointLight): ShadeModel | null {
     hang: (seconds) => pose('Idle', seconds, true, 0, 0),
     walk: (walked) => pose('Walk', (walked / CHARACTERS.shadeStride) * 0.9, true, 0, 0),
     stare: (seconds, mouth) => pose('Stare', seconds, false, MathUtils.clamp(seconds - 1, 0, 1), mouth),
+  }
+}
+
+type Dye = Parameters<typeof dye>[1]
+type Hand = { at: Vec3; aim: Vec3 }
+
+interface IntervieweeLook {
+  coat: Dye
+  trousers: Dye
+  hair: Dye
+  /** null なら、首元を布で隠してネクタイを見せない */
+  tie: Dye | null
+  brow: number
+  skin: number
+  /** 頭の幅・高さ・奥行きの倍率 */
+  headScale: Vec3
+  face: FaceShape
+  hat: { shape: 'cap' | 'knit' | 'helmet'; tint: number } | null
+  /** 首に巻く手拭いや襟巻きの色 */
+  scarf: number | null
+  /** 眼鏡の縁の色 */
+  glasses: number | null
+  /** 左右の手首の位置と、指先の向く先。null なら腕を下ろす */
+  hands: readonly [left: Hand, right: Hand] | null
+}
+
+/** 振り向く男のモデルを作り替えた、取材に答える人の見た目。同じ顔に見えないよう、顔立ち・髪・被り物を変える。 */
+const INTERVIEWEES = {
+  farmer: {
+    coat: { tint: 0x6f8a72, gain: 11 },
+    trousers: { tint: 0x3a4152, gain: 5 },
+    hair: { tint: 0x9a9790, gain: 4 },
+    tie: null,
+    brow: 0x6a645c,
+    skin: 0xf6d9c2,
+    headScale: [1.04, 0.97, 1.02],
+    face: { jaw: COMMENTATOR.jaw, nose: 0.35 },
+    hat: { shape: 'cap', tint: 0x35506e },
+    scarf: 0xdcdcd2,
+    glasses: null,
+    hands: [{ at: [0.15, 1.01, 0.2], aim: [0.06, 0.985, 0.36] }, { at: [-0.15, 1.02, 0.2], aim: [-0.06, 0.995, 0.36] }],
+  },
+  librarian: {
+    coat: { tint: 0x4c5c70, gain: 9 },
+    trousers: { tint: 0x3c3a3c, gain: 5 },
+    hair: { tint: 0x4a3a2e, gain: 3.2 },
+    tie: { tint: 0x2f5a48, gain: 2.4 },
+    brow: 0x3e342c,
+    skin: 0xf2dccd,
+    headScale: [0.95, 1.03, 0.99],
+    face: { jaw: -0.1, nose: -0.12 },
+    hat: null,
+    scarf: null,
+    glasses: 0x2a211c,
+    hands: [{ at: [0.135, 1.02, 0.2], aim: [0.02, 1, 0.32] }, { at: [-0.135, 1.04, 0.2], aim: [-0.02, 1.02, 0.32] }],
+  },
+  innkeeper: {
+    coat: { tint: 0x9a5a34, gain: 10 },
+    trousers: { tint: 0x46443c, gain: 5 },
+    hair: { tint: 0xd8d6d0, gain: 5.5 },
+    tie: null,
+    brow: 0xb8b2a8,
+    skin: 0xf0c8b2,
+    headScale: [1.07, 0.98, 1.04],
+    face: { jaw: 0.24, nose: 0.6 },
+    hat: { shape: 'knit', tint: 0x7e2f34 },
+    scarf: 0x4a5a72,
+    glasses: null,
+    hands: null,
+  },
+  plumber: {
+    coat: { tint: 0x5f7f9c, gain: 10 },
+    trousers: { tint: 0x3c4a5c, gain: 6 },
+    hair: { tint: 0x2a2624, gain: 2.6 },
+    tie: null,
+    brow: 0x2c2622,
+    skin: 0xffdcc4,
+    headScale: [1, 1, 1],
+    face: { jaw: 0.04, nose: 0.1 },
+    hat: { shape: 'helmet', tint: 0xf0efe8 },
+    scarf: 0x8fa3b4,
+    glasses: null,
+    hands: [{ at: [0.19, 1.05, 0.2], aim: [0.12, 1.03, 0.36] }, { at: [-0.19, 1.06, 0.2], aim: [-0.12, 1.04, 0.36] }],
+  },
+} as const satisfies Record<string, IntervieweeLook>
+
+export type IntervieweeId = keyof typeof INTERVIEWEES
+
+export interface IntervieweeModel {
+  /** 原点は足元、正面は +Z */
+  object: Group
+  /** 両手で持つ物の置き場所。胸の前にある */
+  held: Group
+  setPose(pose: { breath: number; blink: number; mouth: number; smile: number; nod: number; turn: number; gaze: number }): void
+}
+
+/** 頭に載る半球。前が立ち上がる。size は幅・高さ・奥行きの半分、ridges は縦の継ぎ目や畝の数と深さ */
+function createDome([w, h, d]: Vec3, ridges: { count: number; depth: number; sharp: number }): BufferGeometry {
+  const crown = new SphereGeometry(1, 48, 18, 0, Math.PI * 2, 0, Math.PI / 2)
+  const dome = crown.getAttribute('position')
+  for (let i = 0; i < dome.count; i++) {
+    const [x, y, z] = [dome.getX(i), dome.getY(i), dome.getZ(i)]
+    const seam = 1 - ridges.depth * Math.exp(-((Math.sin(Math.atan2(x, z) * (ridges.count / 2)) / ridges.sharp) ** 2))
+    const wide = (1 - y ** 5 * 0.1) * seam
+    dome.setXYZ(i, x * w * wide, (y ** 0.8 + 0.1 * Math.max(z, 0) * y) * h * seam, z * d * wide)
+  }
+  crown.computeVertexNormals()
+  return crown
+}
+
+/** 前へ伸びて、両端が下がるつば。裏からも見えるよう、2枚重ねる。 */
+function addBrim(parent: Group, material: Material, { radius, depth, at: [baseY, baseZ], long }: { radius: number; depth: number; at: readonly [number, number]; long: number }): void {
+  const brim = (lift: number): BufferGeometry =>
+    sheet(20, 6, [0.2, 0.08], 0.2, (u, v) => {
+      const a = (u - 0.5) * 2.1
+      const reach = v * long * Math.cos(a) ** 0.6
+      return [Math.sin(a) * (radius + reach * 0.25), baseY - Math.sin(a) ** 2 * 0.02 - reach * 0.36 + lift, baseZ + Math.cos(a) * depth + reach]
+    })
+  addMesh(parent, brim(0), material)
+  addMesh(parent, brim(-0.003).setIndex(Array.from(brim(0).getIndex()?.array ?? []).reverse()), material)
+}
+
+/** 帽子。座標は、立っているモデルの足元が原点。 */
+function addHat(parent: Group, library: SurfaceLibrary, { shape, tint }: NonNullable<IntervieweeLook['hat']>): void {
+  if (shape === 'cap') {
+    // 天井は平たく、6枚の布の継ぎ目が、縦に走る
+    const cloth = library.material('cloth', tint)
+    addMesh(parent, createDome([0.1, 0.095, 0.124], { count: 6, depth: 0.018, sharp: 0.12 }), cloth, [0, 1.655, 0.006], [-0.06, 0, 0])
+    addMesh(parent, turned([[0, 0.003], [0.007, 0.002], [0.009, -0.002]], 14), cloth, [0, 1.754, 0])
+    addBrim(parent, cloth, { radius: 0.101, depth: 0.126, at: [1.664, 0.008], long: 0.075 })
+    return
+  }
+  if (shape === 'knit') {
+    // 縦の畝と、折り返した縁
+    const wool = library.material('knit', tint)
+    addMesh(parent, createDome([0.099, 0.118, 0.12], { count: 30, depth: 0.02, sharp: 0.6 }), wool, [0, 1.655, 0.004], [-0.1, 0, 0])
+    addMesh(parent, sheet(90, 8, [0.7, 0.07], 0.2, (u, v) => {
+      const a = u * Math.PI * 2
+      const swell = 0.006 + 0.009 * Math.sin(v * Math.PI) + 0.0022 * Math.sin(a * 30)
+      return [Math.sin(a) * (0.099 + swell), 1.635 + v * 0.052 + 0.012 * Math.cos(a), 0.004 + Math.cos(a) * (0.12 + swell)]
+    }), wool)
+    return
+  }
+  // 作業用のヘルメット。頭頂から前後へ走る溝と、短いつば、顎の紐
+  const shell = library.material('paintedMetal', tint, 0.5)
+  addMesh(parent, createDome([0.112, 0.118, 0.137], { count: 6, depth: -0.022, sharp: 0.2 }), shell, [0, 1.65, 0.002], [-0.05, 0, 0])
+  addMesh(parent, turned([[0.985, -0.006], [1.02, -0.004], [1.02, 0.004], [0.985, 0.006]], 48).scale(0.114, 1, 0.139), shell, [0, 1.652, 0.002], [-0.05, 0, 0])
+  addBrim(parent, shell, { radius: 0.112, depth: 0.134, at: [1.652, 0.004], long: 0.042 })
+  const strap = new MeshStandardMaterial({ color: 0x23272c, roughness: 0.8 })
+  // 耳の前を通り、頬に沿って、顎の下で留まる
+  addMesh(parent, pipe([[-0.088, 1.655, 0.012], [-0.083, 1.6, 0.018], [-0.071, 1.545, 0.034], [-0.042, 1.5, 0.066], [0, 1.487, 0.082], [0.042, 1.5, 0.066], [0.071, 1.545, 0.034], [0.083, 1.6, 0.018], [0.088, 1.655, 0.012]], 0.0036, 48, 6), strap)
+}
+
+/** 首に巻いて、前で両端を垂らした布。上着の合わせ目を覆う。 */
+function addScarf(parent: Group, cloth: Material): void {
+  addMesh(parent, sheet(48, 8, [0.5, 0.07], 0.2, (u, v) => {
+    const a = u * Math.PI * 2
+    const fold = Math.sin(v * Math.PI)
+    const front = Math.max(Math.cos(a), 0)
+    const r = 0.068 + fold * 0.02 + 0.004 * Math.sin(a * 9 + v * 7)
+    return [Math.sin(a) * r * 1.02, 1.425 + v * 0.055 - front * 0.035 + 0.004 * Math.sin(a * 5), -0.022 + Math.cos(a) * r * 1.02 + front * 0.012]
+  }), cloth)
+  for (const side of [-1, 1]) {
+    addMesh(parent, sheet(10, 14, [0.1, 0.26], 0.2, (u, v) => {
+      const across = (u - 0.5) * (0.05 + v * 0.045)
+      const pleat = 0.005 * Math.sin(u * 11 + side) * (1 - v * 0.4)
+      return [side * (0.018 + v * 0.03) + across, 1.44 - v * 0.24, 0.066 + 0.062 * smooth(0, 0.45, v) - Math.abs(across) * 0.25 + pleat + side * 0.003]
+    }), cloth)
+  }
+}
+
+/** 取材に答える人。読み込めなければ null。 */
+export function createInterviewee(library: SurfaceLibrary, id: IntervieweeId): IntervieweeModel | null {
+  const character = createCharacter('turningMan')
+  if (!character) return null
+  const look: IntervieweeLook = INTERVIEWEES[id]
+  const object = new Group()
+  object.add(character.root)
+  const reach = (['Left', 'Right'] as const).map((side) => createArm(character, side, [side === 'Left' ? 0.8 : -0.8, -1, -0.5]))
+  const neck = character.pivot('Head')
+  neck.scale.set(...look.headScale)
+  for (const mesh of character.meshes) {
+    const [material] = [mesh.material].flat()
+    if (!(material instanceof MeshStandardMaterial)) continue
+    const { name } = material
+    if (name === 'coat' || name === 'trousers' || name === 'hair') mesh.material = dye(material, look[name])
+    if (name === 'brow' || name === 'skin') {
+      const painted = material.clone()
+      painted.color.set(look[name])
+      mesh.material = painted
+    }
+    if (['brow', 'hair', 'teeth', 'tongue'].includes(name) || (name === 'skin' && mesh.morphTargetInfluences !== undefined)) reshapeFace(mesh, STANDING_FACE, look.face)
+    if (name === 'tie') {
+      if (look.tie) mesh.material = dye(material, look.tie)
+      else mesh.visible = false
+    }
+  }
+
+  // 被り物と眼鏡は、頭の骨の座標に置く
+  const worn = new Group()
+  worn.position.copy(character.bone('Head').getWorldPosition(new Vector3())).negate()
+  neck.add(worn)
+  if (look.hat) addHat(worn, library, look.hat)
+  if (look.glasses !== null) addGlasses(worn, look.glasses, STANDING_FACE)
+  if (look.scarf !== null) addScarf(object, library.material('cloth', look.scarf))
+
+  const held = new Group()
+  held.position.set(0, 1, 0.225)
+  held.rotation.x = -0.12
+  object.add(held)
+  look.hands?.forEach(({ at, aim }, i) => reach[i](at, aim))
+  return {
+    object,
+    held,
+    setPose({ breath, blink, mouth, smile, nod, turn, gaze }) {
+      character.root.position.y = breath * 0.0022
+      neck.rotation.set(nod, turn, turn * 0.25)
+      setEyes(character, blink, gaze, 0)
+      character.setMorph('jawOpen', mouth * CHARACTERS.speechJaw)
+      character.setMorph('mouthFunnel', mouth * CHARACTERS.speechFunnel)
+      character.setMorph('mouthSmileLeft', smile)
+      character.setMorph('mouthSmileRight', smile)
+      character.setMorph('mouthSmile', smile)
+    },
+  }
+}
+
+/** ANM-69: 棚の奥から覗く顔の、血の気のない肌 */
+export const SHELF_PALLOR: Dye = { tint: 0xc8cbc4, gain: 2.1 }
+
+export interface BuriedHead {
+  /** 原点は首の切れ目、顔は +Z */
+  object: Group
+  /** blink は1で目を閉じ、負で見開く。gaze・gazeY は瞳の向き（-1〜1）、mouth は口の開き */
+  setPose(pose: { blink: number; gaze: number; gazeY: number; mouth: number }): void
+}
+
+/** ANM-68・ANM-69: 髪のない首。pallor を渡すと、肌の色みを抜いて染める。読み込めなければ、仮の頭になる。 */
+export function createBuriedHead(library: SurfaceLibrary, pallor?: Dye): BuriedHead {
+  const object = new Group()
+  const character = createCharacter('turningMan')
+  if (!character) {
+    const head = createHead(library, true, 64)
+    head.group.position.y = 0.12
+    object.add(head.group)
+    return { object, setPose: ({ blink, gaze, gazeY, mouth }) => head.setExpression({ blink, gaze, gazeY, mouth, warp: 0 }) }
+  }
+  for (const mesh of character.meshes) {
+    const [material] = [mesh.material].flat()
+    if (!SHADOWLESS.has(material.name) && !(material.name === 'skin' && mesh.morphTargetInfluences !== undefined)) mesh.removeFromParent()
+    else if (material.name === 'button') mesh.removeFromParent()
+    else if (material.name === 'skin' && material instanceof MeshStandardMaterial) {
+      // 血の気の引いた肌
+      const pale = pallor ? dye(material, pallor) : material.clone()
+      if (!pallor) pale.color.set(0xc3cdb0)
+      pale.roughness *= 0.8
+      mesh.material = pale
+    }
+    // 範囲を測るとき、全頂点を骨で動かして数えずに済ませる
+    if (mesh instanceof SkinnedMesh) {
+      mesh.boundingBox = new Box3().setFromArray(Float32Array.from({ length: mesh.geometry.getAttribute('position').count * 3 }, (_, i) => mesh.geometry.getAttribute('position').getComponent(Math.floor(i / 3), i % 3)))
+    }
+  }
+  character.root.position.set(0, -1.425, -0.018)
+  object.add(character.root)
+  return {
+    object,
+    setPose({ blink, gaze, gazeY, mouth }) {
+      setEyes(character, blink, gaze, gazeY)
+      character.setMorph('jawOpen', mouth * 0.7)
+      character.setMorph('mouthFunnel', mouth * 0.3)
+      character.setMorph('browInnerUp', 0.4)
+    },
   }
 }

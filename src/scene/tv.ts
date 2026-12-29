@@ -17,13 +17,16 @@ import {
   SpotLight,
   type Texture,
   TorusGeometry,
+  Vector3,
 } from 'three/webgpu'
+import type { Rect } from '../broadcast/tvCanvas.ts'
 import { float, mix, rotate, step, texture, uniform, uv, vec2 } from 'three/tsl'
 import { QUALITY } from '../broadcast/broadcastConfig.ts'
 import { addMesh, mergeStatic } from '../broadcast/kit.ts'
 import { ROOM } from './room.ts'
 import type { RoomSurfaces } from './roomSurfaces.ts'
 import { roundedBox, turned } from './shapes.ts'
+import { TOPPLED, toppleLevel } from './wreck.ts'
 
 const TV = {
   screenWidth: 1.36,
@@ -54,8 +57,10 @@ export interface Tv {
   isInView(camera: PerspectiveCamera): boolean
   /** 正面から見たとき、画面が何 px の幅に映るか。viewHeight は描画先の高さ（px） */
   widthOnView(camera: PerspectiveCamera, viewHeight: number): number
-  /** power は画面が部屋を照らす強さ、handprints は画面に付いた手形の濃さ（いずれも 0〜1） */
-  update(elapsedSeconds: number, power: number, handprints: number): void
+  /** 画面が、いま映像のどこに映っているか（左上を原点とし、幅と高さを1とした割合） */
+  boundsOnView(camera: PerspectiveCamera): Rect
+  /** power は画面が部屋を照らす強さ、handprints は画面に付いた手形の濃さ（いずれも 0〜1）、wreck は部屋の物が飛び散り始めてからの秒数 */
+  update(elapsedSeconds: number, power: number, handprints: number, wreck: number | null): void
 }
 
 /** 画面の外側に付く手形（画面の UV。左下が原点）。文字を読む邪魔にならない位置に置く。 */
@@ -177,7 +182,27 @@ export function createTv(scene: Scene, picture: Texture, handprint: Texture, { p
       const distance = camera.position.z - screen.position.z
       return (TV.screenWidth / (2 * distance * Math.tan((camera.fov * Math.PI) / 360))) * viewHeight
     },
-    update(elapsedSeconds, power, handprints) {
+    boundsOnView(camera) {
+      camera.updateMatrixWorld()
+      screen.updateWorldMatrix(true, false)
+      const { width, height } = screen.geometry.parameters
+      const corners = [-0.5, 0.5].flatMap((x) =>
+        [-0.5, 0.5].map((y) => screen.localToWorld(new Vector3(x * width, y * height, 0)).project(camera)),
+      )
+      const xs = corners.map(({ x }) => (x + 1) / 2)
+      const ys = corners.map(({ y }) => (1 - y) / 2)
+      const [x, y] = [Math.min(...xs), Math.min(...ys)]
+      return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y }
+    },
+    update(elapsedSeconds, power, handprints, wreck) {
+      // 飛び散った後は、TV が斜めを向き、左のスピーカーが倒れている。画面も音も、指摘できるまま残す
+      const toppled = toppleLevel(wreck)
+      const yaw = toppled * TOPPLED.tv
+      object.rotation.y = yaw
+      object.position.set(-Math.sin(yaw) * TV.centerZ, 0, (1 - Math.cos(yaw)) * TV.centerZ)
+      const [shiftX, shiftY] = TOPPLED.speakerShift
+      speakers[0].rotation.z = toppled * TOPPLED.speaker
+      speakers[0].position.set(-TV.speakerX + shiftX * toppled, ROOM.standHeight + 0.17 + shiftY * toppled, TV.centerZ)
       grime.value = handprints
       lit.value = power
       pilot.color.copy(power > 0 ? lampOn : lampOff)

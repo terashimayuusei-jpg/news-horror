@@ -1,5 +1,5 @@
 import type { HauntId, WorldOmen } from '../anomaly/anomalies.ts'
-import { type Atmosphere, type Ending, ESCALATION, hasOmen, TIMELINE } from '../anomaly/escalation.ts'
+import { type Atmosphere, type Ending, ESCALATION, footprintCount, hasOmen, TIMELINE } from '../anomaly/escalation.ts'
 import { ANCHOR_MOTION, ANOMALY_TIMING } from '../broadcast/broadcastConfig.ts'
 import { cutAt, smooth } from '../broadcast/kit.ts'
 import type { SceneId } from '../broadcast/newsFeed.ts'
@@ -63,6 +63,14 @@ export const SOUND = {
   whisperEar: 0.4,
   /** ANM-25 の後、ベッドの下から聞こえる息と衣擦れ */
   underBed: 0.3,
+  /** ANM-66 の後の窓の外の咳と、ANM-67 の後の玄関の外の鳴き声。鳴き声は、番組の中と放置の瞬間にも使う倍率 */
+  cough: 0.16,
+  mew: 0.42,
+  /** ANM-68 の後、枕の上の葉が擦れる音 */
+  cabbage: 0.16,
+  /** ANM-69 の後、棚の奥で紙が擦れる音と、ANM-70 の後、天井を近づいてくる足音 */
+  shelf: 0.13,
+  footstep: 0.3,
   /** ANM-30 の後、窓の外から戻ってくる笑い声 */
   laughter: 0.1,
 } as const
@@ -77,6 +85,10 @@ const FIELD_AMBIENCE: Readonly<Record<SceneId, readonly [frequency: number, leve
   highway: [320, 1.3],
   river: [900, 1.3],
   station: [520, 0.6],
+  cabbageField: [1500, 0.7],
+  library: [240, 0.35],
+  highland: [780, 0.85],
+  backyard: [1100, 0.6],
 }
 
 /** 声に聞こえるための母音の共鳴（Hz）。あ・い・う・え・お */
@@ -550,6 +562,64 @@ function laugh({ tone, burst }: Graph, { bus = 'room', gain, pitch, delay = 0, p
   }
 }
 
+interface VoiceOptions {
+  bus?: Bus
+  gain: number
+  pitch: number
+  delay?: number
+  pan?: number
+}
+
+/** 猫を真似た人の声。「に」で細く入り、「ゃあ」で口が開いて、尻すぼみに下がる。 */
+function mew({ tone, burst }: Graph, { bus = 'room', gain, pitch, delay = 0, pan = 0 }: VoiceOptions): void {
+  const open = delay + 0.24
+  tone({ bus, type: 'sawtooth', from: pitch * 1.02, to: pitch * 1.34, attack: 0.07, seconds: 0.32, gain: gain * 0.7, delay, pan, lowpass: 620 })
+  burst({ bus, filter: 'bandpass', from: 2250, to: 1500, q: 7, attack: 0.05, seconds: 0.3, gain: gain * 0.3, delay, pan })
+  // 2つの高さをわずかにずらし、喉の掠れを出す
+  for (const [detune, level] of [[1, 1], [1.013, 0.55]] as const) {
+    tone({ bus, type: 'sawtooth', from: pitch * 1.34 * detune, to: pitch * 0.82 * detune, attack: 0.09, hold: 0.42, seconds: 1.05, gain: gain * level, delay: open, pan, lowpass: 1350 })
+  }
+  burst({ bus, filter: 'bandpass', from: 1250, to: 820, q: 6, attack: 0.1, seconds: 0.95, gain: gain * 0.75, delay: open, pan })
+  burst({ bus, filter: 'bandpass', from: 2700, to: 2200, q: 5, attack: 0.1, seconds: 0.8, gain: gain * 0.22, delay: open, pan })
+}
+
+/** 厚い葉どうしが擦れ、軋む音。 */
+function rustle({ burst }: Graph, { bus = 'room', gain, pitch, delay = 0, pan = 0 }: VoiceOptions): void {
+  for (let i = 0; i < 6; i++) {
+    const at = delay + i * 0.085 + random01(pitch + i * 3) * 0.05
+    burst({ bus, filter: 'bandpass', from: pitch * (2.4 + random01(pitch * 2 + i)), to: pitch * 1.7, q: 1.6, attack: 0.02, seconds: 0.13, gain: gain * (0.5 + random01(i * 7 + pitch) * 0.5), delay: at, pan })
+  }
+  burst({ bus, filter: 'bandpass', from: pitch * 0.9, to: pitch * 1.25, q: 9, attack: 0.05, seconds: 0.22, gain: gain * 0.6, delay: delay + 0.32, pan })
+}
+
+/** 厚い本の頁がめくられ、背が板を擦る音。 */
+function shuffleBooks({ tone, burst }: Graph, { bus = 'room', gain, pitch, delay = 0, pan = 0 }: VoiceOptions): void {
+  for (let i = 0; i < 3; i++) {
+    burst({ bus, filter: 'highpass', from: pitch * 1.9, to: pitch * 3.4, attack: 0.03, seconds: 0.12, gain: gain * (0.35 + random01(pitch + i) * 0.3), delay: delay + i * 0.13, pan })
+  }
+  burst({ bus, filter: 'bandpass', from: pitch * 0.5, to: pitch * 0.32, q: 1.6, attack: 0.12, seconds: 0.5, gain, delay: delay + 0.32, pan })
+  tone({ bus, from: 128, to: 74, attack: 0.003, seconds: 0.13, gain: gain * 0.8, delay: delay + 0.8, pan })
+}
+
+/** 濡れた素足が、板に貼り付いて離れる音。seed で1歩ごとに変える。 */
+function wetStep({ tone, burst }: Graph, gain: number, seed: number, delay = 0, pan = 0): void {
+  tone({ from: 116 + random01(seed) * 24, to: 56, attack: 0.002, seconds: 0.13, gain, delay, pan })
+  burst({ filter: 'lowpass', from: 1500, to: 380, attack: 0.002, seconds: 0.09, gain: gain * 0.9, delay, pan })
+  burst({ filter: 'bandpass', from: 850, to: 2300, q: 3, attack: 0.03, seconds: 0.09, gain: gain * 0.35, delay: delay + 0.15, pan })
+}
+
+/** 1人分の咳。2〜3回続けて咳き込む。 */
+function cough({ tone, burst }: Graph, { gain, pitch, delay = 0, pan = 0 }: VoiceOptions): void {
+  const count = 2 + Math.floor(random01(pitch * 1.7) * 2)
+  for (let i = 0; i < count; i++) {
+    const at = delay + i * (0.27 + random01(pitch * 3) * 0.08)
+    const level = gain * (1 - i * 0.22)
+    burst({ filter: 'bandpass', from: 1150, to: 520, q: 1.3, attack: 0.006, seconds: 0.17, gain: level, delay: at, pan })
+    burst({ filter: 'highpass', from: 2400, attack: 0.004, seconds: 0.05, gain: level * 0.25, delay: at, pan })
+    tone({ type: 'sawtooth', from: pitch * 1.25, to: pitch * 0.7, attack: 0.012, seconds: 0.15, gain: level * 0.6, delay: at + 0.015, pan, lowpass: 820 })
+  }
+}
+
 /** 季節外れのウグイス。 */
 function warble({ tone }: Graph, gain: number, delay = 0, bus: Bus = 'room', pan = 0): void {
   tone({ bus, from: 1580, attack: 0.5, seconds: 0.95, gain, delay, pan })
@@ -718,6 +788,48 @@ const RELAY_CUES: Partial<Record<TvEffect, readonly RelayCue[]>> = {
       }
     }),
   ],
+  // 見出しが書き換わる音と、どこかの家で物が動く音
+  poltergeistNews: [
+    ...every(ANOMALY_TIMING.headlineDelay, ANOMALY_TIMING.headlineDelay + ANOMALY_TIMING.headlineSeconds, 0.07, ({ burst }, i) =>
+      burst({ bus: 'tv', filter: 'bandpass', from: 1700 + random01(i) * 2200, q: 5, attack: 0.001, seconds: 0.04, gain: 0.45 }),
+    ),
+    ...every(5, 17, 2.6, ({ tone, burst }, i) => {
+      for (let k = 0; k < 6; k++) burst({ bus: 'tv', filter: 'bandpass', from: 1500 + random01(i * 7 + k) * 1900, q: 7, attack: 0.001, seconds: 0.045, gain: 0.14 + i * 0.03, delay: k * 0.09 })
+      tone({ bus: 'tv', from: 230, to: 172, attack: 0.003, seconds: 0.14, gain: 0.25 + i * 0.05, delay: 0.62 })
+    }),
+  ],
+  // 本が擦れる音に、押し殺した息が混じり、やがて口だけの囁きになる
+  shelfFace: [
+    ...every(1.4, 17, 3.7, (graph, i) => shuffleBooks(graph, { bus: 'tv', gain: 0.26 + i * 0.03, pitch: 1500 + random01(i) * 400 })),
+    ...every(ANOMALY_TIMING.peekSpeak, 17, 0.34, ({ burst }, i) => {
+      const [low, high] = VOWELS[Math.floor(random01(i * 7) * VOWELS.length)]
+      burst({ bus: 'tv', filter: 'bandpass', from: low * 1.5, to: high, q: 4, attack: 0.06, seconds: 0.26, gain: 0.2 })
+    }),
+  ],
+  // 裸足が、雪を踏み抜いて近づいてくる
+  snowFootprints: every(0, 17.4, ANOMALY_TIMING.footstepSeconds, ({ burst }, i) => {
+    const gain = 0.16 + i * 0.009
+    burst({ bus: 'tv', filter: 'bandpass', from: 1300 + random01(i) * 500, to: 620, q: 0.9, attack: 0.02, seconds: 0.17, gain })
+    burst({ bus: 'tv', filter: 'highpass', from: 3400, attack: 0.05, seconds: 0.12, gain: gain * 0.5, delay: 0.07 })
+  }),
+  // 蛇口の奥で水が詰まり、濡れた束がずるりと出てくる
+  drainHair: [
+    ...every(0.8, 17, 1.15, ({ tone }, i) => {
+      const from = 540 + random01(i) * 220
+      tone({ bus: 'tv', from, to: from * 2, attack: 0.004, seconds: 0.09, gain: 0.2 })
+    }),
+    ...every(1.8, 17, 2.7, ({ tone, burst }, i) => {
+      burst({ bus: 'tv', filter: 'bandpass', from: 520, to: 1250, q: 2.4, attack: 0.4, seconds: 0.95, gain: 0.3 + i * 0.04 })
+      for (let k = 0; k < 5; k++) tone({ bus: 'tv', from: 150 + random01(i * 5 + k) * 90, to: 330, attack: 0.01, seconds: 0.08, gain: 0.14 + i * 0.02, delay: 0.2 + k * 0.15 })
+    }),
+  ],
+  // 葉が内側から押されて擦れ、奥で息が漏れる
+  cabbageHead: [
+    ...every(2.6, 17, 2.9, (graph, i) => rustle(graph, { bus: 'tv', gain: 0.34 + i * 0.05, pitch: 820 + random01(i) * 160 })),
+    ...every(7.6, 17, 3.1, ({ burst }) => burst({ bus: 'tv', filter: 'bandpass', from: 640, to: 420, q: 1.4, attack: 0.5, seconds: 1.4, gain: 0.3 })),
+  ],
+  // 写真の人物が、小さく鳴く
+  humanPhoto: every(3.4, 17, 4.6, (graph, i) => mew(graph, { bus: 'tv', gain: 0.07 + i * 0.03, pitch: 176 })),
   // 地鳴りが先に届き、揺れる物が鳴る
   futureDisaster: every(3, 17, 3.4, ({ tone, burst }, i) => {
     tone({ bus: 'tv', type: 'sawtooth', from: 176, to: 190, attack: 1.4, seconds: 3, gain: 0.1 + i * 0.03, lowpass: 420 })
@@ -866,6 +978,16 @@ function playOmen(graph: Graph, omen: WorldOmen): void {
     }
     return
   }
+  if (omen === 'cough') {
+    // 1人の咳が大勢へ広がり、明かりが消えるにつれて減っていく。最後に1人だけ残る
+    for (let i = 0; i < 34; i++) {
+      const delay = 0.35 + (i / 34) * 3 + random01(i) * 0.14
+      const crowd = Math.sin(((i + 2) / 37) * Math.PI)
+      cough(graph, { gain: 0.1 + 0.34 * crowd * random01(i * 5), pitch: 105 + random01(i * 3) * 130, delay, pan: 0.35 + random01(i * 7) * 0.6 })
+    }
+    cough(graph, { gain: 0.3, pitch: 118, delay: 3.75, pan: 0.6 })
+    return
+  }
   if (omen === 'moon') {
     // 大きすぎる物が、音もなく空気を押してくる。引き寄せられた海が、遠くで鳴る
     const { flash } = TIMELINE.omen
@@ -927,6 +1049,43 @@ function playHaunt(graph: Graph, haunt: HauntId): void {
     // 床板が一度だけ鳴り、布が擦れる
     tone({ type: 'sawtooth', from: 82, to: 118, attack: 0.15, seconds: 0.5, gain: 0.2, delay: 0.35, pan: -0.75, lowpass: 900 })
     burst({ filter: 'bandpass', from: 1500, to: 700, q: 0.7, attack: 0.2, seconds: 0.7, gain: 0.35, delay: 0.7, pan: -0.75 })
+  } else if (haunt === 'poltergeist') {
+    const { rise, slam } = TIMELINE.poltergeist
+    // 机の上の物が小刻みに鳴り、浮き上がると音が止む
+    for (let i = 0; i < 20; i++) burst({ filter: 'bandpass', from: 1500 + random01(i * 3) * 2600, q: 8, attack: 0.001, seconds: 0.045, gain: 0.12 + i * 0.012, delay: rise * 0.3 + i * 0.045, pan: 0.3 })
+    tone({ type: 'sawtooth', from: 48, to: 96, attack: slam - rise, seconds: slam - rise + 0.02, gain: 0.3, delay: rise, lowpass: 380 })
+    // 一斉に叩きつけられる
+    tone({ from: 98, to: 31, attack: 0.002, seconds: 0.9, gain: 1.3, delay: slam })
+    burst({ filter: 'highpass', from: 900, to: 3800, attack: 0.05, seconds: 0.36, gain: 0.7, delay: slam, pan: 0.55 })
+    for (const [i, [at, pan]] of ([[0.2, 0.7], [0.3, -0.6], [0.42, -0.5], [0.5, 0.6], [0.62, -0.7], [0.78, 0.2], [1, 0.65]] as const).entries()) {
+      const level = 1 - i * 0.1
+      tone({ from: 190 - i * 9, to: 70, attack: 0.002, seconds: 0.2, gain: level * 0.8, delay: slam + at, pan })
+      burst({ filter: 'bandpass', from: 1700 + random01(i) * 900, to: 420, q: 0.8, attack: 0.001, seconds: 0.18, gain: level, delay: slam + at, pan })
+    }
+    // 缶が背後の床を転がる
+    for (let i = 0; i < 11; i++) tone({ type: 'triangle', from: 1450 + random01(i) * 700, to: 1100, attack: 0.001, seconds: 0.07, gain: 0.22 * (1 - i / 12), delay: slam + 0.45 + i * 0.1 + (i / 11) ** 2 * 0.3, pan: 0.2 })
+  } else if (haunt === 'mewing') {
+    const { calls, scratches, knob } = TIMELINE.mewing
+    for (const [i, delay] of calls.entries()) mew(graph, { gain: SOUND.mew * (0.6 + i * 0.35), pitch: 172, delay, pan: 0.1 })
+    // 爪で、ドアの下を引っかく
+    for (const [i, delay] of scratches.entries()) burst({ filter: 'bandpass', from: 2900 - i * 250, to: 1500, q: 2.2, attack: 0.02, seconds: 0.17, gain: 0.7, delay })
+    burst({ filter: 'bandpass', from: 2100, q: 5, attack: 0.002, seconds: 0.05, gain: 0.35, delay: knob + 0.05 })
+  } else if (haunt === 'cabbage') {
+    // 重い物が枕に沈み、葉が擦れる。目が開くと、音が止む
+    const { thump, look, open } = TIMELINE.cabbage
+    tone({ from: 92, to: 44, attack: 0.004, seconds: 0.26, gain: 0.9, delay: thump, pan: -0.7 })
+    burst({ filter: 'lowpass', from: 900, to: 260, attack: 0.004, seconds: 0.2, gain: 0.7, delay: thump, pan: -0.7 })
+    for (const [i, delay] of [thump + 0.12, look + 0.7].entries()) rustle(graph, { gain: 0.8 - i * 0.2, pitch: 780 + i * 90, delay, pan: -0.6 })
+    for (const from of [311, 329]) tone({ from, to: from * 0.97, attack: 0.02, seconds: 1.5, gain: 0.16, delay: open, pan: -0.4 })
+  } else if (haunt === 'shelfFace') {
+    // 台の下で箱が擦れ、目が開くと、部屋の音が遠のく
+    const { stir, look, open } = TIMELINE.shelfFace
+    for (const [i, delay] of [stir, look + 0.55].entries()) shuffleBooks(graph, { gain: 0.75 - i * 0.2, pitch: 1300 + i * 260, delay, pan: -0.2 })
+    burst({ filter: 'bandpass', from: 1500, to: 620, q: 1.1, attack: 0.25, seconds: 1, gain: 0.42, delay: open, pan: -0.15 })
+    for (const from of [277, 294]) tone({ from, to: from * 0.96, attack: 0.02, seconds: 1.6, gain: 0.17, delay: open, pan: -0.15 })
+  } else if (haunt === 'footprints') {
+    const { first, every: gap } = TIMELINE.footprints
+    for (let i = 0; i < ESCALATION.climbSteps; i++) wetStep(graph, 0.95, i, first + i * gap, -0.35)
   } else if (haunt === 'watched') {
     const { show, hide } = TIMELINE.watched
     burst({ filter: 'highpass', from: 1400, attack: 0.01, seconds: hide - show, gain: 0.35, delay: show })
@@ -1230,6 +1389,28 @@ function playSealedFace(graph: Graph): void {
   burst({ filter: 'lowpass', from: 500, to: 160, attack: 0.05, seconds: 0.6, gain: 0.9, delay: sealed })
 }
 
+function playDrainHair(graph: Graph): void {
+  const { tone, burst } = graph
+  const { drips, drop, hung, look, wrap, lift, blackout } = TIMELINE.drainHair
+  for (const [i, delay] of drips.entries()) dripOnFloor(graph, 0.75, i * 3, delay)
+  // 濡れた束が、いくつも滑り落ちてくる
+  for (let i = 0; i < 9; i++) {
+    const delay = drop + ((hung - drop) * i) / 9
+    burst({ filter: 'bandpass', from: 480 + random01(i) * 260, to: 1500, q: 1.8, attack: 0.12, seconds: 0.42, gain: 0.34 + i * 0.03, delay, pan: random01(i * 5) * 0.8 - 0.4 })
+  }
+  // 見上げると、息が吸い込まれる
+  burst({ filter: 'bandpass', from: 900, to: 2100, q: 1.2, attack: 0.5, seconds: 0.62, gain: 0.5, delay: look })
+  for (const from of [98, 104]) tone({ type: 'sawtooth', from, to: from * 1.5, attack: lift - look, seconds: blackout - look, gain: 0.2, delay: look, lowpass: 520 })
+  // 首に巻きつき、締まるたびに軋む
+  for (const [i, delay] of [wrap, wrap + 0.5, lift, lift + 0.85, lift + 1.45].entries()) {
+    burst({ filter: 'bandpass', from: 1500, to: 520, q: 1.4, attack: 0.03, seconds: 0.36, gain: 0.7, delay, pan: i % 2 === 0 ? -0.5 : 0.5 })
+    tone({ type: 'sawtooth', from: 74 + i * 7, to: 128 + i * 9, attack: 0.1, seconds: 0.5, gain: 0.26, delay, lowpass: 900 })
+  }
+  // 漏れる息が、短く途切れていく
+  for (const [i, delay] of [lift + 0.1, lift + 0.7, lift + 1.25].entries()) burst({ filter: 'bandpass', from: 1250, to: 760, q: 3.4, attack: 0.04, seconds: 0.34 - i * 0.06, gain: 0.5 - i * 0.1, delay })
+  for (let at = look, gap = 0.72; at < blackout + 0.8; at += gap, gap = at < lift ? Math.max(gap * 0.9, 0.42) : gap * 1.22) heartbeat(graph, 0.7, at)
+}
+
 function playAirRaid(graph: Graph): void {
   const { tone, burst } = graph
   const { siren, impacts, booms, incoming, burst: strike, blackout } = TIMELINE.airRaid
@@ -1300,6 +1481,7 @@ const ENDING_SOUNDS: Readonly<Record<Ending, (graph: Graph) => void>> = {
   ceilingShade: playCeilingShade,
   roomFire: playRoomFire,
   sealedFace: playSealedFace,
+  drainHair: playDrainHair,
   airRaid: playAirRaid,
   erosion: playErosionEnd,
   mistakes: playMistakesEnd,
@@ -1321,6 +1503,11 @@ export function createSoundManager(): SoundManager {
   let nextCreak = 0
   let nextBreath = 0
   let nextLaugh = 0
+  let nextCough = 0
+  let nextMew = 0
+  let nextRustle = 0
+  let nextShuffle = 0
+  let lastStep = -1
   let lastDrip = -1
   let lastBedBreath = -1
   let cueEffects = ''
@@ -1376,7 +1563,7 @@ export function createSoundManager(): SoundManager {
     if (airing) alerted = alert !== null
 
     // スタジオだけが映っている間は、現場の空気の音を切る
-    if (frame.interlude || frame.commentary || cutAt(frame.news, frame.slotSeconds, frame.presented).studio) {
+    if (frame.interlude || frame.commentary || cutAt(frame.news, frame.slotSeconds, frame.presented, frame.pageSeconds).studio) {
       glide(g, g.field.gain, 0, 0.05)
       return
     }
@@ -1495,6 +1682,45 @@ export function createSoundManager(): SoundManager {
         nextLaugh = now + 11 + Math.random() * 9
       }
     }
+    if (hasOmen(state.damage, 'cough')) {
+      // 明かりの消えた街に残った、1人の咳
+      if (nextCough === 0) nextCough = now + 13
+      else if (now >= nextCough) {
+        cough(g, { gain: SOUND.cough, pitch: 100 + Math.random() * 60, pan: 0.6 })
+        nextCough = now + 12 + Math.random() * 12
+      }
+    }
+    if (has('mewing')) {
+      // 発生した瞬間の鳴き声は playHaunt が鳴らす
+      if (nextMew === 0) nextMew = now + 14
+      else if (now >= nextMew) {
+        mew(g, { gain: SOUND.mew * 0.42, pitch: 164 + Math.random() * 20, pan: Math.random() * 0.4 - 0.1 })
+        nextMew = now + 13 + Math.random() * 12
+      }
+    }
+    if (has('cabbage')) {
+      // 発生した瞬間の音は playHaunt が鳴らす
+      if (nextRustle === 0) nextRustle = now + 12
+      else if (now >= nextRustle) {
+        rustle(g, { gain: SOUND.cabbage, pitch: 760 + Math.random() * 140, pan: -0.7 })
+        nextRustle = now + 11 + Math.random() * 10
+      }
+    }
+    if (has('shelfFace')) {
+      // 発生した瞬間の音は playHaunt が鳴らす
+      if (nextShuffle === 0) nextShuffle = now + 15
+      else if (now >= nextShuffle) {
+        shuffleBooks(g, { gain: SOUND.shelf, pitch: 1250 + Math.random() * 350, pan: -0.2 })
+        nextShuffle = now + 14 + Math.random() * 12
+      }
+    }
+    const climbing = haunts.find(({ outcome }) => outcome.haunt === 'footprints')
+    if (climbing) {
+      // 壁を登る間の足音は playHaunt が鳴らす。天井へ移った後は、haunting.ts の跡が1つ増えるたびに鳴る
+      const step = footprintCount(climbing.age)
+      if (lastStep >= 0 && step > lastStep && step > ESCALATION.climbSteps && step <= ESCALATION.climbSteps + ESCALATION.creepSteps) wetStep(g, SOUND.footstep, step)
+      lastStep = step
+    }
     if (has('redDarkness') && now >= nextHeartbeat) {
       nextHeartbeat = now + 1.15
       heartbeat(g, SOUND.heartbeat)
@@ -1528,6 +1754,11 @@ export function createSoundManager(): SoundManager {
           nextCreak = 0
           nextBreath = 0
           nextLaugh = 0
+          nextCough = 0
+          nextMew = 0
+          nextRustle = 0
+          nextShuffle = 0
+          lastStep = -1
           lastDrip = -1
           lastBedBreath = -1
           alerted = false

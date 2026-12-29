@@ -11,7 +11,7 @@ import type { ActiveEffects, RegionId, TvEffect } from '../broadcast/tvCanvas.ts
  * dark: 窓の外の明かりが消え失せる / crowded: 窓の外の部屋に残らず明かりが点き、ざわめきが続く
  * heatwave: 窓の向こうを赤い光が走る / procession: 明かりを持った人の列が、窓の外を同じ方角へ流れ続ける
  * season: 真冬の窓の外に花びらが舞い続ける / laughter: 窓の外の笑い声が遠ざかり、ときどき戻ってくる
- * moon: 顔のある月が、窓のすぐ外まで降りてきて居座る
+ * moon: 顔のある月が、窓のすぐ外まで降りてきて居座る / cough: 窓の外が咳であふれ、明かりが一つずつ消えていく
  */
 export type WorldOmen =
   | 'fire'
@@ -27,6 +27,7 @@ export type WorldOmen =
   | 'season'
   | 'laughter'
   | 'moon'
+  | 'cough'
 
 /** 放置の瞬間に字幕で出す文面は、どの結果も message に書く。 */
 export interface WorldOutcome {
@@ -47,6 +48,9 @@ export interface WorldOutcome {
  * breathBehind: 背後の息遣いと濃い霧 / watched: 視聴者に宛てた一文と、強まる TV のノイズ
  * leak: 天井からの水滴と床の黒い水溜まり / rewind: 番組が1枠巻き戻り、明かりが一段暗くなる
  * underBed: ベッドの下の息と衣擦れ、持ち上がる布団 / earWhisper: 左右の耳元で繰り返される囁き
+ * poltergeist: 部屋の物が浮いて飛び散り、荒れたまま残る / mewing: 玄関の外で、人の声が猫のように鳴き続ける
+ * cabbage: ベッドの枕に、人の顔を包んだ白菜が載り、こちらを見ている
+ * shelfFace: テレビ台の棚の奥に顔があり、目でこちらを追う / footprints: 濡れた素足の跡が、壁から天井へ登っていく
  */
 export type HauntId =
   | 'redDarkness'
@@ -59,6 +63,11 @@ export type HauntId =
   | 'rewind'
   | 'underBed'
   | 'earWhisper'
+  | 'poltergeist'
+  | 'mewing'
+  | 'cabbage'
+  | 'shelfFace'
+  | 'footprints'
 
 export interface ErodeOutcome {
   kind: 'player_erode'
@@ -76,7 +85,7 @@ export interface ErodeOutcome {
  * signWorker: 背後で重機の音が膨らんで途切れ、振り向くと、ショベルの腕を振りかぶった作業員がいる
  * lastTrain: 踏切の音とともに、電車が奥の壁を突き破る / ceilingShade: 逆さの影が天井を歩いて近づき、天地が入れ替わる
  * roomFire: ドアの外で火を点けられ、炎と煙に巻かれる
- * sealedFace: 自分の口とまぶたが、皮膚で塞がっていく
+ * sealedFace: 自分の口とまぶたが、皮膚で塞がっていく / drainHair: 天井から濡れた髪が垂れ、顔に巻きついて引き上げられる
  * airRaid: 窓の外へ光が次々に落ち、最後の1つがこの部屋へ来る（異変ではなく、三日目の最後の緊急ニュースの結末）
  *
  * 異変1つに結末1つ。同じ結末を、別の異変で使い回さない。
@@ -91,7 +100,7 @@ export type FatalEnding =
   | StagedEnding
 
 /** 専用の見せ場を fatalScenes.ts が描く結末 */
-export type StagedEnding = 'wallEyes' | 'signWorker' | 'lastTrain' | 'ceilingShade' | 'roomFire' | 'sealedFace' | 'airRaid'
+export type StagedEnding = 'wallEyes' | 'signWorker' | 'lastTrain' | 'ceilingShade' | 'roomFire' | 'sealedFace' | 'drainHair' | 'airRaid'
 
 export interface FatalOutcome {
   kind: 'player_fatal'
@@ -1085,6 +1094,119 @@ export const ANOMALIES: readonly Anomaly[] = [
       region: '市内',
       bulletin: '市内の夜は終了しました 次の夜の予定はありません',
       report: '夜が来なくなった。誰も眠れない。',
+    },
+  },
+  {
+    id: 'ANM-64',
+    name: '巻き戻る画面の時刻',
+    difficulty: 'hard',
+    target: 'clock',
+    effect: 'rewindingClock',
+    fits: anywhere,
+    outcome: {
+      kind: 'player_erode',
+      message: '同じ映像が、もう一度流れ始める。……時計は、間違っていなかった。',
+      haunt: 'rewind',
+    },
+  },
+  {
+    id: 'ANM-65',
+    name: '全国で起きるポルターガイスト',
+    difficulty: 'medium',
+    target: 'headline',
+    effect: 'poltergeistNews',
+    fits: only('NRM-21'),
+    patch: { headline: 'ポルターガイスト 全国各地で発生' },
+    outcome: {
+      kind: 'player_erode',
+      message: '机の上の物が、ひとりでに浮き上がった。',
+      haunt: 'poltergeist',
+    },
+  },
+  {
+    id: 'ANM-66',
+    name: '人口を超えた感染者',
+    difficulty: 'hard',
+    target: 'body',
+    effect: null,
+    fits: only('NRM-22'),
+    sentence: '人口41万人の市で、これまでに感染した人は52万人になりました。',
+    outcome: {
+      kind: 'world',
+      omen: 'cough',
+      message: '窓の外のあちこちで、咳が聞こえる。……明かりが、消えていく。',
+      region: '北区',
+      bulletin: '市の感染者52万人 人口を超え、なお増加中 北区は応答なし',
+      report: '感染者が人口を超えた。明かりの消えた街に、咳だけが残る。',
+    },
+  },
+  {
+    id: 'ANM-67',
+    name: '迷い猫の写真に写る人間',
+    difficulty: 'easy',
+    target: 'photo',
+    effect: 'humanPhoto',
+    fits: (content) => 'photo' in content,
+    outcome: {
+      kind: 'player_erode',
+      message: '玄関の外で、猫が鳴いている。……人の声だ。',
+      haunt: 'mewing',
+    },
+  },
+  {
+    id: 'ANM-68',
+    name: '白菜に混じる頭',
+    difficulty: 'medium',
+    target: 'video',
+    prop: true,
+    effect: 'cabbageHead',
+    fits: at('cabbageField'),
+    outcome: {
+      kind: 'player_erode',
+      message: 'ベッドの枕に、白菜が置いてある。……葉の間で、何かがまばたきした。',
+      haunt: 'cabbage',
+    },
+  },
+  {
+    id: 'ANM-69',
+    name: '本の隙間から覗く顔',
+    difficulty: 'medium',
+    target: 'video',
+    prop: true,
+    effect: 'shelfFace',
+    fits: at('library'),
+    outcome: {
+      kind: 'player_erode',
+      message: 'テレビの下の棚で、何かが動いた。……奥の暗がりから、顔がこちらを見ている。',
+      haunt: 'shelfFace',
+    },
+  },
+  {
+    id: 'ANM-70',
+    name: '誰もいない雪原の足跡',
+    difficulty: 'medium',
+    target: 'video',
+    prop: true,
+    effect: 'snowFootprints',
+    fits: at('highland'),
+    outcome: {
+      kind: 'player_erode',
+      message: '足音がする。……濡れた裸足の足跡が、ひとりでに、壁を登っていく。',
+      haunt: 'footprints',
+    },
+  },
+  {
+    id: 'ANM-71',
+    name: '蛇口から垂れる髪',
+    difficulty: 'easy',
+    target: 'video',
+    prop: true,
+    effect: 'drainHair',
+    fits: at('backyard'),
+    outcome: {
+      kind: 'player_fatal',
+      message: '天井で、水の滴る音がする。……濡れた髪が、垂れてきた。',
+      ending: 'drainHair',
     },
   },
 ]

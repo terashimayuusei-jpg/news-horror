@@ -1,6 +1,6 @@
 // 素材の再設計で、前後を見比べるための撮影。使い方:
-//   node tools/capture/capture.mjs <名前> [relay,footage,insert,anomaly,studio,interrupt,room,damage,ending]
-// 3つ目の引数に結末の名前（airRaid など）を付けると、ending はその1つだけを撮る。
+//   node tools/capture/capture.mjs <名前> [relay,footage,insert,anomaly,studio,text,interrupt,room,damage,ending,news]
+// 3つ目の引数に結末の名前（airRaid など）を付けると、ending はその1つだけを撮る。news には、ニュースの ID（NRM-24 など。カンマで区切ると、まとめて撮れる）を必ず付ける。
 // 撮影は tools/capture/out/<名前>/ に入る（Git には入れない）。区分を省くと、すべて撮る。
 //
 // ゲームのソースは書き換えず、配信するときだけ撮影用の処理（driver.js）を差し込む。
@@ -16,7 +16,7 @@ import { createServer } from 'vite'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(HERE, '../..')
-const GROUPS = ['relay', 'footage', 'insert', 'anomaly', 'studio', 'interrupt', 'room', 'damage', 'ending']
+const GROUPS = ['relay', 'footage', 'insert', 'anomaly', 'studio', 'text', 'interrupt', 'room', 'damage', 'ending', 'news']
 const PORT = 5199
 /** これだけ何の知らせもなければ、止まったとみなす（秒）。準備と結末が、それぞれ1分ほどかかる。 */
 const SILENCE_SECONDS = 240
@@ -32,7 +32,7 @@ const fail = (message) => {
 }
 
 const [name, list, only = ''] = process.argv.slice(2)
-const groups = list ? list.split(',') : GROUPS
+const groups = list ? list.split(',') : GROUPS.filter((group) => group !== 'news')
 const unknown = groups.filter((group) => !GROUPS.includes(group))
 if (!name || !/^[\w.-]+$/.test(name) || /^\.+$/.test(name) || unknown.length > 0) {
   fail(`使い方: node tools/capture/capture.mjs <名前（英数字）> [${GROUPS.join(',')}]${unknown.length > 0 ? `\n知らない区分: ${unknown}` : ''}`)
@@ -71,8 +71,13 @@ const capture = {
     try {
       if (id.endsWith('/src/main.ts')) {
         const sized = patch(code, 'const { innerWidth: width, innerHeight: height } = window', 'const [width, height] = [1920, 1080]')
+        // 決まったニュースや結末だけを撮るときは、その現場と、部屋の TV に映す最初のニュースの現場だけを準備する
+        const near = '[NEWS[0].scene, ...[...NEWS, ...LIGHT_NEWS].filter(({ id }) => new URLSearchParams(location.search).get("only").split(",").includes(id)).map(({ scene }) => scene)].includes(news.scene)'
+        const chosen = !groups.every((group) => ['news', 'ending'].includes(group)) ? sized : patch(
+          patch(sized, '...[...NEWS, ...LIGHT_NEWS].map((news) => ({ news, effects: {} })),', `...[...NEWS, ...LIGHT_NEWS].filter((news) => ${near}).map((news) => ({ news, effects: {} })),`),
+          'return news ? [{ news, effects: effectsOf(anomaly) }] : []', `return news && ${near} ? [{ news, effects: effectsOf(anomaly) }] : []`)
         return patch(
-          sized,
+          chosen,
           'const teardown = async',
           `preparing
             .then(async () => {
@@ -85,7 +90,7 @@ const capture = {
         )
       }
       if (id.endsWith('/src/broadcast/program.ts')) {
-        return patch(code, 'const cut = cutAt(news, slotSeconds, presented)', 'const cut = globalThis.__captureCut ?? cutAt(news, slotSeconds, presented)')
+        return patch(code, 'const cut = cutAt(news, slotSeconds, presented, pageSeconds)', 'const cut = globalThis.__captureCut ?? cutAt(news, slotSeconds, presented, pageSeconds)')
       }
       // 固定した影は、先に撮った場面の姿が残る。撮る順番で絵が変わらないよう、毎回描き直す
       if (id.endsWith('/src/broadcast/kit.ts')) return patch(code, 'object.shadow.autoUpdate = false', 'object.shadow.autoUpdate = true')

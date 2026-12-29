@@ -111,9 +111,11 @@ function createScenarios(group: BenchmarkGroup, base: Readonly<GameState>): Scen
       const footage = new Map([...NEWS, ...LIGHT_NEWS].flatMap((news) => news.inserts.map((id, order) => [id, { news, order }] as const)))
       return [...footage].map(([id, { news, order }]) => {
         // カット割りの中で、その映像が流れ始める時刻を探す
+        // cuts を書いたニュースは、スタジオで始まると差し込み映像が出ない
+        const slot = newsSlot(news, null, !news.cuts)
         let start = 0
-        while (cutAt(news, start, true).insert !== order) start += 0.25
-        return steady(`差し込み ${id}`, null, newsSlot(news), start + 0.25)
+        while (cutAt(news, start, !news.cuts, slot.pageSeconds).insert !== order) start += 0.25
+        return steady(`差し込み ${id}`, null, slot, start + 0.25)
       })
     }
     case 'anomaly':

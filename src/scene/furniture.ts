@@ -266,40 +266,57 @@ export function createWindowFittings({ sash, trim, cloth, metal }: RoomSurfaces)
   return fittings
 }
 
+/** 机の周りの物。ANM-65 の後は、1つずつ飛び散る（wreck.ts） */
+export type BelongingId = 'table' | 'bento' | 'can' | 'remote' | 'card' | 'bag'
+export type Belongings = Readonly<Record<BelongingId, Group>>
+
 /** 仕事帰りのまま置かれた物: ローテーブル・食べかけの弁当・缶・社員証・リモコンと、鞄に掛けたネクタイ */
-export function createBelongings(surfaces: RoomSurfaces): Group {
+export function createBelongings(surfaces: RoomSurfaces): Belongings {
   const { wood, plastic, metal, trim, cloth } = surfaces
-  const group = new Group()
   const top = 0.315
-  board(group, [0.6, 0.03, 0.36], [0.85, 0.3, -1.15], wood, false, 0.007)
-  for (const [x, z] of [[0.6, -1.28], [1.1, -1.28], [0.6, -1.02], [1.1, -1.02]] as const) {
-    addMesh(group, new CylinderGeometry(0.017, 0.011, 0.29, 18), wood, [x, 0.145, z])
+  /** at を回転の中心にした1つの物。中の部品は、部屋の座標のまま置く */
+  const items: Group[] = []
+  const item = (at: Vec3): Group => {
+    const holder = new Group()
+    holder.position.set(...at)
+    const parts = new Group()
+    parts.position.set(-at[0], -at[1], -at[2])
+    holder.add(parts)
+    items.push(holder)
+    return parts
   }
-  for (const z of [-1.28, -1.02]) board(group, [0.48, 0.03, 0.014], [0.85, 0.27, z], wood)
+  const table = item([0.85, 0.16, -1.15])
+  board(table, [0.6, 0.03, 0.36], [0.85, 0.3, -1.15], wood, false, 0.007)
+  for (const [x, z] of [[0.6, -1.28], [1.1, -1.28], [0.6, -1.02], [1.1, -1.02]] as const) {
+    addMesh(table, new CylinderGeometry(0.017, 0.011, 0.29, 18), wood, [x, 0.145, z])
+  }
+  for (const z of [-1.28, -1.02]) board(table, [0.48, 0.03, 0.014], [0.85, 0.27, z], wood)
 
   // 弁当
   const [bx, bz] = [0.78, -1.13]
-  addMesh(group, roundedBox([0.2, 0.03, 0.14], 0.007), plastic, [bx, top + 0.015, bz])
+  const bento = item([bx, top + 0.018, bz])
+  addMesh(bento, roundedBox([0.2, 0.03, 0.14], 0.007), plastic, [bx, top + 0.015, bz])
   const meal = new MeshStandardMaterial({ map: createBentoPicture(), roughness: 0.7 })
-  addMesh(group, new PlaneGeometry(0.184, 0.126), meal, [bx, top + 0.0305, bz], [-Math.PI / 2, 0, 0])
+  addMesh(bento, new PlaneGeometry(0.184, 0.126), meal, [bx, top + 0.0305, bz], [-Math.PI / 2, 0, 0])
   for (const s of [-1, 1]) {
-    addMesh(group, roundedBox([0.2, 0.01, 0.007], 0.002), plastic, [bx, top + 0.033, bz + s * 0.0665])
-    addMesh(group, roundedBox([0.007, 0.01, 0.14], 0.002), plastic, [bx + s * 0.0965, top + 0.033, bz])
+    addMesh(bento, roundedBox([0.2, 0.01, 0.007], 0.002), plastic, [bx, top + 0.033, bz + s * 0.0665])
+    addMesh(bento, roundedBox([0.007, 0.01, 0.14], 0.002), plastic, [bx + s * 0.0965, top + 0.033, bz])
   }
   const sticks = new MeshStandardMaterial({ color: 0xa98a60, roughness: 0.8 })
   for (const [i, turn] of [0.1, 0.17].entries()) {
-    addMesh(group, roundedBox([0.205, 0.005, 0.005], 0.0015), sticks, [bx + 0.03, top + 0.041, bz + 0.012 + i * 0.011], [0, turn, 0.004])
+    addMesh(bento, roundedBox([0.205, 0.005, 0.005], 0.0015), sticks, [bx + 0.03, top + 0.041, bz + 0.012 + i * 0.011], [0, turn, 0.004])
   }
 
   // 缶。胴の上下がすぼまり、飲み口が開いている
   const label = new MeshStandardMaterial({ map: createCanLabel(), roughness: 0.32, metalness: 0.55 })
   const can: Vec3 = [1, top, -1.18]
-  addMesh(group, new CylinderGeometry(0.033, 0.033, 0.098, 28, 1, true), label, [can[0], top + 0.058, can[2]], [0, 2.2, 0])
-  addMesh(group, turned([[0, 0.004], [0.022, 0.003], [0.0255, 0], [0.0275, 0.002], [0.033, 0.0092]], 28), metal, can)
-  addMesh(group, turned([[0.033, 0.1069], [0.0285, 0.114], [0.0275, 0.1165], [0.0262, 0.1165], [0.0252, 0.113], [0, 0.113]], 28), metal, can)
-  const hole = addMesh(group, new CylinderGeometry(0.0085, 0.0085, 0.0006, 20), plastic, [can[0] + 0.003, top + 0.1135, can[2] + 0.012])
+  const drink = item([can[0], top + 0.058, can[2]])
+  addMesh(drink, new CylinderGeometry(0.033, 0.033, 0.098, 28, 1, true), label, [can[0], top + 0.058, can[2]], [0, 2.2, 0])
+  addMesh(drink, turned([[0, 0.004], [0.022, 0.003], [0.0255, 0], [0.0275, 0.002], [0.033, 0.0092]], 28), metal, can)
+  addMesh(drink, turned([[0.033, 0.1069], [0.0285, 0.114], [0.0275, 0.1165], [0.0262, 0.1165], [0.0252, 0.113], [0, 0.113]], 28), metal, can)
+  const hole = addMesh(drink, new CylinderGeometry(0.0085, 0.0085, 0.0006, 20), plastic, [can[0] + 0.003, top + 0.1135, can[2] + 0.012])
   hole.scale.x = 0.8
-  addMesh(group, new TorusGeometry(0.0062, 0.0015, 4, 12), metal, [can[0] - 0.001, top + 0.1155, can[2] - 0.006], [Math.PI / 2 - 0.12, 0, 0])
+  addMesh(drink, new TorusGeometry(0.0062, 0.0015, 4, 12), metal, [can[0] - 0.001, top + 0.1155, can[2] - 0.006], [Math.PI / 2 - 0.12, 0, 0])
 
   // リモコン
   const remote = new Group()
@@ -309,14 +326,15 @@ export function createBelongings(surfaces: RoomSurfaces): Group {
   for (let row = 0; row < 7; row++) {
     for (let col = 0; col < 3; col++) addMesh(remote, roundedBox([0.0075, 0.003, 0.006], 0.001), row === 0 && col === 0 ? metal : trim, [(col - 1) * 0.0118, 0.0095, -0.066 + row * 0.0145 + (row > 3 ? 0.008 : 0)])
   }
-  group.add(remote)
+  item([0.66, top + 0.0095, -1.205]).add(remote)
 
   // 社員証と、丸まった首紐
   const cord = cloth(0x23405f)
-  addMesh(group, roundedBox([0.055, 0.0025, 0.086], 0.001), trim, [0.985, top + 0.002, -1.045], [0, -0.35, 0])
-  addMesh(group, new PlaneGeometry(0.05, 0.079), new MeshStandardMaterial({ map: createIdCard(), roughness: 0.35 }), [0.985, top + 0.0036, -1.045], [-Math.PI / 2, 0, -0.35])
+  const card = item([1.02, top + 0.004, -1.06])
+  addMesh(card, roundedBox([0.055, 0.0025, 0.086], 0.001), trim, [0.985, top + 0.002, -1.045], [0, -0.35, 0])
+  addMesh(card, new PlaneGeometry(0.05, 0.079), new MeshStandardMaterial({ map: createIdCard(), roughness: 0.35 }), [0.985, top + 0.0036, -1.045], [-Math.PI / 2, 0, -0.35])
   for (const [radius, dx, dz] of [[0.045, 0.075, -0.035], [0.037, 0.082, -0.03], [0.05, 0.068, -0.028]] as const) {
-    const loop = addMesh(group, new TorusGeometry(radius, 0.0032, 4, 28), cord, [0.985 + dx, top + 0.003, -1.045 + dz], [Math.PI / 2, 0, radius * 40])
+    const loop = addMesh(card, new TorusGeometry(radius, 0.0032, 4, 28), cord, [0.985 + dx, top + 0.003, -1.045 + dz], [Math.PI / 2, 0, radius * 40])
     loop.scale.set(1.15, 0.8, 1)
   }
 
@@ -369,9 +387,10 @@ export function createBelongings(surfaces: RoomSurfaces): Group {
     }),
     tie,
   )
-  group.add(bag)
-  mergeStatic(group)
-  return group
+  item([1.4, 0.14, -1.55]).add(bag)
+  for (const holder of items) mergeStatic(holder)
+  const [tableItem, bentoItem, canItem, remoteItem, cardItem, bagItem] = items
+  return { table: tableItem, bento: bentoItem, can: canItem, remote: remoteItem, card: cardItem, bag: bagItem }
 }
 
 export interface FrontDoor {

@@ -20,9 +20,10 @@ import { DETAIL_LAYER, loadCharacters } from './broadcast/models/characters.ts'
 import { loadZombieFactory } from './broadcast/models/zombie.ts'
 import type { BroadcastFrame, CanvasPoint, Signal } from './broadcast/tvCanvas.ts'
 import { FINALE_TARGET } from './broadcast/interruptions.ts'
-import { LIGHT_NEWS, NEWS } from './broadcast/newsFeed.ts'
+import { assertOwnPictures, LIGHT_NEWS, NEWS, type NewsContent } from './broadcast/newsFeed.ts'
 import type { BenchmarkGroup, GameView } from './core/benchmark.ts'
-import { createGame, GAME, isScripted } from './core/gameState.ts'
+import { createGame, GAME, isScripted, type Slot } from './core/gameState.ts'
+import { createEncyclopedia, ENCYCLOPEDIA } from './core/encyclopedia.ts'
 import { createInput } from './core/input.ts'
 import { beginLoadProfile, markLoad, PROFILING, reportLoad } from './core/profiler.ts'
 import { createHaunting } from './scene/haunting.ts'
@@ -50,8 +51,11 @@ function toBroadcastFrame(game: GameView, { signal, interference, interrupt }: A
   // 指摘されると外れ、ニュース本来の内容に戻る
   const anomaly = game.activeAnomaly()
   const effects = effectsOf(anomaly)
-  // 放置の結果が始まったら、音声の異変は自室の音に譲る
-  if (phase === 'missed' || phase === 'dying') delete effects.audio
+  // 放置の結果が始まったら、音声の異変は自室の音に譲り、時刻は（番組ごと戻った後の）正しい時刻を映す
+  if (phase === 'missed' || phase === 'dying') {
+    delete effects.audio
+    delete effects.clock
+  }
   const blue = phase === 'blue' && slot.kind === 'news' ? slot.blueScreen : undefined
   const base = {
     blueScreen: blue ? { ...blue, turned: phaseSeconds - TIMELINE.blueScreen.turn } : null,
@@ -76,12 +80,15 @@ function toBroadcastFrame(game: GameView, { signal, interference, interrupt }: A
   if (slot.kind === 'commentary') return { ...script, commentary: { ...slot.content, ...shown } }
   const urgent = slot.finale === true
   const news = { ...slot.content, ...shown }
-  const relay = { ...script, commentary: null, presented: slot.presented, bulletin: game.bulletin(), urgent, news }
+  const relay = { ...script, commentary: null, presented: slot.presented, bulletin: game.bulletin(), urgent, news, pageSeconds: slot.pageSeconds }
   if (!urgent || page < FINALE_TARGET.page) return relay
   // 緊急ニュースの終わりは、自室の窓を見上げる中継（ANM-05 と同じ映像）に替わる
   const { scene, caption } = FINALE_TARGET
   return { ...relay, effects: { video: 'ownRoom' }, effectSeconds: slotSeconds - FINALE_TARGET.page * slot.pageSeconds, news: { ...news, scene, caption } }
 }
+
+/** 進行表に出るニュース。 */
+const newsOf = (slots: readonly Slot[]): NewsContent[] => slots.flatMap((slot) => (slot.kind === 'news' ? [slot.content] : []))
 
 /** 番組映像の生成には数秒かかるため、その間だけ表示する。 */
 function showLoading(container: HTMLElement): () => void {
@@ -93,6 +100,7 @@ function showLoading(container: HTMLElement): () => void {
 }
 
 async function start(container: HTMLElement): Promise<() => Promise<void>> {
+  if (import.meta.env.DEV) assertOwnPictures()
   const renderer = new WebGPURenderer({ antialias: QUALITY.roomAntialias })
   await renderer.init()
   if (PROFILING) {
@@ -132,18 +140,38 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
   if (PROFILING) await markLoad('自室の怪異・結末 生成')
   const sound = createSoundManager()
 
+  /** 番組の準備が済んだか。済むまでは、タイトルだけを映す */
+  let prepared = false
+  /** 取材現場と差し込み映像まで準備の済んだ進行表 */
+  let readyProgram: readonly Slot[] | null = null
+  const isReady = (): boolean => prepared && readyProgram === game.state.program
+  /** テレビを写真に撮る。番組は描き直さないので、最後に放送した瞬間が写る */
+  const photographTv = (): Promise<ImageBitmap> => {
+    // 表示中の絵は読み出せないため、同じ部屋をもう一度描き、その場で写し取る
+    renderer.render(scene, camera)
+    const { width, height } = renderer.domElement
+    const { x, y, w, h } = tv.boundsOnView(camera)
+    const { photo } = ENCYCLOPEDIA
+    return createImageBitmap(renderer.domElement, x * width, y * height, w * width, h * height, { resizeWidth: photo.width, resizeHeight: photo.height })
+  }
+
+  const encyclopedia = createEncyclopedia()
   const game = createGame({
+    isReady,
     onEvent(event) {
       if (event === 'reset') input.reset()
       sound.play(event, game.state)
+    },
+    onFound(id, inPicture) {
+      encyclopedia.record(id)
+      if (!inPicture || encyclopedia.photoOf(id)) return
+      encyclopedia.attachPhoto(id, photographTv()).catch((error: unknown) => console.warn('図鑑の写真を残せませんでした', error))
     },
     log(message) {
       if (import.meta.env.DEV) console.info(`[news] ${message}`)
     },
   })
-  /** 番組の準備が済んだか。済むまでは、タイトルだけを映す */
-  let prepared = false
-  const hud = createHud(game, () => prepared)
+  const hud = createHud(game, isReady, encyclopedia)
 
   const { debug } = program.ui
   // 準備の前に放送を始められないよう、パネルは準備が済んでから出す
@@ -160,6 +188,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
       (group) => {
         measure(group).catch((error: unknown) => console.error('[profile] 計測に失敗しました', error))
       },
+      encyclopedia,
     )
 
   const input = createInput({
@@ -194,7 +223,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
   const stage = (atmosphere: Atmosphere, elapsedSeconds: number): void => {
     room.update(atmosphere)
     tv.object.visible = atmosphere.crash === null
-    tv.update(elapsedSeconds, SCREEN_LIGHT[atmosphere.signal], atmosphere.handprints)
+    tv.update(elapsedSeconds, SCREEN_LIGHT[atmosphere.signal], atmosphere.handprints, atmosphere.wreck)
     const [x, y, z] = atmosphere.eyeOffset
     camera.position.set(RENDER.eye[0] + x, RENDER.eye[1] + y, RENDER.eye[2] + z)
     camera.rotation.z = atmosphere.roll
@@ -220,6 +249,10 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
   const previews: { yaw: number; pitch?: number; scene: Partial<Atmosphere> }[] = [
     { yaw: ESCALATION.doorYaw, scene: { door: 1, intruder: 0.5 } },
     { yaw: 0, scene: { shadow: 0.5, stain: 1, leak: 1 } },
+    { yaw: 0, scene: { wreck: TIMELINE.poltergeist.slam } },
+    { yaw: ESCALATION.pillowView.yaw, pitch: ESCALATION.pillowView.pitch, scene: { cabbage: TIMELINE.cabbage.away } },
+    { yaw: ESCALATION.shelfView.yaw, pitch: ESCALATION.shelfView.pitch, scene: { shelfFace: TIMELINE.shelfFace.away } },
+    { yaw: ESCALATION.climbView.yaw, pitch: ESCALATION.climbView.pitch[1], scene: { footprints: 60 } },
     { yaw: 0, scene: { breakIn: TIMELINE.windowIntruder.aware } },
     { yaw: ESCALATION.windowView.yaw, scene: { peeper: TIMELINE.windowPeeper.press } },
     { yaw: ESCALATION.windowView.yaw, scene: { paleFace: TIMELINE.windowFace.cracks[2] } },
@@ -233,6 +266,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     { yaw: ESCALATION.windowView.yaw, scene: { staged: { ending: 'airRaid', seconds: TIMELINE.airRaid.incoming } } },
     { yaw: ESCALATION.windowView.yaw, scene: { staged: { ending: 'airRaid', seconds: TIMELINE.airRaid.burst + 0.2 } } },
     { yaw: 0, scene: { staged: { ending: 'sealedFace', seconds: TIMELINE.sealedFace.struggles[1] } } },
+    { yaw: 0, pitch: ESCALATION.hairView, scene: { staged: { ending: 'drainHair', seconds: TIMELINE.drainHair.lift } } },
   ]
   let previewing = false
   /**
@@ -259,7 +293,8 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
   const prepare = async (): Promise<void> => {
     const compiling: Promise<void>[] = []
     await visitPreviews(() => compiling.push(renderer.compileAsync(scene, camera)))
-    await Promise.all([program.build(), ...compiling])
+    const today = game.state.program
+    await Promise.all([program.build(newsOf(today)), ...compiling])
     await program.rehearse()
     // 画面に出さないよう、同じ形式の小さな撮影先へ描く
     const offscreen = new RenderTarget(1, 1, { type: HalfFloatType, samples: renderer.samples, colorSpace: LinearSRGBColorSpace })
@@ -270,12 +305,31 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     })
     offscreen.dispose()
     await program.settle()
+    // 最初の1枚は写し取りに時間がかかるため、放送中に止まらないよう、ここで一度済ませる
+    await encyclopedia.warmUp(photographTv())
     if (PROFILING) {
       await markLoad('自室の怪異・結末 撮影')
       reportLoad()
     }
+    readyProgram = today
     prepared = true
     if (import.meta.env.DEV) debugPanel = openDebugPanel()
+  }
+
+  let gathering: Promise<void> | null = null
+  /** 日が替わるかやり直すと、番組が変わる。新しい番組の取材現場と差し込み映像を作り足す。 */
+  const prepareToday = (): void => {
+    const today = game.state.program
+    if (!prepared || gathering || readyProgram === today) return
+    gathering = program
+      .prepareNews(newsOf(today))
+      .then(() => {
+        readyProgram = today
+      })
+      .catch(abandon)
+      .finally(() => {
+        gathering = null
+      })
   }
 
   const timer = new Timer()
@@ -288,6 +342,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     const delta = timer.getDelta()
     const elapsed = timer.getElapsed()
     game.update(delta)
+    prepareToday()
     const atmosphere = computeAtmosphere(game.state, elapsed)
     const frame = toBroadcastFrame(game, atmosphere, input.gaze())
     input.update(delta, atmosphere.view)
@@ -339,7 +394,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
   const teardown = async (): Promise<void> => {
     cancel.abort()
     // 作りかけの物を残さないよう、準備が終わるか打ち切られるのを待つ。失敗は下で知らせる
-    await Promise.allSettled([preparing])
+    await Promise.allSettled([preparing, gathering])
     await renderer.setAnimationLoop(null)
     window.removeEventListener('resize', resize)
     timer.dispose()
@@ -354,11 +409,13 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
   }
   let disposing: Promise<void> | null = null
   const dispose = (): Promise<void> => (disposing ??= teardown())
-  preparing.catch(async (error: unknown) => {
+  /** 準備に失敗したら、放送を続けられない。片付けて知らせる。 */
+  function abandon(error: unknown): void {
     if (cancel.signal.aborted) return
-    await dispose()
-    showFatal(container, error)
-  })
+    // 片付けは準備の終わりを待つので、ここで待つと、互いに待ち合って止まる
+    void dispose().then(() => showFatal(container, error))
+  }
+  preparing.catch(abandon)
   return dispose
 }
 

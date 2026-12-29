@@ -1264,6 +1264,92 @@ export const SURFACES = {
       roughness: 0.62,
     }),
 
+  /** 白菜の葉1枚。下が根元で、白く太い軸から、枝分かれする葉脈が縁へ伸びる */
+  cabbageLeaf: () => {
+    /** 軸と葉脈。widen は太さの倍率 */
+    const veins = (ctx: Ctx, size: number, random: Random, tone: (depth: number) => string, widen: number): void => {
+      ctx.lineCap = 'round'
+      const branch = (x: number, y: number, angle: number, length: number, width: number, depth: number): void => {
+        const steps = 9
+        for (let i = 0; i < steps; i++) {
+          const [px, py] = [x, y]
+          // 縁へ向かうほど、上へ反る
+          angle += (angle > -Math.PI / 2 ? -1 : 1) * 0.035 + (random() - 0.5) * 0.16
+          x += Math.cos(angle) * (length / steps)
+          y += Math.sin(angle) * (length / steps)
+          ctx.strokeStyle = tone(depth)
+          ctx.lineWidth = Math.max(width * (1 - i / steps) * widen, 0.8)
+          ctx.beginPath()
+          ctx.moveTo(px, py)
+          ctx.lineTo(x, y)
+          ctx.stroke()
+          if (depth < 2 && i > 0) {
+            const side = random() < 0.5 ? 1 : -1
+            branch(x, y, angle + side * (0.6 + random() * 0.5), length * (0.42 - depth * 0.08) * (1 - i / 14), width * 0.5, depth + 1)
+          }
+        }
+      }
+      for (let k = 0; k < 15; k++) {
+        const y = size * (0.86 - k * 0.055)
+        const reach = size * (0.52 - k * 0.018)
+        for (const side of [-1, 1]) branch(size / 2, y, -Math.PI / 2 + side * (1.05 - k * 0.03), reach, size * (0.017 - k * 0.0006), 0)
+      }
+    }
+    /** 根元ほど太い軸 */
+    const rib = (ctx: Ctx, size: number, tone: string, blur: number, widen: number): void => {
+      ctx.filter = `blur(${blur}px)`
+      ctx.fillStyle = tone
+      ctx.beginPath()
+      ctx.moveTo(size * (0.5 - 0.34 * widen), size * 1.03)
+      ctx.bezierCurveTo(size * (0.5 - 0.27 * widen), size * 0.72, size * (0.5 - 0.09 * widen), size * 0.5, size * 0.495, size * 0.06)
+      ctx.lineTo(size * 0.505, size * 0.06)
+      ctx.bezierCurveTo(size * (0.5 + 0.09 * widen), size * 0.5, size * (0.5 + 0.27 * widen), size * 0.72, size * (0.5 + 0.34 * widen), size * 1.03)
+      ctx.fill()
+      ctx.filter = 'none'
+    }
+    return createSurface({
+      seed: 68,
+      size: 1024,
+      color(ctx, size, random) {
+        fill(ctx, size, '#7d9c3a')
+        paintStains(ctx, size, random, 46, '96, 128, 38', 0.5, [0.04, 0.13])
+        paintStains(ctx, size, random, 34, '168, 188, 84', 0.4, [0.03, 0.1])
+        rib(ctx, size, 'rgba(196, 210, 130, 0.75)', size * 0.05, 1.25)
+        veins(ctx, size, createRandom(9), (depth) => ['rgba(214, 224, 164, 0.6)', 'rgba(182, 200, 116, 0.32)', 'rgba(168, 190, 100, 0.2)'][depth], 1)
+        rib(ctx, size, '#eceee0', size * 0.014, 0.82)
+        // 軸を縦に走る、薄い筋
+        for (let i = 0; i < 26; i++) {
+          const x = (random() - 0.5) * 0.4
+          ctx.strokeStyle = `rgba(${random() < 0.5 ? '214, 220, 190' : '250, 250, 244'}, 0.4)`
+          ctx.lineWidth = 1 + random() * 3
+          ctx.beginPath()
+          ctx.moveTo(size * (0.5 + x), size)
+          ctx.quadraticCurveTo(size * (0.5 + x * 0.5), size * 0.7, size * (0.5 + x * 0.08), size * (0.35 + random() * 0.2))
+          ctx.stroke()
+        }
+      },
+      height(ctx, size, random) {
+        // 葉脈の間が、膨らんで縮れる
+        for (let i = 0; i < 620; i++) {
+          const [x, y, r] = [random() * size, random() * size, size * (0.016 + random() * 0.032)]
+          const swell = ctx.createRadialGradient(x, y, 0, x, y, r)
+          swell.addColorStop(0, 'rgba(205, 205, 205, 0.5)')
+          swell.addColorStop(1, 'rgba(205, 205, 205, 0)')
+          ctx.fillStyle = swell
+          ctx.fillRect(x - r, y - r, r * 2, r * 2)
+        }
+        veins(ctx, size, createRandom(9), () => 'rgba(84, 84, 84, 0.3)', 1.3)
+        rib(ctx, size, '#b4b4b4', size * 0.02, 0.8)
+      },
+      mottling: 0.1,
+      grain: 0.05,
+      bump: 0.03,
+      normalStrength: 5,
+      roughness: 0.52,
+      roughnessVariation: 0.1,
+    })
+  },
+
   /** 御影石。白・灰・黒の粒が混ざる */
   granite: () =>
     createSurface({

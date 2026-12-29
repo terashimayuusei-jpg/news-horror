@@ -2,13 +2,14 @@ import { ANCHOR_MOTION, ANOMALY_TIMING } from './broadcastConfig.ts'
 import type { CommentaryContent } from './commentary.ts'
 import { type CameraIndex, type Cut, clamp01, FOOTAGE_FRAME, smooth } from './kit.ts'
 import type { BlueScreen, BulletinLines } from './interruptions.ts'
-import type { Forecast, NewsContent, VideoCaption } from './newsFeed.ts'
+import type { Forecast, NewsContent, NewsPhoto, NewsSpeaker, VideoCaption } from './newsFeed.ts'
+import type { PetPhotos } from './petPhoto.ts'
 import { cardLevel, drawInterlude, type Interlude } from './titleCards.ts'
 
 export const TV_CANVAS_SIZE = { width: 1280, height: 720 } as const
 
-/** chart は解説のフリップ、bulletin は割り込みの緊急速報 */
-export type RegionId = 'video' | 'anchor' | 'chart' | 'headline' | 'body' | 'audio' | 'bulletin'
+/** chart は解説のフリップ、bulletin は割り込みの緊急速報、photo は映像に重ねた写真、clock は画面右上の時刻 */
+export type RegionId = 'video' | 'anchor' | 'chart' | 'headline' | 'body' | 'audio' | 'bulletin' | 'photo' | 'clock'
 
 export interface Rect {
   x: number
@@ -30,7 +31,7 @@ export interface CanvasPoint {
 export type ScreenLayout = 'relay' | 'studio' | 'footage' | 'commentary'
 
 /** relay の画面で、描画とクリック判定が共有する領域（1280x720 基準、左上原点）。 */
-export const REGIONS: Readonly<Record<Exclude<RegionId, 'chart' | 'bulletin'>, Rect>> = {
+export const REGIONS: Readonly<Record<Exclude<RegionId, 'chart' | 'bulletin' | 'photo' | 'clock'>, Rect>> = {
   video: { x: 0, y: 0, w: 1280, h: 500 },
   anchor: { x: 812, y: 146, w: 440, h: 338 },
   headline: { x: 0, y: 500, w: 1280, h: 84 },
@@ -69,7 +70,13 @@ const LAYOUT_REGIONS: Readonly<Record<ScreenLayout, Partial<Record<RegionId, Rec
 /** 緊急速報の帯。ワイプや見出しを隠さない所に出す。描画とクリック判定が共有する */
 export const bulletinRect = (presented: boolean): Rect => (presented ? { x: 28, y: 136, w: 764, h: 128 } : { x: 28, y: 152, w: 1224, h: 128 })
 
-/** 重なった領域は先頭ほど優先する。緊急速報は、出ている間だけ、どの領域よりも優先する（gameState.ts）。 */
+/** ニュースの写真の札（NewsContent.photo）。ワイプと、どちらの構成の見出しも避けた所に出す。描画とクリック判定が共有する */
+export const PHOTO_RECT: Rect = { x: 28, y: 146, w: 330, h: 344 }
+
+/** 画面右上の時刻。時刻の異変が起きている間だけ、指摘できる領域になる */
+export const CLOCK_RECT: Rect = { x: 1052, y: 12, w: 228, h: 68 }
+
+/** 重なった領域は先頭ほど優先する。緊急速報・写真・時刻は、出ている間だけ、どの領域よりも優先する（gameState.ts）。 */
 const HIT_PRIORITY: readonly RegionId[] = ['audio', 'headline', 'body', 'chart', 'anchor', 'video']
 
 export const FONT = '"Noto Sans JP", "BIZ UDPGothic", "Yu Gothic", "Meiryo", sans-serif'
@@ -201,10 +208,24 @@ export type TvEffect =
   | 'zeroForecast'
   | 'pointingCommentator'
   | 'blankCommentator'
+  | 'rewindingClock'
+  | 'poltergeistNews'
+  | 'humanPhoto'
+  | 'cabbageHead'
+  | 'shelfFace'
+  | 'snowFootprints'
+  | 'drainHair'
 
 /** 画面右上の時刻（0時からの秒数）。中継に映る時計も同じ値を使う。 */
 export function clockSeconds(broadcastSeconds: number): number {
   return (SCREEN.clockStartSeconds + Math.floor(broadcastSeconds)) % (24 * 60 * 60)
+}
+
+/** ANM-64 の時刻が、正しい時刻から遅れている秒数。初めは1秒ずつ戻り、しだいに速くなる。 */
+function clockLag(effect: TvEffect | null, seconds: number): number {
+  if (effect !== 'rewindingClock') return 0
+  const { clockHasteDelay, clockHaste } = ANOMALY_TIMING
+  return seconds * 2 + Math.max(seconds - clockHasteDelay, 0) ** 2 * clockHaste
 }
 
 /** 放送中の異変。対象の領域から引く。 */
@@ -273,6 +294,8 @@ export interface NewsFrame extends ScriptFrame {
   urgent: boolean
   /** 異変の文面を重ねた、画面に出す内容 */
   news: NewsContent
+  /** 1文を出しておく秒数 */
+  pageSeconds: number
 }
 
 export interface CommentaryFrame extends ScriptFrame {
@@ -414,6 +437,8 @@ function headlineAt(formerHeadline: string, headline: string, seconds: number): 
 /** 3D 映像の上に重ねる番組 UI。何も描かない部分は透明のまま残す。 */
 export class TvCanvas {
   readonly canvas: HTMLCanvasElement
+  /** 写真の札に出す絵。program.ts が、放送の準備で用意する */
+  photos: PetPhotos | null = null
   readonly debug: TvDebugOverlay = { showRegions: false, camera: null, layout: null, lastPoint: null, propRect: null }
   frame: BroadcastFrame | null = null
   /** いま映している画面の構成。原稿のあるパートだけで使う */
@@ -474,9 +499,12 @@ export class TvCanvas {
       this.drawCaption(news.caption, SCREEN.margin, 82)
     }
     this.drawStationLogo()
-    this.drawClock(broadcastSeconds)
+    this.drawClock(broadcastSeconds - clockLag(effects.clock ?? null, effectSeconds))
     this.drawAudioIcon(elapsedSeconds, effects.audio ?? null, effectSeconds)
-    const headline = effects.headline === 'namedWarning' ? headlineAt(formerHeadline, news.headline, effectSeconds) : news.headline
+    if (news.photo && this.layout !== 'studio') this.drawPhoto(news.photo, effects.photo === 'humanPhoto' ? effectSeconds : null)
+    if (news.speaker) this.drawSpeaker(news.speaker, this.layout === 'footage' ? 574 : 434)
+    const rewritten = effects.headline === 'namedWarning' || effects.headline === 'poltergeistNews'
+    const headline = rewritten ? headlineAt(formerHeadline, news.headline, effectSeconds) : news.headline
     const corruptSeconds = effects.body === 'corruptedBody' ? effectSeconds : null
     const forecast = page >= news.body.length ? news.forecast : undefined
     if (this.layout === 'footage') {
@@ -499,7 +527,7 @@ export class TvCanvas {
     this.drawTopShade()
     this.drawTopic(effects.headline === 'namedWarning' ? headlineAt(formerHeadline, headline, effectSeconds) : headline)
     this.drawRole('解説委員')
-    this.drawClock(broadcastSeconds)
+    this.drawClock(broadcastSeconds - clockLag(effects.clock ?? null, effectSeconds))
     this.drawAudioIcon(elapsedSeconds, effects.audio ?? null, effectSeconds, COMMENTARY_COLOR.shade)
     this.drawSentence(body[page], corruptedTail, effects.body === 'corruptedBody' ? effectSeconds : null, {
       x: 52,
@@ -660,12 +688,12 @@ export class TvCanvas {
     const { ctx } = this
     const h = 36
     const live = kind === 'live'
-    const badge = live ? 'LIVE 中継' : '資料映像'
+    const badge = { live: 'LIVE 中継', file: '資料映像', report: '取材映像' }[kind]
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
     ctx.font = `800 22px ${FONT}`
     const badgeWidth = ctx.measureText(badge).width + 24
-    ctx.fillStyle = live ? COLOR.accent : '#4c566a'
+    ctx.fillStyle = live ? COLOR.accent : kind === 'report' ? '#1f6b4a' : '#4c566a'
     ctx.fillRect(x, y, badgeWidth, h)
     ctx.fillStyle = COLOR.white
     ctx.fillText(badge, x + 12, y + h / 2 + 1)
@@ -674,6 +702,27 @@ export class TvCanvas {
     ctx.fillRect(x + badgeWidth, y, placeWidth, h)
     ctx.fillStyle = COLOR.white
     ctx.fillText(place, x + badgeWidth + 14, y + h / 2 + 1)
+  }
+
+  /** 取材を受けた人の名前の札。 */
+  private drawSpeaker({ role, name }: NewsSpeaker, y: number): void {
+    const { ctx } = this
+    const [x, h] = [SCREEN.margin, 46]
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'middle'
+    ctx.font = `700 21px ${FONT}`
+    const roleWidth = ctx.measureText(role).width + 26
+    ctx.font = `800 28px ${FONT}`
+    const nameWidth = ctx.measureText(name).width + 36
+    ctx.fillStyle = '#1f6b4a'
+    ctx.fillRect(x, y, roleWidth, h)
+    ctx.fillStyle = 'rgba(250, 250, 246, 0.95)'
+    ctx.fillRect(x + roleWidth, y, nameWidth, h)
+    ctx.fillStyle = '#14221c'
+    ctx.fillText(name, x + roleWidth + 18, y + h / 2 + 1)
+    ctx.fillStyle = COLOR.white
+    ctx.font = `700 21px ${FONT}`
+    ctx.fillText(role, x + 13, y + h / 2 + 1)
   }
 
   private fillRounded(x: number, y: number, w: number, h: number, radius: number, color: string): void {
@@ -716,6 +765,36 @@ export class TvCanvas {
     ctx.textBaseline = 'middle'
     ctx.fillStyle = ink
     ctx.fillText(text, x + w / 2, y + h / 2)
+  }
+
+  /** 映像の左に重ねる写真の札。strangeSeconds は、写真が入れ替わり始めてからの秒数。正しい写真なら null */
+  private drawPhoto({ title, notes }: NewsPhoto, strangeSeconds: number | null): void {
+    const { ctx, photos } = this
+    const r = PHOTO_RECT
+    const [top, margin] = [42, 10]
+    const width = r.w - margin * 2
+    const height = (width * 3) / 4
+    ctx.fillStyle = 'rgba(248, 246, 240, 0.97)'
+    ctx.fillRect(r.x, r.y, r.w, r.h)
+    ctx.fillStyle = '#1c3f86'
+    ctx.fillRect(r.x, r.y, r.w, top - 6)
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.font = `800 23px ${FONT}`
+    ctx.fillStyle = COLOR.white
+    ctx.fillText(title, r.x + r.w / 2, r.y + (top - 6) / 2 + 1, width)
+    const [x, y] = [r.x + margin, r.y + top + 2]
+    if (photos) {
+      ctx.drawImage(photos.cat, x, y, width, height)
+      if (strangeSeconds !== null) {
+        ctx.globalAlpha = smooth(0, ANOMALY_TIMING.photoSeconds, strangeSeconds)
+        ctx.drawImage(photos.human, x, y, width, height)
+        ctx.globalAlpha = 1
+      }
+    }
+    ctx.fillStyle = '#0a1633'
+    ctx.font = `700 21px ${FONT}`
+    ctx.fillText(notes, r.x + r.w / 2, (y + height + r.y + r.h) / 2, width)
   }
 
   private drawClock(broadcastSeconds: number): void {
@@ -979,11 +1058,10 @@ export class TvCanvas {
         ctx.strokeRect(r.x, r.y, r.w, r.h)
         ctx.fillText(id, r.x + 6, r.y + r.h - 4)
       }
-      const extra = this.debug.propRect
-      if (extra) {
-        ctx.strokeStyle = '#ff40ff'
-        ctx.strokeRect(extra.x, extra.y, extra.w, extra.h)
-      }
+      ctx.strokeStyle = '#ff40ff'
+      const { frame, layout } = this
+      const photo = frame && !frame.interlude && !frame.commentary && frame.news.photo && layout !== 'studio' ? PHOTO_RECT : null
+      for (const extra of [this.debug.propRect, photo, frame?.effects.clock ? CLOCK_RECT : null]) if (extra) ctx.strokeRect(extra.x, extra.y, extra.w, extra.h)
     }
     const p = this.debug.lastPoint
     if (p) {

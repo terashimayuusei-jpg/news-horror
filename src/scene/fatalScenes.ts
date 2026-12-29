@@ -9,14 +9,16 @@ import {
   type PointLight,
   type Scene,
   type Texture,
+  Vector3,
 } from 'three/webgpu'
-import { color, mix, mx_fractal_noise_float, screenUV, sin, smoothstep, uniform, uv, vec2, vec3 } from 'three/tsl'
+import { color, mix, mx_fractal_noise_float, mx_noise_float, screenUV, sin, smoothstep, uniform, uv, vec2, vec3 } from 'three/tsl'
 import type { StagedEnding } from '../anomaly/anomalies.ts'
 import { type Atmosphere, TIMELINE } from '../anomaly/escalation.ts'
 import { ANOMALY_TIMING } from '../broadcast/broadcastConfig.ts'
 import { addMesh, clamp01, smooth, type SurfaceLibrary } from '../broadcast/kit.ts'
 import { createSignWorker, type SignWorkerModel } from '../broadcast/models/characters.ts'
 import { createExcavatorArm } from '../broadcast/models/excavator.ts'
+import { createLongHair } from '../broadcast/models/longHair.ts'
 import { createPedestrian, TURNING_PEDESTRIAN } from '../broadcast/models/people.ts'
 import { createShade } from '../broadcast/models/props.ts'
 import { createGhostTrain, TRAIN } from '../broadcast/models/train.ts'
@@ -24,6 +26,7 @@ import { createAirRaid } from './airRaid.ts'
 import { createFire, type Flame } from './fire.ts'
 import { createHallucination } from './hallucination.ts'
 import { createNoiseVolume, type NoiseVolume } from './noiseVolume.ts'
+import { createRandom } from '../broadcast/textures.ts'
 import { DOOR, ROOM } from './room.ts'
 import type { RoomSurfaces } from './roomSurfaces.ts'
 import type { WindowBreak } from './windowBreak.ts'
@@ -67,6 +70,15 @@ const STAGE = {
   roomFire: {
     color: 0xff7a22,
     intensity: 7,
+  },
+  drainHair: {
+    /** 髪が生える天井の位置（X, Z）と、その広がりの半分・垂れきった毛先の高さ（m） */
+    at: [0.02, -0.52],
+    spread: [0.34, 0.24],
+    bottom: 0.45,
+    /** 顔に巻きつく束の、目からの距離と、片側の幅（m） */
+    wrapDepth: 0.13,
+    wrapWidth: 0.115,
   },
 } as const
 
@@ -324,6 +336,76 @@ function createSealedFace(noiseAt: NoiseVolume): FatalScene {
   }
 }
 
+/** ANM-71: 天井から垂れ、顔の両側から巻きつく、濡れた長い髪。 */
+function createDrainHairScene(): FatalScene {
+  const line = TIMELINE.drainHair
+  const { at: [centerX, centerZ], spread, bottom, wrapDepth, wrapWidth } = STAGE.drainHair
+  const random = createRandom(171)
+  const near = (size: number): number => (random() + random() - 1) * size
+  const object = new Group()
+  // 天井の1か所から生えて、床へ向かって落ちる。濡れて何本ずつか貼り付き、毛先で細く纏まる。うねりは、下ほど大きい
+  const hanging = createLongHair(Array.from({ length: 84 }, () => {
+    const [x, z, phase, low] = [near(spread[0]), near(spread[1]), random() * 6, bottom + random() * 0.55]
+    return Array.from({ length: 7 }, () => {
+      const [dx, dz, stray] = [near(0.045), near(0.045), random() * 1.4]
+      return Array.from({ length: 9 }, (_, i) => {
+        const t = i / 8
+        const [swing, loose] = [0.055 * t, 1 - 0.85 * t ** 0.7]
+        return new Vector3(
+          x * (0.75 + t * 0.4) + dx * loose + Math.sin(t * 6 + phase) * swing + Math.sin(t * 11 + stray) * 0.006,
+          ROOM.height + 0.01 + (low - ROOM.height) * t,
+          z * (0.75 + t * 0.3) + dz * loose + Math.cos(t * 5 + phase) * swing,
+        )
+      })
+    })
+  }).flat(), 0.0023, 28, { lit: false })
+  object.add(hanging.mesh)
+  // 髪の根元。天井の板が、湿って黒ずんでいる
+  const damp = new MeshBasicNodeMaterial({ color: 0x030303, transparent: true, depthWrite: false })
+  const shown = uniform(0)
+  const from = uv().sub(0.5).length().mul(2)
+  damp.opacityNode = smoothstep(1, 0.35, from.add(mx_noise_float(uv().mul(9)).mul(0.22))).mul(shown).mul(0.94)
+  const patch = new Mesh(new PlaneGeometry(spread[0] * 4.4, spread[1] * 5.4), damp)
+  patch.rotation.x = Math.PI / 2
+  patch.position.y = ROOM.height - 0.004
+  object.add(patch)
+  // 視界の左右から閉じてくる束。目の前にあるので、カメラと一緒に動かす
+  const sides = [-1, 1].map((side) => {
+    const hair = createLongHair(Array.from({ length: 330 }, () => {
+      // 隣どうしの束は、同じ向きに流れる
+      const x = side * random() ** 0.8 * wrapWidth
+      const [phase, z] = [x * 32 + random() * 1.3, -wrapDepth - random() * 0.035]
+      return Array.from({ length: 6 }, (_, i) => {
+        const t = i / 5
+        return new Vector3(x + 0.011 * Math.sin(t * 3.4 + phase) - side * 0.03 * t, 0.15 - t * 0.3, z + 0.005 * Math.cos(t * 4 + phase))
+      })
+    }), 0.0007, 18, { lit: false, grows: false })
+    // 部屋より先に描き、隠れる所の計算を省く
+    hair.mesh.renderOrder = -1
+    object.add(hair.mesh)
+    return { side, mesh: hair.mesh }
+  })
+  return {
+    object,
+    update(t, time, camera) {
+      shown.value = smooth(line.drips[0], line.drop + 0.6, t)
+      hanging.setGrowth(smooth(line.drop, line.hung, t) * 0.92 + 0.08 * smooth(line.drop - 0.3, line.drop, t))
+      // 見上げている間に、束ごとこちらへ寄ってくる
+      const close = smooth(line.look, line.wrap + 0.4, t)
+      hanging.mesh.position.set(centerX + Math.sin(time * 1.1) * 0.012, 0, centerZ + close * 0.34)
+      patch.position.set(centerX, ROOM.height - 0.004, centerZ + close * 0.3)
+      patch.scale.setScalar(1 + close * 0.9)
+      for (const { side, mesh } of sides) {
+        // 一度に閉じず、巻きつくたびに狭まる
+        const shut = 0.62 * smooth(line.wrap, line.lift, t) + 0.38 * smooth(line.lift + 0.3, line.blackout - 0.2, t)
+        const open = wrapWidth * 1.9 * (1 - shut) - wrapWidth * 0.2 * shut
+        mesh.position.set(side * open + Math.sin(time * 3.1 + side) * 0.0015, 0, 0).applyQuaternion(camera.quaternion).add(camera.position)
+        mesh.quaternion.copy(camera.quaternion)
+      }
+    },
+  }
+}
+
 export interface FatalScenes {
   update(atmosphere: Atmosphere, elapsedSeconds: number, camera: Camera): void
 }
@@ -338,6 +420,7 @@ export function createFatalScenes(scene: Scene, library: SurfaceLibrary, glare: 
     ceilingShade: createCeilingShade(glare),
     roomFire: createRoomFire(glare, noiseAt),
     sealedFace: createSealedFace(noiseAt),
+    drainHair: createDrainHairScene(),
     airRaid: createAirRaid(glare, noiseAt, town, windowBreak),
   }
   const entries = Object.entries(scenes)

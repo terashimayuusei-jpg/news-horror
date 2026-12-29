@@ -6,6 +6,7 @@ import { computeAtmosphere, TIMELINE } from '/src/anomaly/escalation.ts'
 import { COMMENTARIES } from '/src/broadcast/commentary.ts'
 import { BLUE_SCREENS, BULLETINS, FINALE, RETRACTION } from '/src/broadcast/interruptions.ts'
 import { LIGHT_NEWS, NEWS } from '/src/broadcast/newsFeed.ts'
+import { GAME } from '/src/core/gameState.ts'
 
 const FRAME_SECONDS = 1 / 60
 const START_CLOCK = 20
@@ -149,6 +150,46 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
   }
 
   const groups = {
+    /** 3つ目の引数の ID のニュースの、専用の映像・映像の異変・放置した後の部屋 */
+    async news() {
+      const ids = new URLSearchParams(location.search).get('only').split(',').filter((id) => !(id in TIMELINE))
+      for (const id of ids) {
+        const news = [...NEWS, ...LIGHT_NEWS].find((entry) => entry.id === id)
+        if (!news) throw new Error(`ニュース ${id} がない`)
+        for (const presented of [true, false]) {
+          const layout = presented ? 'relay' : 'footage'
+          for (const camera of [0, 1, 2]) {
+            setCut(camera)
+            await shoot(`news/${id}_${layout}_${camera + 1}`, viewOf(newsSlot(news, null, presented), 14), TV_ONLY)
+          }
+        }
+        for (const order of news.inserts.keys()) {
+          setCut(0, { seconds: 2, insert: order })
+          await shoot(`news/${id}_insert_${order + 1}`, viewOf(newsSlot(news, null, false), 3), TV_ONLY)
+        }
+        for (const anomaly of ANOMALIES.filter((entry) => entry.target === 'video' && entry.fits(news))) {
+          for (const camera of [0, 1, 2]) {
+            for (const seconds of [1, 5, 12]) {
+              setCut(camera)
+              await shoot(`news/${anomaly.id}_${camera + 1}_${seconds}`, viewOf(newsSlot(news, anomaly, false), 20, anomaly, seconds), TV_ONLY)
+            }
+          }
+          program.ui.debug.showRegions = true
+          for (const camera of [0, 1, 2]) {
+            setCut(camera)
+            await shoot(`news/${anomaly.id}_${camera + 1}_target`, viewOf(newsSlot(news, anomaly, true), 20, anomaly, 12), TV_ONLY)
+          }
+          program.ui.debug.showRegions = false
+          const { outcome } = anomaly
+          if (outcome.kind === 'player_fatal') continue
+          const after = (age, change = {}) => viewOf(newsSlot(NEWS[0]), 14, null, 0, { damage: outcome.kind === 'world' ? { scars: [{ outcome, age }], haunts: [] } : { scars: [], haunts: [{ outcome, age }] }, ...change })
+          for (const age of [0.9, 1.8, 2.6, 3.2]) await shoot(`news/${anomaly.id}_after_${age}`, after(age, { phase: 'missed', phaseSeconds: age, lastOutcome: outcome }), {})
+          await shoot(`news/${anomaly.id}_remains`, after(20), {})
+          await shoot(`news/${anomaly.id}_remains-left`, after(20), { yaw: 0.52, pitch: -0.2 })
+          await shoot(`news/${anomaly.id}_remains-above`, after(80), { yaw: 0.2, pitch: 0.55 })
+        }
+      }
+    },
     /** 中継の全構図 × 3カメラ */
     async relay() {
       const framings = new Map(NEWS.map((news) => [news.shot ? `${news.scene}-${news.shot}` : news.scene, news]))
@@ -230,6 +271,33 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
         if (commentary) await shoot(`studio/${anomaly.id}`, viewOf(commentarySlot(commentary), 24, anomaly, 8), TV_ONLY)
       }
     },
+    /** 見出し・本文・時刻・写真の異変と、写真の出るニュースの正常な姿（中継・字幕だけ・差し込みの3通り） */
+    async text() {
+      program.ui.debug.showRegions = true
+      for (const anomaly of ANOMALIES.filter(({ target, effect }) => target === 'photo' || target === 'clock' || ((target === 'headline' || target === 'body') && effect !== 'corruptedBody'))) {
+        const news = NEWS.find(anomaly.fits)
+        if (!news) continue
+        for (const presented of [true, false]) {
+          setCut(0)
+          await shoot(`text/${anomaly.id}_${presented ? 'relay' : 'footage'}`, viewOf(newsSlot(news, anomaly, presented), 20, anomaly, 9, {}, { page: anomaly.patch?.forecast ? news.body.length : 2 }), TV_ONLY)
+        }
+      }
+      program.ui.debug.showRegions = false
+      const news = NEWS.find(({ photo }) => photo)
+      for (const presented of [true, false]) {
+        const name = presented ? 'relay' : 'footage'
+        setCut(1)
+        await shoot(`text/photo_${name}`, viewOf(newsSlot(news, null, presented), 14), TV_ONLY)
+        for (const insert of [0, 1]) {
+          setCut(0, { seconds: 2, insert })
+          await shoot(`text/photo_${name}_insert${insert + 1}`, viewOf(newsSlot(news, null, presented), 14), TV_ONLY)
+        }
+      }
+      setCut(0)
+      await shoot('text/photo_eye', viewOf(newsSlot(news, null, false), 14), {})
+      const human = ANOMALIES.find(({ target }) => target === 'photo')
+      await shoot('text/photo_eye_human', viewOf(newsSlot(news, human, false), 14, human, 9), {})
+    },
     /** 緊急速報・青い画面・三日目の最後の緊急ニュース */
     async interrupt() {
       setCut(0)
@@ -247,7 +315,7 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
         }
       }
       globalThis.__captureCut = null
-      const finale = { ...newsSlot(FINALE, null, false), finale: true }
+      const finale = { ...newsSlot(FINALE, null, false), pageSeconds: GAME.finalePageSeconds, finale: true }
       for (const page of FINALE.body.keys()) {
         for (const part of [2, 5]) {
           const seconds = page * finale.pageSeconds + part
@@ -282,6 +350,12 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
           await shoot(`damage/${key}_${age}`, viewOf(newsSlot(NEWS[0]), 14, null, 0, { phase: 'missed', phaseSeconds: age, lastOutcome: outcome, damage }), {})
         }
       }
+      // 飛び散る瞬間と、荒れたまま残る部屋
+      const wrecked = (age, change = {}) => viewOf(newsSlot(NEWS[0]), 14, null, 0, { damage: { scars: [], haunts: [{ outcome: { kind: 'player_erode', message: '', haunt: 'poltergeist' }, age }] }, ...change })
+      for (const age of [1.85, 1.95, 2.1]) await shoot(`damage/poltergeist_${age}`, wrecked(age, { phase: 'missed', phaseSeconds: age, lastOutcome: { kind: 'player_erode', message: '', haunt: 'poltergeist' } }), {}, 1)
+      await shoot('damage/poltergeist_after', wrecked(20), {})
+      await shoot('damage/poltergeist_after-bright', wrecked(20), { bright: 4 })
+      await shoot('damage/poltergeist_after-wide', wrecked(20), { eye: [0, 1.5, 0.9], yaw: 0, pitch: -0.25, fov: 70, bright: 4 })
       for (const seconds of [3.5, 5]) {
         await shoot(`damage/sleep_${seconds}`, viewOf(newsSlot(NEWS[0]), 14, null, 0, { phase: 'sleeping', phaseSeconds: seconds }), {})
       }
@@ -291,10 +365,10 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
       setCut(0)
       const slot = newsSlot(NEWS[0])
       const step = 1 / 20
-      const only = new URLSearchParams(location.search).get('only')
-      const count = only ? 24 : 8
+      const only = new URLSearchParams(location.search).get('only').split(',').filter((id) => id in TIMELINE)
+      const count = only.length > 0 ? 24 : 8
       for (const [ending, line] of Object.entries(TIMELINE)) {
-        if (!('blackout' in line) || (only && only !== ending)) continue
+        if (!('blackout' in line) || (only.length > 0 && !only.includes(ending))) continue
         try {
           await reset()
           let taken = 0

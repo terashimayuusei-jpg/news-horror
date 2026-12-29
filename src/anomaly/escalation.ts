@@ -80,6 +80,16 @@ export const TIMELINE = {
   heatwave: { flash: 0.6 },
   /** underBed: 物音のしたベッドへ目を向ける間 */
   underBed: { look: 0.8, away: 3.1 },
+  /** poltergeist: 物が浮き上がり、一斉に飛び散って、荒れた形に落ち着くまで */
+  poltergeist: { rise: 0.35, slam: 1.75, settle: 2.9 },
+  /** mewing: 玄関の外で鳴く時刻と、振り向いて見るドア。爪を立てる音がして、取っ手が少しだけ下がる */
+  mewing: { calls: [0.35, 1.75], turn: 0.75, scratches: [2.5, 2.72, 2.9], knob: 2.1, away: 3.2 },
+  /** cabbage: 枕に重い物が落ちる時刻・そちらを見る間・葉の間の目が開く時刻 */
+  cabbage: { thump: 0.25, look: 0.6, open: 2.1, away: 3.4 },
+  /** shelfFace: 棚の奥で音がする時刻・そちらを見る間・暗がりの目が開く時刻 */
+  shelfFace: { stir: 0.25, look: 0.55, open: 2, away: 3.4 },
+  /** footprints: 壁に最初の足跡が付く時刻と、次の1歩までの間・目で追い終える時刻 */
+  footprints: { first: 0.45, every: 0.42, away: 3.5 },
   /** breathBehind: 背後で息を吐く時刻 */
   breathBehind: { exhale: 0.7 },
   doorIntruder: { message: 3.5, messageEnd: 8.1, turn: 1.9, unlock: 3.5, open: 4.2, enter: 5, lunge: 7.6, blackout: 8.1, end: 9.4 },
@@ -183,6 +193,22 @@ export const TIMELINE = {
     blackout: 7.8,
     end: 9,
   },
+  drainHair: {
+    message: 0.7,
+    messageEnd: 3.8,
+    /** 目の前へ水が滴る時刻 */
+    drips: [0.1, 0.75, 1.2],
+    /** 天井から髪が垂れ、顔の高さを越えるまで */
+    drop: 1.1,
+    hung: 3.2,
+    /** 見上げると、天井一面から生えている */
+    look: 2.9,
+    /** 顔の両側から巻きつき、足が床を離れる */
+    wrap: 4.7,
+    lift: 5.6,
+    blackout: 7.5,
+    end: 8.8,
+  },
   airRaid: {
     message: 1,
     messageEnd: 4.2,
@@ -259,6 +285,18 @@ export const ESCALATION = {
   /** underBed のベッドを見る向き（ラジアン）と、一呼吸の長さ（秒） */
   bedView: { yaw: 0.6, pitch: -0.2 },
   bedBreathEvery: 4.4,
+  /** cabbage の枕を見る向き（ラジアン） */
+  pillowView: { yaw: 0.52, pitch: -0.24 },
+  /** shelfFace の棚の奥と、footprints の壁を見る向き（ラジアン） */
+  shelfView: { yaw: 0.14, pitch: -0.26 },
+  climbView: { yaw: 0.3, pitch: [-0.06, 0.2] },
+  /** footprints が壁を登りきる歩数と、その後、天井を近づいてくる歩数・間隔（秒） */
+  climbSteps: 6,
+  creepSteps: 7,
+  creepEvery: 10,
+  /** drainHair で見上げる角度（ラジアン）と、吊り上げられる高さ（m） */
+  hairView: 0.66,
+  hairLift: 0.42,
   /** earWhisper が耳元で繰り返される間隔（秒） */
   whisperEvery: 8.5,
   /** doorKnocker でドアへ寄ってノブを見る向き（ラジアン） */
@@ -281,7 +319,7 @@ export const ESCALATION = {
   /** roomFire の煙の濃さ（霧の倍率に足す） */
   smoke: 3.2,
   /** ゆっくり暗転する結末。ほかは断ち切るように暗転する */
-  slowBlackouts: ['mistakes', 'erosion', 'roomFire', 'sealedFace', 'airRaid'] as readonly Ending[],
+  slowBlackouts: ['mistakes', 'erosion', 'roomFire', 'sealedFace', 'drainHair', 'airRaid'] as readonly Ending[],
 } as const
 
 interface Aged<T> {
@@ -343,6 +381,8 @@ export interface Atmosphere {
   /** 窓の外の明かりが消えた度合いと、すべての部屋に明かりが点いた度合い */
   darkness: number
   crowded: number
+  /** 普段から灯っている窓の外の明かりが、一つずつ消えた度合い */
+  unlit: number
   /** 窓の外を走る赤い光・流れていく人の明かり・舞う花びら */
   heat: number
   procession: number
@@ -350,6 +390,13 @@ export interface Atmosphere {
   /** 窓の外へ降りてきた月の高さ（0〜1） */
   moon: number
   stain: number
+  /** 部屋の物が浮き上がってからの秒数。飛び散った後も増え続け、荒れたまま残る。null は無事 */
+  wreck: number | null
+  /** 枕の上の白菜が現れてからの秒数。null は不在 */
+  cabbage: number | null
+  /** テレビ台の棚の奥に顔が現れてからの秒数と、壁に足跡が付き始めてからの秒数。null は不在 */
+  shelfFace: number | null
+  footprints: number | null
   /** ベッドの布団が、下からの息で持ち上がる度合い */
   bedSwell: number
   /** 天井からの水滴と、床の水溜まりの広がり */
@@ -427,6 +474,8 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
   const red = hauntLevel('redDarkness')
   const rewound = hauntLevel('rewind')
   const underBed = haunts.find(({ outcome }) => outcome.haunt === 'underBed')
+  const wreck = haunts.find(({ outcome }) => outcome.haunt === 'poltergeist')
+  const ageOf = (id: HauntId): number | null => haunts.find(({ outcome }) => outcome.haunt === id)?.age ?? null
   const t = state.phaseSeconds
 
   const a: Atmosphere = {
@@ -439,11 +488,16 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
     daylight: omenLevel('daylight') * ESCALATION.daylightRemain,
     darkness: omenLevel('dark'),
     crowded: omenLevel('crowded'),
+    unlit: omenLevel('cough'),
     heat: 0,
     procession: omenLevel('procession'),
     petals: omenLevel('season'),
     moon: omenLevel('moon'),
     stain: clamp01(erosion * ESCALATION.stainPerErosion),
+    wreck: wreck ? wreck.age : null,
+    cabbage: ageOf('cabbage'),
+    shelfFace: ageOf('shelfFace'),
+    footprints: ageOf('footprints'),
     bedSwell: underBed ? bedBreath(underBed.age) : 0,
     leak: hauntLevel('leak'),
     handprints: hauntLevel('handprints'),
@@ -528,6 +582,42 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
       } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'rewind') {
         // 巻き戻しのように映像が乱れる
         a.interference = Math.max(a.interference, 1 - smooth(0.9, 1.6, t))
+      } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'poltergeist') {
+        const { rise, slam } = TIMELINE.poltergeist
+        // 浮いた物に釘付けになり、飛んできた缶から身を伏せる
+        const frozen = smooth(rise, rise + 0.5, t) * (1 - smooth(slam + 0.9, slam + 1.8, t))
+        const duck = smooth(slam, slam + 0.12, t) * (1 - smooth(slam + 0.35, slam + 1.3, t))
+        const jolt = t >= slam ? Math.exp((slam - t) * 3.5) * 0.02 : 0
+        a.view = { yaw: frozen * -0.06 + duck * 0.1, pitch: frozen * -0.05, freedom: 1 - frozen, haste: 1.8 }
+        a.eyeOffset = [duck * -0.09 + Math.sin(time * 67) * jolt, duck * -0.06 + Math.sin(time * 83) * jolt, 0]
+        if (t > rise && t < slam + 0.8) a.lamp *= 0.3 + 0.7 * blink(time, 5, 0.6)
+        a.interference = Math.max(a.interference, 0.6 * smooth(rise, slam, t) * (1 - smooth(slam + 0.3, slam + 1.2, t)))
+      } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'mewing') {
+        applyMewing(a, t, time)
+      } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'cabbage') {
+        // 枕元で音がして目をやると、白菜が載っている。身を乗り出したところで、目が開く
+        const { look, open, away } = TIMELINE.cabbage
+        const toPillow = smooth(look, look + 0.7, t) * (1 - smooth(away, away + 0.7, t))
+        const recoil = smooth(open + 0.15, open + 0.4, t)
+        const near = smooth(look + 0.4, open, t) * (1 - recoil * 0.6) * toPillow
+        const { yaw, pitch } = ESCALATION.pillowView
+        a.view = { yaw: toPillow * yaw, pitch: toPillow * pitch, freedom: 1 - toPillow, haste: 1.8 }
+        a.eyeOffset = [near * -0.3, near * -0.1, near * -0.5]
+      } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'shelfFace') {
+        // 棚の奥を確かめようと身をかがめたところで、目が開く
+        const { look, open, away } = TIMELINE.shelfFace
+        const down = smooth(look, look + 0.7, t) * (1 - smooth(away, away + 0.7, t))
+        const near = smooth(look + 0.4, open, t) * (1 - smooth(open + 0.2, open + 0.5, t) * 0.45) * down
+        const { yaw, pitch } = ESCALATION.shelfView
+        a.view = { yaw: down * yaw, pitch: down * pitch, freedom: 1 - down, haste: 1.8 }
+        a.eyeOffset = [near * -0.22, near * -0.38, near * -0.85]
+      } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'footprints') {
+        // 壁を登っていく足跡を、目で追ってしまう
+        const { first, every, away } = TIMELINE.footprints
+        const watching = smooth(first, first + 0.6, t) * (1 - smooth(away, away + 0.7, t))
+        const climbed = smooth(first + every, first + every * ESCALATION.climbSteps, t)
+        const { yaw, pitch } = ESCALATION.climbView
+        a.view = { yaw: watching * yaw, pitch: watching * (pitch[0] + (pitch[1] - pitch[0]) * climbed), freedom: 1 - watching, haste: 1.6 }
       } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'surroundHum') {
         // TV の電源が勝手に入り切りを繰り返す
         if (t > 0.3 && t < 3 && blink(time * 0.45, 9, 0.5) === 0) a.signal = 'off'
@@ -550,6 +640,15 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
       break
   }
   return a
+}
+
+/** footprints が付いている歩数。壁を登りきると、天井を伝って、間を置きながら近づいてくる。 */
+export function footprintCount(age: number): number {
+  const { first, every } = TIMELINE.footprints
+  if (age < first) return 0
+  const climbed = Math.floor((age - first) / every) + 1
+  const { climbSteps, creepSteps, creepEvery } = ESCALATION
+  return Math.min(climbed, climbSteps) + Math.min(Math.floor(Math.max(age - first - every * climbSteps, 0) / creepEvery), creepSteps)
 }
 
 /** 遠方被害が起きた瞬間に、自室へ届くもの。 */
@@ -582,6 +681,11 @@ function applyOmen(a: Atmosphere, omen: WorldOmen, t: number, time: number): voi
       // 明かりが一斉に点き、笑い声が遠ざかるにつれて消えていく
       a.crowded = Math.max(a.crowded, smooth(0.4, 1.1, t) * (1 - smooth(1.8, 3.6, t)))
       break
+    case 'cough':
+      // 起き出した部屋の明かりが、咳に合わせて一つずつ消えていく
+      a.crowded = Math.max(a.crowded, 0.6 * smooth(0.3, 0.9, t) * (1 - smooth(1.4, 3.7, t)))
+      a.unlit = smooth(3.2, 3.9, t)
+      break
     case 'moon':
       // 街並みの影から昇り、こちらを見下ろして止まる
       a.moon = smooth(line.flash, line.flash + 2.6, t)
@@ -604,6 +708,17 @@ function applyVisitor(a: Atmosphere, t: number): void {
   a.eyeOffset = [back * -0.05, back * 0.12, back * -0.3]
   a.door = Math.max(smooth(creak, creak + 0.9, t) * ESCALATION.gapOpen * (1 - smooth(away + 0.2, away + 0.9, t)), a.door)
   a.visitor = t < away + 0.6
+}
+
+/** 猫の鳴き真似に振り向く。ドアは閉まったまま、内側へ軋み、取っ手が少しだけ下がる。 */
+function applyMewing(a: Atmosphere, t: number, time: number): void {
+  const { turn, scratches, knob, away } = TIMELINE.mewing
+  const back = smooth(turn, turn + 0.7, t) * (1 - smooth(away, away + 0.6, t))
+  a.view = { yaw: back * ESCALATION.doorYaw, pitch: back * -0.06, freedom: 1 - back, haste: 2.2 }
+  a.eyeOffset = [back * -0.05, back * 0.06, back * -0.25]
+  a.doorLight = back * 0.7
+  a.knob = 0.4 * smooth(knob, knob + 0.5, t) * (1 - smooth(away - 0.15, away, t))
+  a.doorShake = Math.max(0, ...scratches.map((at) => (t >= at ? Math.exp((at - t) * 12) : 0))) * 0.35 * Math.sin(time * 74)
 }
 
 function applySleep(a: Atmosphere, t: number): void {
@@ -863,6 +978,22 @@ function applyEnding(a: Atmosphere, ending: Ending, t: number, time: number): vo
       const panic = smooth(line.lids, line.struggles[2], t) * (1 - smooth(line.sealed, blackout, t))
       a.view = { yaw: Math.sin(time * 2.7) * 0.09 * panic, pitch: Math.sin(time * 3.9) * 0.05 * panic - 0.05 * panic, freedom: 1 - smooth(line.mouth, line.lids, t), haste: 1.8 }
       a.roll = Math.sin(time * 2.1) * 0.05 * panic
+      break
+    }
+    case 'drainHair': {
+      const line = TIMELINE.drainHair
+      a.staged = { ending, seconds: t }
+      const up = smooth(line.look, line.look + 1, t)
+      const caught = smooth(line.wrap, line.lift, t)
+      const lift = smooth(line.lift, line.blackout, t)
+      // 首を引かれるたびに、体ごと跳ねる
+      const pull = lift * (0.5 + 0.5 * Math.max(0, Math.sin((t - line.lift) * 7.5)))
+      a.view = { yaw: Math.sin(time * 5.3) * 0.05 * caught, pitch: up * ESCALATION.hairView - caught * 0.2, freedom: 1 - smooth(line.drop, line.look, t), haste: 1.5 }
+      a.eyeOffset = [Math.sin(time * 6.1) * 0.012 * caught, pull * ESCALATION.hairLift + lift * 0.15, up * -0.08]
+      a.roll = Math.sin(time * 4.3) * 0.09 * lift
+      a.muffle = caught
+      if (t > line.drop) a.lamp *= 0.35 + 0.65 * blink(time, 7, 0.65)
+      a.ambient *= 1 - 0.35 * up
       break
     }
     case 'airRaid': {

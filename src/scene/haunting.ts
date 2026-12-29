@@ -1,7 +1,9 @@
 import {
   type Camera,
+  DoubleSide,
   Group,
   InstancedMesh,
+  MathUtils,
   Matrix4,
   Mesh,
   MeshBasicNodeMaterial,
@@ -13,10 +15,12 @@ import {
   type Texture,
   Vector3,
 } from 'three/webgpu'
-import { cameraPosition, color, cos, exp, float, max, mix, positionWorld, reflect, smoothstep, step, texture, uniform, uv, vec2, vec3 } from 'three/tsl'
-import { type Atmosphere, ESCALATION, TIMELINE } from '../anomaly/escalation.ts'
+import { cameraPosition, color, cos, exp, float, max, mix, mx_noise_float, positionWorld, reflect, smoothstep, step, texture, uniform, uv, vec2, vec3 } from 'three/tsl'
+import { type Atmosphere, ESCALATION, footprintCount, TIMELINE } from '../anomaly/escalation.ts'
 import { addMesh, clamp01, loft, type Ring, smooth, type SurfaceLibrary } from '../broadcast/kit.ts'
-import { createDoorIntruder } from '../broadcast/models/characters.ts'
+import { createBuriedHead, createDoorIntruder, SHELF_PALLOR } from '../broadcast/models/characters.ts'
+import { createCabbageHead } from '../broadcast/models/farm.ts'
+import { createFootprints, createWetSole, type Footprints, walk } from '../broadcast/models/footprints.ts'
 import { createDropGeometry, createDropMaterial } from '../broadcast/models/phenomena.ts'
 import { createFacelessFigure, createPedestrian, TURNING_PEDESTRIAN } from '../broadcast/models/people.ts'
 import type { ZombieFactory } from '../broadcast/models/zombie.ts'
@@ -69,6 +73,20 @@ const HAUNTING = {
   /** 水面に落ちた水滴が跳ねる粒の数と、跳ねている秒数 */
   splash: 9,
   splashSeconds: 0.32,
+  /** 枕に載る白菜の位置（X, Y, Z）と、顔を上へ向ける角度 */
+  cabbageAt: [-1.3, 0.462, -1.4],
+  cabbageTilt: 0.32,
+  /** その顔に当たる、TV の照り返しの強さ。目をやっている間と、その後 */
+  cabbageGlare: [0.4, 0.08],
+  /** テレビ台の棚の奥の顔。首の位置（X, Y, Z）と、その顔に当たる光の強さ。目をやっている間と、その後 */
+  shelfAt: [-0.43, 0.06, ROOM.backZ + 0.15],
+  shelfGlare: [0.24, 0.08],
+  /** 壁を登る足跡の X と、始まりの高さ・1歩の長さ・足の長さ（m） */
+  climbAt: [-0.92, 0.6],
+  climbStride: 0.31,
+  soleLength: 0.25,
+  /** 天井を近づいてくる足跡の、始まりの Z */
+  creepFrom: ROOM.backZ + 0.24,
   /** 影が立ち上がる位置（TV の手前）と、覆いかぶさる位置 */
   shadowFrom: -1.62,
   shadowTo: -0.45,
@@ -77,6 +95,8 @@ const HAUNTING = {
 export interface Haunting {
   update(atmosphere: Atmosphere, elapsedSeconds: number, camera: Camera): void
 }
+
+const clamp = (value: number): number => MathUtils.clamp(value, -1, 1)
 
 /** クリック判定は非表示の物体にも当たるため、不在のあいだは部屋の外へ退かす。 */
 function setPresent(object: Object3D, present: boolean): void {
@@ -113,6 +133,26 @@ function createShadowFigure(): Group {
     part.receiveShadow = false
   })
   return figure
+}
+
+/** 壁を登り、天井を伝って近づいてくる、濡れた素足の跡。暗い壁でも見えるよう、溜まった水の縁が TV の光を返す。 */
+function createWetFootprints(): Footprints {
+  const { climbAt: [x, from], climbStride: stride, soleLength, creepFrom } = HAUNTING
+  const wall = ROOM.backZ + 0.0055
+  const steps = [
+    ...walk({ from: [x, from, wall], to: [x, from + stride * (ESCALATION.climbSteps - 1), wall], normal: [0, 0, 1], stride, spread: 0.075 }),
+    ...walk({ from: [x, ROOM.height - 0.004, creepFrom], to: [x * 0.35, ROOM.height - 0.004, creepFrom + stride * (ESCALATION.creepSteps - 1)], normal: [0, -1, 0], stride, spread: 0.075 }),
+  ]
+  const material = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: DoubleSide })
+  const water = texture(createWetSole()).a
+  // 縁を一周光らせると、描いた線に見える。水の溜まり方のムラで、所々だけ光らせる
+  const pooled = smoothstep(-0.05, 0.5, mx_noise_float(positionWorld.mul(26)))
+  const rim = smoothstep(0.7, 1, water).mul(pooled)
+  material.colorNode = mix(color(0x030304), color(0x42506a), rim)
+  material.opacityNode = water.mul(mx_noise_float(positionWorld.mul(48)).mul(0.28).add(0.72))
+  const prints = createFootprints(material, soleLength, steps)
+  prints.mesh.renderOrder = 1
+  return prints
 }
 
 /** at の時刻ごとに1段ずつ広がる、ひびの進み（0〜1） */
@@ -173,6 +213,18 @@ export function createHaunting(
   picture: Texture,
 ): Haunting {
   const intruder = createZombie(library)
+  const cabbageHead = createCabbageHead(library)
+  cabbageHead.object.traverse((part) => (part.castShadow = false))
+  scene.add(cabbageHead.object)
+  // ANM-69 と同じ、血の気のない顔
+  const shelfFace = createBuriedHead(library, SHELF_PALLOR)
+  shelfFace.object.traverse((part) => {
+    part.castShadow = false
+    part.raycast = () => {}
+  })
+  scene.add(shelfFace.object)
+  const footprints = createWetFootprints()
+  scene.add(footprints.mesh)
   // 玄関から入ってくる男。外部モデルが無いときは、窓の侵入者が代わりに入ってくる
   const doorIntruder = createDoorIntruder()
   // 画面を覆うほど迫るため、背後の部屋を計算せずに済むよう先に描く
@@ -407,6 +459,44 @@ export function createHaunting(
           visitor.head.setExpression({ blink: 0, mouth: 0, warp: 0, gaze: 0 })
         }
       }
+
+      const { cabbage } = atmosphere
+      const served = cabbage !== null && atmosphere.crash === null
+      setPresent(cabbageHead.object, served)
+      if (served) {
+        const [x, y, z] = HAUNTING.cabbageAt
+        const { open } = TIMELINE.cabbage
+        cabbageHead.object.position.set(x, y, z)
+        // 顔も目も、いつもこちらを向いている
+        cabbageHead.object.rotation.y = Math.atan2(camera.position.x - x, camera.position.z - z)
+        const shut = smooth(0.985, 0.997, Math.sin(cabbage * 1.3 + 1.2))
+        if (breakIn === null && approach === null) {
+          const [seen, left] = HAUNTING.cabbageGlare
+          glare.intensity = left + (seen - left) * smooth(0.5, 1.2, cabbage) * (1 - smooth(TIMELINE.cabbage.away, TIMELINE.cabbage.away + 1, cabbage))
+          glare.position.set(x + 0.75, y + 0.35, z + 0.7)
+        }
+        cabbageHead.setPose({ planted: false, tilt: HAUNTING.cabbageTilt, lift: 0, blink: Math.max(1 - 1.35 * smooth(open, open + 0.18, cabbage), shut), gaze: 0, gazeY: 0.7, mouth: 0 })
+      }
+
+      const { shelfFace: shelved } = atmosphere
+      const lurking = shelved !== null && atmosphere.crash === null
+      setPresent(shelfFace.object, lurking)
+      if (lurking) {
+        const [x, y, z] = HAUNTING.shelfAt
+        const { open, away } = TIMELINE.shelfFace
+        const [side, rise] = [Math.atan2(camera.position.x - x, camera.position.z - z), Math.atan2(camera.position.y - y - 0.15, camera.position.z - z)]
+        shelfFace.object.position.set(x, y, z)
+        shelfFace.object.rotation.set(-0.12, side * 0.6, 0.16)
+        const shut = smooth(0.988, 0.998, Math.sin(shelved * 0.83 + 0.6))
+        shelfFace.setPose({ blink: Math.max(1 - 1.5 * smooth(open, open + 0.15, shelved), shut), gaze: clamp(side * 2), gazeY: clamp(rise * 1.6), mouth: 0 })
+        if (breakIn === null && approach === null) {
+          const [seen, left] = HAUNTING.shelfGlare
+          glare.intensity = left + (seen - left) * smooth(0.6, 1.4, shelved) * (1 - smooth(away, away + 1, shelved))
+          glare.position.set(x + 0.2, y + 0.24, z + 0.62)
+        }
+      }
+      footprints.mesh.visible = atmosphere.footprints !== null && atmosphere.crash === null
+      if (atmosphere.footprints !== null) footprints.setCount(footprintCount(atmosphere.footprints))
 
       if (paleFace === null) setPresent(pale.object, false)
       else updatePaleFace(paleFace, elapsedSeconds, Math.min(atmosphere.ambient * 2, 1))

@@ -7,10 +7,15 @@ import { LIGHT_NEWS, NEWS } from '../broadcast/newsFeed.ts'
 import type { DebugCamera } from '../broadcast/tvCanvas.ts'
 import { type Game, GAME, isScripted, type Phase, type Slot } from '../core/gameState.ts'
 import type { BenchmarkGroup } from '../core/benchmark.ts'
+import { type Encyclopedia, ENCYCLOPEDIA } from '../core/encyclopedia.ts'
 import type { TvClick } from '../core/input.ts'
+import { createButton, createElement, setText } from './dom.ts'
+import { createEncyclopediaView } from './encyclopediaView.ts'
 
 const HUD = {
   mistakeNoticeSeconds: 1.5,
+  /** 図鑑に初めて載った異変の名前を、指摘してから出しておく秒数 */
+  recordNoticeSeconds: 4,
 } as const
 
 const TITLE = {
@@ -42,26 +47,8 @@ const ENDING_TEXT: Record<Ending, string> = {
   ceilingShade: '逆さまだったのは、こちらの方だった。',
   roomFire: 'グラフの棒が、1件ぶん伸びた。',
   sealedFace: '目も口もない顔が、もう一つ増えた。',
+  drainHair: '管の中で凍っていたのは、水ではなかった。',
   airRaid: '最後まで、テレビを消せなかった。',
-}
-
-function setText(element: HTMLElement, text: string): void {
-  if (element.textContent !== text) element.textContent = text
-}
-
-function createElement(tag: 'div' | 'h1' | 'h2' | 'p' | 'li' | 'ul' | 'summary', className: string, text = ''): HTMLElement {
-  const element = document.createElement(tag)
-  element.className = className
-  element.textContent = text
-  return element
-}
-
-function createButton(text: string, onClick: () => void): HTMLButtonElement {
-  const button = document.createElement('button')
-  button.type = 'button'
-  button.textContent = text
-  button.addEventListener('click', onClick)
-  return button
 }
 
 export interface Hud {
@@ -70,7 +57,7 @@ export interface Hud {
 }
 
 /** isReady は、放送の準備が済んだか。済む前に開始を選ばれたら、済むまで待って始める。 */
-export function createHud(game: Game, isReady: () => boolean): Hud {
+export function createHud(game: Game, isReady: () => boolean, encyclopedia: Encyclopedia): Hud {
   const { state } = game
   const edge = createElement('div', 'hud-edge')
   const blackout = createElement('div', 'hud-blackout')
@@ -78,14 +65,17 @@ export function createHud(game: Game, isReady: () => boolean): Hud {
   const message = createElement('div', 'hud-message')
   const screen = createElement('div', 'hud-screen')
   document.body.append(edge, blackout, status, message, screen)
+  const encyclopediaView = createEncyclopediaView(encyclopedia, screen)
 
   const actions = (...buttons: HTMLButtonElement[]): HTMLElement => {
     const row = createElement('div', 'hud-actions')
     row.append(...buttons)
     return row
   }
+  const encyclopediaButton = (): HTMLButtonElement =>
+    createButton(`異変の図鑑　${encyclopedia.count()} / ${ENCYCLOPEDIA.slots}`, () => encyclopediaView.open())
   const retryActions = (text: string, retry: () => void): HTMLElement =>
-    actions(createButton(text, retry), createButton('タイトルへ', () => game.toTitle()))
+    actions(createButton(text, retry), encyclopediaButton(), createButton('タイトルへ', () => game.toTitle()))
 
   /** 「○日目」に添える、前の晩からの続き。 */
   const daybreakText = (): string => {
@@ -130,7 +120,7 @@ export function createHud(game: Game, isReady: () => boolean): Hud {
           createElement('h1', '', TITLE.name),
           createElement('p', '', TITLE.lead),
           list('hud-rules', TITLE.rules),
-          actions(startButton),
+          actions(startButton, encyclopediaButton()),
         ]
       case 'daybreak':
         return [createElement('h1', '', DAY_NAMES[state.day]), createElement('p', '', daybreakText())]
@@ -162,12 +152,22 @@ export function createHud(game: Game, isReady: () => boolean): Hud {
     }
   }
 
+  /** 図鑑に初めて載った異変の名前。指摘した直後だけ出す */
+  const recordNotice = (): string => {
+    const slot = game.current()
+    if (state.solvedCount === 0 || !isScripted(slot) || state.slotSeconds - state.solvedAt >= HUD.recordNoticeSeconds) return ''
+    const { id, name } = slot.anomalies[state.solvedCount - 1]
+    return encyclopedia.latest() === id ? `図鑑に記録した ――「${name}」` : ''
+  }
+
   const messageText = (): string => {
     switch (state.phase) {
+      case 'daybreak':
+        return state.phaseSeconds >= TIMELINE.daybreak.appear && !isReady() ? '受信中……' : ''
       case 'airing':
-        return state.sinceMistake < HUD.mistakeNoticeSeconds ? '……気のせいだったようだ。' : ''
+        return state.sinceMistake < HUD.mistakeNoticeSeconds ? '……気のせいだったようだ。' : recordNotice()
       case 'resolved':
-        return '異変を指摘した。その箇所が、元に戻っていく。'
+        return `異変を指摘した。その箇所が、元に戻っていく。\n${recordNotice()}`.trimEnd()
       case 'missed':
         return state.lastOutcome?.message ?? ''
       case 'dying': {
@@ -190,6 +190,7 @@ export function createHud(game: Game, isReady: () => boolean): Hud {
       const { phase } = state
       if (phase !== shownPhase) {
         shownPhase = phase
+        encyclopediaView.close()
         screen.replaceChildren(...screenContent(phase))
         screen.dataset.phase = phase
         // 前の画面のボタンにフォーカスが残らないよう、主な操作へ移す
@@ -208,6 +209,7 @@ export function createHud(game: Game, isReady: () => boolean): Hud {
       blackout.style.opacity = atmosphere.blackout.toFixed(3)
     },
     dispose() {
+      encyclopediaView.close()
       for (const element of [edge, blackout, status, message, screen]) element.remove()
     },
   }
@@ -225,6 +227,7 @@ export function createDebugPanel(
   onToggleRegions: () => void,
   onSelectCamera: (camera: DebugCamera) => void,
   onBenchmark: (group: BenchmarkGroup) => void,
+  encyclopedia: Encyclopedia,
 ): DebugPanel {
   const panel = document.createElement('div')
   panel.className = 'debug-panel'
@@ -278,6 +281,10 @@ export function createDebugPanel(
       ['差し込み', () => onBenchmark('insert')],
       ['映像の異変', () => onBenchmark('anomaly')],
       ['結末', () => onBenchmark('ending')],
+    ]),
+    row('図鑑', [
+      ['すべて記録', () => encyclopedia.debugFill()],
+      ['空にする', () => encyclopedia.debugClear()],
     ]),
     row('日', DAY_NAMES.map((name, day) => [name, () => game.debugDay(day)] as const)),
     row('進行', [
