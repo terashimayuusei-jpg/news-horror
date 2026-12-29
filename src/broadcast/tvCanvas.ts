@@ -450,7 +450,7 @@ export class TvCanvas {
     if (this.layout === 'footage') {
       this.drawCaption(news.caption, 440, 28)
       this.drawFootageHeadline(headline)
-      if (forecast) this.drawForecast(forecast, { x: SCREEN.margin, y: 606, w: TV_CANVAS_SIZE.width - SCREEN.margin * 2, h: 96 })
+      if (forecast) this.drawForecast(forecast, { x: SCREEN.margin, y: 614, w: TV_CANVAS_SIZE.width - SCREEN.margin * 2, h: 96 })
       else this.drawSubtitle(news.body[page], news.corruptedTail, corruptSeconds)
       return
     }
