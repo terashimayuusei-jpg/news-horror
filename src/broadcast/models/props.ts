@@ -275,8 +275,8 @@ export function createCurveMirror(library: SurfaceLibrary): PropModel {
 export function createJizoShrine(library: SurfaceLibrary): PropModel {
   const object = markDynamic(new Group())
   const target = new Group()
-  const stone = library.material('concrete', 0xb4b3ab)
-  const bib = library.material('suit', 0xb81f24)
+  const stone = library.material('granite', 0xb4b3ab)
+  const bib = library.material('cloth', 0xb81f24)
   const wood = library.material('wood', 0x8a6a4c)
   const jizo = (parent: Group, x: number, y: number, z: number): void => {
     addMesh(parent, new CylinderGeometry(0.15, 0.17, 0.1, 24), stone, [x, y + 0.05, z])
@@ -809,7 +809,7 @@ export function createRiverBoard(library: SurfaceLibrary): PropModel {
 export function createWaders(library: SurfaceLibrary): ApproachingModel {
   const object = markDynamic(new Group())
   const target = new Group()
-  const robe = library.material('suit', 0x757c77)
+  const robe = library.material('cloth', 0x757c77)
   const skin = new MeshStandardNodeMaterial({ color: 0x8c938c, roughness: 0.45 })
   const hair = new MeshStandardNodeMaterial({ color: 0x040405, roughness: 0.25 })
   const ring = (x: number, y: number, z: number, rx: number, rz = rx): Ring => ({ center: [x, y, z], rx, rz })
@@ -1037,7 +1037,7 @@ export function createCrates(library: SurfaceLibrary): Group {
 export function createPlanter(library: SurfaceLibrary, height: number): Group {
   const planter = new Group()
   addMesh(planter, new CylinderGeometry(0.17, 0.12, 0.26, 24), library.material('soil', 0xc87850), [0, 0.13, 0])
-  const leaf = library.material('suit', 0x2f5a34)
+  const leaf = library.material('plant', 0x2f5a34)
   for (let i = 0; i < 9; i++) {
     const a = i * 2.4
     const r = 0.1 * (1 - i / 12)
@@ -1049,14 +1049,14 @@ export function createPlanter(library: SurfaceLibrary, height: number): Group {
 /** 門松。原点は足元。 */
 export function createKadomatsu(library: SurfaceLibrary): Group {
   const pine = new Group()
-  const bamboo = library.material('suit', 0x6f9a4a)
-  const cut = library.material('suit', 0xe6dfb8)
+  const bamboo = library.material('plant', 0x6f9a4a)
+  const cut = library.material('plant', 0xe6dfb8)
   for (const [x, z, h] of [[-0.07, 0, 1.05], [0.07, 0, 0.88], [0, 0.09, 0.72]] as const) {
     addMesh(pine, new CylinderGeometry(0.052, 0.052, h, 16), bamboo, [x, h / 2, z])
     addMesh(pine, new CylinderGeometry(0.044, 0.044, 0.012, 16), cut, [x, h + 0.004, z + 0.006], [0.5, 0, 0])
   }
   addMesh(pine, new CylinderGeometry(0.17, 0.18, 0.34, 24), library.material('soil', 0xe8c878), [0, 0.17, 0])
-  const needles = library.material('suit', 0x244a2a)
+  const needles = library.material('plant', 0x244a2a)
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2
     addMesh(pine, new SphereGeometry(0.075, 8, 6), needles, [Math.cos(a) * 0.14, 0.4 + (i % 2) * 0.08, Math.sin(a) * 0.14])
@@ -1067,7 +1067,7 @@ export function createKadomatsu(library: SurfaceLibrary): Group {
 /** 網を掛けたごみ集積所。原点は足元。 */
 export function createGarbageSpot(library: SurfaceLibrary): Group {
   const spot = new Group()
-  const bag = library.material('suit', 0xc4ccd0)
+  const bag = library.material('canvas', 0xc4ccd0)
   for (const [x, z, s] of [[0, -0.4, 0.3], [0.05, 0.1, 0.27], [-0.03, 0.56, 0.31], [0.02, -0.12, 0.24]] as const) {
     const y = s === 0.24 ? 0.52 : s * 0.8
     addMesh(spot, new SphereGeometry(s, 14, 10), bag, [x, y, z], [0, x * 20, 0]).scale.y = 0.85
@@ -1111,14 +1111,14 @@ export function createBin(library: SurfaceLibrary): Group {
     addMesh(bin, worldBox(0.03, 0.72, 0.012), iron, [Math.sin(a) * 0.24, 0.4, Math.cos(a) * 0.24], [0, a, 0])
   }
   for (const y of [0.06, 0.76]) addMesh(bin, new TorusGeometry(0.245, 0.016, 8, 32), iron, [0, y, 0], [Math.PI / 2, 0, 0])
-  addMesh(bin, new CylinderGeometry(0.21, 0.19, 0.6, 20), library.material('suit', 0x9aa2a6), [0, 0.38, 0])
+  addMesh(bin, new CylinderGeometry(0.21, 0.19, 0.6, 20), library.material('paintedMetal', 0x9aa2a6), [0, 0.38, 0])
   return bin
 }
 
 /** 積み上げた土のう。長さは X 方向、原点は足元。 */
 export function createSandbags(library: SurfaceLibrary): Group {
   const bags = new Group()
-  const cloth = library.material('suit', 0xb8b09a)
+  const cloth = library.material('canvas', 0xb8b09a)
   for (const [y, count] of [[0.09, 4], [0.25, 3], [0.41, 2]] as const) {
     for (let i = 0; i < count; i++) {
       addMesh(bags, new SphereGeometry(1, 16, 10), cloth, [(i - (count - 1) / 2) * 0.42, y, (i % 2) * 0.03], [0, i * 0.2, 0]).scale.set(0.24, 0.1, 0.16)
@@ -1146,10 +1146,10 @@ export function createPlatformBench(library: SurfaceLibrary): Group {
 export function createDuck(library: SurfaceLibrary): Group {
   const duck = new Group()
   const slab = (y: number, z: number, rx: number, rz: number): Ring => ({ center: [0, y, z], rx, rz })
-  const body = library.material('suit', 0x6b5a48)
+  const body = library.material('fur', 0x6b5a48)
   addMesh(duck, loft([slab(0.1, -0.3, 0.02, 0.02), slab(0.07, -0.2, 0.09, 0.06), slab(0.05, 0, 0.13, 0.1), slab(0.06, 0.16, 0.09, 0.08), slab(0.08, 0.22, 0.02, 0.02)], 0.3, 0, 16), body)
   addMesh(duck, loft([slab(0.08, 0.14, 0.05, 0.05), slab(0.2, 0.17, 0.035, 0.035), slab(0.26, 0.19, 0.03, 0.03)], 0.3, 0, 12), body)
-  addMesh(duck, new SphereGeometry(0.06, 16, 12), library.material('suit', 0x1f4a34), [0, 0.28, 0.2])
+  addMesh(duck, new SphereGeometry(0.06, 16, 12), library.material('fur', 0x1f4a34), [0, 0.28, 0.2])
   addMesh(duck, new SphereGeometry(1, 10, 8), library.material('paintedMetal', 0xc99a2e), [0, 0.265, 0.28]).scale.set(0.025, 0.012, 0.05)
   return duck
 }

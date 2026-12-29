@@ -291,42 +291,228 @@ const fill = (ctx: Ctx, size: number, style: string): void => {
   ctx.fillRect(0, 0, size, size)
 }
 
-/** 枝分かれするひび。 */
+/** 端をまたぐ物を反対側にも描き、並べたときの継ぎ目をなくす。reach は中心から端までの長さ。 */
+function wrapped(size: number, x: number, y: number, reach: number, draw: (x: number, y: number) => void): void {
+  for (const dx of [-size, 0, size]) {
+    for (const dy of [-size, 0, size]) {
+      const [px, py] = [x + dx, y + dy]
+      if (px + reach > 0 && px - reach < size && py + reach > 0 && py - reach < size) draw(px, py)
+    }
+  }
+}
+
+/** 先へ行くほど細くなるひび。 */
 function strokeCrack(ctx: Ctx, size: number, random: Random, width: number): void {
   let x = random() * size
   let y = random() * size
   let angle = random() * Math.PI * 2
-  ctx.lineWidth = width
-  ctx.beginPath()
-  ctx.moveTo(x, y)
+  const points: [number, number][] = [[0, 0]]
   const steps = 14 + Math.floor(random() * 22)
+  const [startX, startY] = [x, y]
   for (let i = 0; i < steps; i++) {
     angle += (random() - 0.5) * 1.3
     x += Math.cos(angle) * size * 0.018
     y += Math.sin(angle) * size * 0.018
-    ctx.lineTo(x, y)
+    points.push([x - startX, y - startY])
   }
-  ctx.stroke()
+  wrapped(size, startX, startY, size * 0.6, (px, py) => {
+    for (let i = 0; i < steps; i++) {
+      ctx.lineWidth = width * (1 - (i / steps) * 0.75)
+      ctx.beginPath()
+      ctx.moveTo(px + points[i][0], py + points[i][1])
+      ctx.lineTo(px + points[i + 1][0], py + points[i + 1][1])
+      ctx.stroke()
+    }
+  })
 }
 
-/** 上から垂れた雨染み。 */
-function paintDrips(ctx: Ctx, size: number, random: Random, alpha: number): void {
-  for (let i = 0; i < 46; i++) {
-    const x = random() * size
-    const length = size * (0.1 + random() * 0.6)
-    const gradient = ctx.createLinearGradient(0, 0, 0, length)
-    gradient.addColorStop(0, `rgba(10, 12, 10, ${alpha * random()})`)
-    gradient.addColorStop(1, 'rgba(10, 12, 10, 0)')
+/** 縁のぼけた染み。rgb は "r, g, b"、radius は 1枚の幅に対する大きさ。 */
+function paintStains(ctx: Ctx, size: number, random: Random, count: number, rgb: string, alpha: number, radius: readonly [number, number]): void {
+  for (let i = 0; i < count; i++) {
+    const r = size * (radius[0] + random() * (radius[1] - radius[0]))
+    const strength = alpha * (0.3 + random() * 0.7)
+    wrapped(size, random() * size, random() * size, r, (x, y) => {
+      const gradient = ctx.createRadialGradient(x, y, 0, x, y, r)
+      gradient.addColorStop(0, `rgba(${rgb}, ${strength})`)
+      gradient.addColorStop(0.55, `rgba(${rgb}, ${strength * 0.45})`)
+      gradient.addColorStop(1, `rgba(${rgb}, 0)`)
+      ctx.fillStyle = gradient
+      ctx.fillRect(x - r, y - r, r * 2, r * 2)
+    })
+  }
+}
+
+/** 縁のぼけた1本の雨だれ。(x, y) から下へ、だんだん薄くなる。 */
+function streak(ctx: Ctx, size: number, x: number, y: number, width: number, length: number, rgb: string, alpha: number): void {
+  for (const top of [y, y - size]) {
+    if (top + length < 0) continue
+    const gradient = ctx.createLinearGradient(0, top, 0, top + length)
+    gradient.addColorStop(0, `rgba(${rgb}, 0)`)
+    gradient.addColorStop(0.06, `rgba(${rgb}, ${alpha / 3})`)
+    gradient.addColorStop(0.4, `rgba(${rgb}, ${alpha / 5})`)
+    gradient.addColorStop(1, `rgba(${rgb}, 0)`)
     ctx.fillStyle = gradient
-    ctx.fillRect(x, 0, 2 + random() * size * 0.02, length)
+    for (const k of [1, 0.6, 0.25]) ctx.fillRect(x - (width * k) / 2, top, width * k, length)
   }
 }
 
-const cracks = (seed: number, style: string, width: number) => (ctx: Ctx, size: number): void => {
+/** 壁を伝った雨の跡。高さも幅もばらばらの、細く薄い筋にする。 */
+function paintStreaks(ctx: Ctx, size: number, random: Random, alpha: number, count = 70): void {
+  for (let i = 0; i < count; i++) {
+    const width = 2 + random() ** 3 * size * 0.03
+    const length = size * (0.08 + random() ** 2 * 0.6)
+    streak(ctx, size, random() * size, random() * size, width, length, '22, 23, 20', alpha * (0.2 + random() * 0.8))
+  }
+}
+
+/** 細かい粒。tone は明るさの範囲（0〜255）、span は粒の大きさの範囲（px）。 */
+function paintGrains(ctx: Ctx, size: number, random: Random, count: number, tone: readonly [number, number], alpha: number, span: readonly [number, number]): void {
+  for (let i = 0; i < count; i++) {
+    const v = Math.round(tone[0] + random() * (tone[1] - tone[0]))
+    ctx.fillStyle = `rgba(${v}, ${v}, ${v}, ${alpha})`
+    const s = span[0] + random() * (span[1] - span[0])
+    ctx.fillRect(random() * size, random() * size, s, s)
+  }
+}
+
+/** 縦に流れる短い毛や繊維。tone は明るさの範囲、span は長さの範囲（px）。 */
+function paintFibers(ctx: Ctx, size: number, random: Random, count: number, tone: readonly [number, number], alpha: number, span: readonly [number, number], sway: number): void {
+  ctx.lineCap = 'round'
+  for (let i = 0; i < count; i++) {
+    const v = Math.round(tone[0] + random() * (tone[1] - tone[0]))
+    ctx.strokeStyle = `rgba(${v}, ${v}, ${v}, ${alpha})`
+    ctx.lineWidth = 0.7 + random() * 1.3
+    const length = span[0] + random() * (span[1] - span[0])
+    const [bend, lean] = [(random() - 0.5) * sway, (random() - 0.5) * sway]
+    wrapped(size, random() * size, random() * size, length, (x, y) => {
+      ctx.beginPath()
+      ctx.moveTo(x, y)
+      ctx.quadraticCurveTo(x + bend, y + length / 2, x + lean, y + length)
+      ctx.stroke()
+    })
+  }
+}
+
+/** 布地。織り目は映る大きさでは見えないため、糸の太さのムラだけを縦横に重ねる。 */
+function paintThreads(ctx: Ctx, size: number, random: Random, base: number, contrast: number): void {
+  fill(ctx, size, `rgb(${base}, ${base}, ${base})`)
+  for (let i = 0; i < size; i += 2) {
+    for (const across of [true, false]) {
+      const v = random() < 0.5 ? 255 : 0
+      ctx.fillStyle = `rgba(${v}, ${v}, ${v}, ${random() ** 2 * contrast})`
+      // 糸は途中で太さが変わる
+      const [from, length] = [random() * size, size * (0.04 + random() * 0.26)]
+      for (const start of [from, from - size]) {
+        if (across) ctx.fillRect(start, i, length, 2)
+        else ctx.fillRect(i, start, 2, length)
+      }
+    }
+  }
+}
+
+/** 布や膜の、縁のぼけた皺を高さに描く。 */
+function paintCreases(ctx: Ctx, size: number, random: Random, count: number, alpha: number): void {
+  ctx.lineCap = 'round'
+  for (let i = 0; i < count; i++) {
+    const v = random() < 0.5 ? 255 : 0
+    const length = size * (0.15 + random() * 0.35)
+    const [angle, bend] = [random() * Math.PI, (random() - 0.5) * size * 0.12]
+    const width = 6 + random() * 20
+    const [dx, dy] = [Math.cos(angle) * length, Math.sin(angle) * length]
+    wrapped(size, random() * size, random() * size, length, (x, y) => {
+      for (const k of [1, 0.7, 0.45, 0.2]) {
+        ctx.strokeStyle = `rgba(${v}, ${v}, ${v}, ${alpha / 4})`
+        ctx.lineWidth = width * k
+        ctx.beginPath()
+        ctx.moveTo(x - dx / 2, y - dy / 2)
+        ctx.quadraticCurveTo(x + bend, y - bend, x + dx / 2, y + dy / 2)
+        ctx.stroke()
+      }
+    })
+  }
+}
+
+/** 半分ずつずらして積んだ段を描く。端で切れる段は、左右で同じ番号になる。 */
+function eachBlock(size: number, rows: number, columns: number, draw: (x: number, y: number, w: number, h: number, index: number) => void): void {
+  const [w, h] = [size / columns, size / rows]
+  for (let row = 0; row < rows; row++) {
+    for (let col = row % 2 ? -1 : 0; col < columns; col++) {
+      draw((col + (row % 2) / 2) * w, row * h, w, h, row * columns + ((col + columns) % columns))
+    }
+  }
+}
+
+const cracks = (seed: number, style: string, width: number, count = 11) => (ctx: Ctx, size: number): void => {
   const random = createRandom(seed)
   ctx.strokeStyle = style
-  ctx.lineJoin = 'round'
-  for (let i = 0; i < 11; i++) strokeCrack(ctx, size, random, width * (0.5 + random()))
+  ctx.lineCap = 'round'
+  for (let i = 0; i < count; i++) strokeCrack(ctx, size, random, width * (0.5 + random()))
+}
+
+/** 打ち放しの壁の、型枠の継ぎ目と、締め付け金具の跡（1枚に縦横2枚の型枠）。 */
+const FORMWORK = { panels: 2, holes: [0.22, 0.78], radius: 0.007 } as const
+
+function eachFormworkHole(size: number, draw: (x: number, y: number) => void): void {
+  const { panels, holes } = FORMWORK
+  const places = Array.from({ length: panels }, (_, i) => holes.map((hole) => ((i + hole) * size) / panels)).flat()
+  for (const y of places) for (const x of places) draw(x, y)
+}
+
+/** 重なり合う砕石を、下の物から順に渡す。level は積み重なりの高さ、tone は石ごとの色の差（いずれも 0〜1）。 */
+function eachStone(size: number, draw: (path: Path2D, level: number, tone: number) => void): void {
+  const random = createRandom(31)
+  const count = 1500
+  for (let i = 0; i < count; i++) {
+    const r = size * (0.012 + random() * 0.014)
+    const tone = random()
+    const corners = Array.from({ length: 6 }, (_, k): [number, number] => {
+      const [a, reach] = [((k + random() * 0.7) / 6) * Math.PI * 2, r * (0.7 + random() * 0.45)]
+      return [Math.cos(a) * reach, Math.sin(a) * reach]
+    })
+    wrapped(size, random() * size, random() * size, r * 1.2, (x, y) => {
+      const path = new Path2D()
+      for (const [dx, dy] of corners) path.lineTo(x + dx, y + dy)
+      path.closePath()
+      draw(path, i / count, tone)
+    })
+  }
+}
+
+/** 点字ブロックの突起（1枚に 5 x 5）。 */
+function eachStud(size: number, draw: (path: Path2D) => void): void {
+  for (let i = 0; i < 25; i++) {
+    const path = new Path2D()
+    path.arc(((i % 5) + 0.5) * (size / 5), (Math.floor(i / 5) + 0.5) * (size / 5), size * 0.062, 0, Math.PI * 2)
+    draw(path)
+  }
+}
+
+/** 縦に長い樹皮の片を渡す。上下左右の端は、反対側とつながる。 */
+function eachBarkPlate(size: number, draw: (path: Path2D, tone: number) => void): void {
+  const random = createRandom(32)
+  const columns = 21
+  const width = size / columns
+  for (let column = 0; column < columns; column++) {
+    let y = random() * size
+    const end = y + size
+    while (y < end) {
+      const length = Math.min(size * (0.16 + random() * 0.4), end - y)
+      const edge = Array.from({ length: 14 }, () => (random() - 0.5) * width * 0.5)
+      const [half, tone] = [width * (0.4 + random() * 0.16), random()]
+      wrapped(size, (column + 0.5) * width, y + length / 2, Math.max(length, width), (px, py) => {
+        const path = new Path2D()
+        for (let k = 0; k < 14; k++) {
+          const down = k < 7
+          const t = (down ? k : 13 - k) / 6
+          const taper = Math.min(1, Math.sin(Math.PI * (0.03 + t * 0.94)) * 2.6)
+          path.lineTo(px + (down ? 1 : -1) * half * taper + edge[k] * 0.6, py + (t - 0.5) * length * 0.96)
+        }
+        path.closePath()
+        draw(path, tone)
+      })
+      y += length
+    }
+  }
 }
 
 export const SURFACES = {
@@ -341,9 +527,9 @@ export const SURFACES = {
           const s = 1 + random() * 3
           ctx.fillRect(random() * size, random() * size, s, s)
         }
-        // 補修跡
-        ctx.fillStyle = 'rgba(28, 29, 31, 0.55)'
-        ctx.fillRect(size * 0.12, size * 0.55, size * 0.3, size * 0.22)
+        // 油の染みと、擦れて白けた所
+        paintStains(ctx, size, random, 9, '18, 18, 20', 0.4, [0.02, 0.09])
+        paintStains(ctx, size, random, 7, '150, 150, 148', 0.14, [0.08, 0.2])
         cracks(5, 'rgba(12, 12, 13, 0.9)', 3)(ctx, size)
       },
       height(ctx, size, random) {
@@ -360,61 +546,167 @@ export const SURFACES = {
       roughness: 0.86,
     }),
 
-  /** 住宅街のブロック塀（1枚で 4段 x 2列強） */
+  /** ブロック塀（1枚で 8段 x 4列） */
   blockWall: () =>
     createSurface({
       seed: 2,
       color(ctx, size, random) {
-        fill(ctx, size, '#6d6d68')
-        const h = size / 8
-        const w = size / 4
-        for (let row = 0; row < 8; row++) {
-          for (let col = -1; col < 4; col++) {
-            const v = 116 + random() * 34
-            ctx.fillStyle = `rgb(${v}, ${v * 0.985}, ${v * 0.94})`
-            ctx.fillRect(col * w + ((row % 2) * w) / 2 + 3, row * h + 3, w - 6, h - 6)
-          }
+        fill(ctx, size, '#63625d')
+        const tones = Array.from({ length: 32 }, () => 118 + random() * 26)
+        eachBlock(size, 8, 4, (x, y, w, h, index) => {
+          const v = tones[index]
+          ctx.fillStyle = `rgb(${v}, ${v * 0.985}, ${v * 0.945})`
+          ctx.fillRect(x + 3, y + 3, w - 6, h - 6)
+          ctx.fillStyle = 'rgba(255, 252, 240, 0.1)'
+          ctx.fillRect(x + 3, y + 3, w - 6, 3)
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.22)'
+          ctx.fillRect(x + 3, y + h - 7, w - 6, 4)
+        })
+        // 骨材の穴と、目地から染み出した白い粉、目地に付いた苔
+        paintGrains(ctx, size, random, 9000, [30, 70], 0.35, [1, 3])
+        paintGrains(ctx, size, random, 6000, [170, 215], 0.22, [1, 2.5])
+        for (let i = 0; i < 16; i++) {
+          const y = (Math.floor(random() * 8) * size) / 8
+          streak(ctx, size, random() * size, y, 6 + random() * 26, size * (0.03 + random() * 0.09), '205, 203, 196', 0.4 * random())
         }
-        paintDrips(ctx, size, random, 0.75)
-        const moss = ctx.createLinearGradient(0, size * 0.8, 0, size)
-        moss.addColorStop(0, 'rgba(34, 44, 24, 0)')
-        moss.addColorStop(1, 'rgba(34, 44, 24, 0.7)')
-        ctx.fillStyle = moss
-        ctx.fillRect(0, 0, size, size)
-      },
-      height(ctx, size) {
-        ctx.fillStyle = '#3c3c3c'
-        ctx.fillRect(0, 0, size, size)
-        const h = size / 8
-        const w = size / 4
-        ctx.fillStyle = '#909090'
-        for (let row = 0; row < 8; row++) {
-          for (let col = -1; col < 4; col++) {
-            ctx.fillRect(col * w + ((row % 2) * w) / 2 + 4, row * h + 4, w - 8, h - 8)
-          }
+        for (let i = 0; i < 26; i++) {
+          const y = (Math.floor(random() * 8) * size) / 8
+          const r = 8 + random() * 34
+          wrapped(size, random() * size, y, r, (px, py) => {
+            const moss = ctx.createRadialGradient(px, py, 0, px, py, r)
+            moss.addColorStop(0, 'rgba(48, 56, 34, 0.5)')
+            moss.addColorStop(1, 'rgba(48, 56, 34, 0)')
+            ctx.fillStyle = moss
+            ctx.fillRect(px - r, py - r * 0.4, r * 2, r * 0.8)
+          })
         }
+        paintStreaks(ctx, size, random, 0.5)
       },
-      mottling: 0.4,
+      height(ctx, size, random) {
+        fill(ctx, size, '#3c3c3c')
+        const levels = Array.from({ length: 32 }, () => 136 + random() * 16)
+        eachBlock(size, 8, 4, (x, y, w, h, index) => {
+          for (const [inset, drop] of [[3, 48], [5, 20], [8, 0]] as const) {
+            const v = levels[index] - drop
+            ctx.fillStyle = `rgb(${v}, ${v}, ${v})`
+            ctx.fillRect(x + inset, y + inset, w - inset * 2, h - inset * 2)
+          }
+        })
+        paintGrains(ctx, size, random, 9000, [40, 90], 0.35, [1, 3])
+      },
+      mottling: 0.22,
+      bump: 0.16,
       roughness: 0.92,
     }),
 
+  /** 歩道や広場の平板（1枚で 8 x 8） */
+  paving: () =>
+    createSurface({
+      seed: 14,
+      color(ctx, size, random) {
+        fill(ctx, size, '#55534d')
+        const s = size / 8
+        for (let i = 0; i < 64; i++) {
+          const [x, y, v] = [(i % 8) * s, Math.floor(i / 8) * s, 116 + random() * 22]
+          ctx.fillStyle = `rgb(${v}, ${v * 0.985}, ${v * 0.95})`
+          ctx.fillRect(x + 2, y + 2, s - 4, s - 4)
+        }
+        paintGrains(ctx, size, random, 16000, [60, 190], 0.2, [1, 3])
+        paintStains(ctx, size, random, 16, '40, 39, 35', 0.3, [0.03, 0.12])
+        paintStains(ctx, size, random, 26, '34, 33, 31', 0.6, [0.003, 0.008])
+      },
+      height(ctx, size, random) {
+        fill(ctx, size, '#484848')
+        const s = size / 8
+        for (let i = 0; i < 64; i++) {
+          const [x, y, v] = [(i % 8) * s, Math.floor(i / 8) * s, 132 + random() * 16]
+          for (const [inset, drop] of [[2, 36], [4, 12], [6, 0]] as const) {
+            ctx.fillStyle = `rgb(${v - drop}, ${v - drop}, ${v - drop})`
+            ctx.fillRect(x + inset, y + inset, s - inset * 2, s - inset * 2)
+          }
+        }
+      },
+      mottling: 0.18,
+      bump: 0.14,
+      roughness: 0.9,
+    }),
+
+  /** 床・縁石・橋などのコンクリート。向きのある汚れは付けない */
   concrete: () =>
     createSurface({
       seed: 3,
       color(ctx, size, random) {
-        fill(ctx, size, '#8b8a85')
-        paintDrips(ctx, size, random, 0.6)
-        cracks(9, 'rgba(40, 40, 38, 0.6)', 1.5)(ctx, size)
-        for (let i = 0; i < 900; i++) {
-          ctx.fillStyle = `rgba(40, 40, 38, ${random() * 0.6})`
+        fill(ctx, size, '#8a8984')
+        paintStains(ctx, size, random, 12, '196, 194, 186', 0.16, [0.06, 0.2])
+        paintStains(ctx, size, random, 16, '46, 45, 41', 0.24, [0.04, 0.16])
+        paintGrains(ctx, size, random, 12000, [70, 190], 0.14, [1, 3])
+        cracks(9, 'rgba(40, 40, 38, 0.5)', 1.4, 6)(ctx, size)
+        for (let i = 0; i < 700; i++) {
+          ctx.fillStyle = `rgba(40, 40, 38, ${random() * 0.5})`
           ctx.beginPath()
-          ctx.arc(random() * size, random() * size, random() * 3.5, 0, Math.PI * 2)
+          ctx.arc(random() * size, random() * size, random() ** 2 * 3, 0, Math.PI * 2)
           ctx.fill()
         }
       },
-      height: cracks(9, '#303030', 2),
-      mottling: 0.45,
-      bump: 0.3,
+      height: cracks(9, '#383838', 1.8, 6),
+      mottling: 0.26,
+      bump: 0.22,
+      roughness: 0.88,
+    }),
+
+  /** 雨ざらしの、打ち放しの外壁 */
+  weathered: () =>
+    createSurface({
+      seed: 15,
+      color(ctx, size, random) {
+        fill(ctx, size, '#8c8b86')
+        const { panels, radius } = FORMWORK
+        const s = size / panels
+        for (let i = 0; i < panels * panels; i++) {
+          const v = random() < 0.5 ? 255 : 0
+          ctx.fillStyle = `rgba(${v}, ${v}, ${v}, ${random() * 0.07})`
+          ctx.fillRect((i % panels) * s, Math.floor(i / panels) * s, s, s)
+        }
+        paintStains(ctx, size, random, 14, '44, 44, 40', 0.22, [0.05, 0.18])
+        paintGrains(ctx, size, random, 9000, [60, 190], 0.14, [1, 3])
+        // 雨の跡は、継ぎ目と金具の穴から垂れる
+        for (let i = 0; i < 46; i++) {
+          const y = (Math.floor(random() * panels) * size) / panels
+          streak(ctx, size, random() * size, y, 3 + random() ** 2 * 30, size * (0.06 + random() ** 2 * 0.36), '24, 25, 22', 0.75 * random())
+        }
+        paintStreaks(ctx, size, random, 0.4, 40)
+        ctx.strokeStyle = 'rgba(38, 38, 35, 0.7)'
+        ctx.lineWidth = 3
+        for (let i = 0; i < panels; i++) {
+          ctx.strokeRect(i * s, -4, s, size + 8)
+          ctx.strokeRect(-4, i * s, size + 8, s)
+        }
+        eachFormworkHole(size, (x, y) => {
+          streak(ctx, size, x, y, size * radius * 1.6, size * (0.05 + random() * 0.12), '30, 28, 24', 0.7)
+          ctx.fillStyle = 'rgba(40, 40, 37, 0.8)'
+          ctx.beginPath()
+          ctx.arc(x, y, size * radius, 0, Math.PI * 2)
+          ctx.fill()
+        })
+      },
+      height(ctx, size) {
+        const { panels, radius } = FORMWORK
+        const s = size / panels
+        ctx.strokeStyle = '#4c4c4c'
+        ctx.lineWidth = 4
+        for (let i = 0; i < panels; i++) {
+          ctx.strokeRect(i * s, -4, s, size + 8)
+          ctx.strokeRect(-4, i * s, size + 8, s)
+        }
+        ctx.fillStyle = '#383838'
+        eachFormworkHole(size, (x, y) => {
+          ctx.beginPath()
+          ctx.arc(x, y, size * radius, 0, Math.PI * 2)
+          ctx.fill()
+        })
+      },
+      mottling: 0.2,
+      bump: 0.16,
       roughness: 0.88,
     }),
 
@@ -423,13 +715,31 @@ export const SURFACES = {
     createSurface({
       seed: 4,
       color(ctx, size, random) {
-        fill(ctx, size, '#b9b2a3')
-        paintDrips(ctx, size, random, 0.45)
+        fill(ctx, size, '#b6afa0')
+        paintStains(ctx, size, random, 14, '70, 66, 54', 0.2, [0.05, 0.2])
+        paintStreaks(ctx, size, random, 0.42, 60)
       },
-      mottling: 0.25,
+      mottling: 0.14,
       bump: 0.7,
       normalStrength: 4,
       roughness: 0.94,
+    }),
+
+  /** 屋内の壁や天井。塗り壁の細かい肌だけで、汚れは付けない */
+  interior: () =>
+    createSurface({
+      seed: 16,
+      size: 512,
+      color(ctx, size, random) {
+        fill(ctx, size, '#b5afa2')
+        paintStains(ctx, size, random, 6, '90, 84, 70', 0.07, [0.1, 0.25])
+      },
+      mottling: 0.05,
+      grain: 0.05,
+      bump: 0.22,
+      normalStrength: 2.4,
+      roughness: 0.92,
+      roughnessVariation: 0.05,
     }),
 
   roofTile: () =>
@@ -482,7 +792,7 @@ export const SURFACES = {
           ctx.fillStyle = 'rgba(20, 22, 22, 0.55)'
           ctx.fillRect(0, (i * size) / n, size, size / n / 5)
         }
-        paintDrips(ctx, size, random, 0.7)
+        paintStreaks(ctx, size, random, 0.6)
         for (let i = 0; i < 60; i++) {
           const x = random() * size
           const y = size * (0.7 + random() * 0.3)
@@ -591,39 +901,140 @@ export const SURFACES = {
       roughness: 0.95,
     }),
 
+  /** 線路の砕石 */
+  gravel: () =>
+    createSurface({
+      seed: 24,
+      size: 512,
+      color(ctx, size) {
+        fill(ctx, size, '#2c2a27')
+        eachStone(size, (path, level, tone) => {
+          const v = 78 + level * 50 + tone * 50
+          ctx.fillStyle = `rgb(${v}, ${v * 0.95}, ${v * 0.88})`
+          ctx.fill(path)
+          ctx.strokeStyle = 'rgba(18, 17, 15, 0.55)'
+          ctx.lineWidth = 1.5
+          ctx.stroke(path)
+        })
+      },
+      height(ctx, size) {
+        fill(ctx, size, '#202020')
+        eachStone(size, (path, level) => {
+          const v = 70 + level * 150
+          ctx.fillStyle = `rgb(${v}, ${v}, ${v})`
+          ctx.fill(path)
+        })
+      },
+      mottling: 0.12,
+      bump: 0.12,
+      normalStrength: 5,
+      roughness: 0.95,
+    }),
+
+  /** 点字ブロック */
+  tactile: () =>
+    createSurface({
+      seed: 64,
+      size: 512,
+      color(ctx, size) {
+        ctx.fillStyle = '#a87c18'
+        ctx.fillRect(0, 0, size, size)
+        eachStud(size, (path) => {
+          ctx.fillStyle = '#c39a34'
+          ctx.fill(path)
+          ctx.strokeStyle = 'rgba(70, 48, 8, 0.7)'
+          ctx.lineWidth = 4
+          ctx.stroke(path)
+        })
+        ctx.strokeStyle = '#4e3a0e'
+        ctx.lineWidth = 7
+        ctx.strokeRect(0, 0, size, size)
+      },
+      height(ctx, size) {
+        ctx.fillStyle = '#606060'
+        ctx.fillRect(0, 0, size, size)
+        eachStud(size, (path) => {
+          ctx.filter = 'blur(5px)'
+          ctx.fillStyle = '#e8e8e8'
+          ctx.fill(path)
+          ctx.filter = 'none'
+        })
+        ctx.strokeStyle = '#202020'
+        ctx.lineWidth = 7
+        ctx.strokeRect(0, 0, size, size)
+      },
+      mottling: 0.14,
+      bump: 0.06,
+      normalStrength: 5,
+      roughness: 0.78,
+    }),
+
+  /** 樹皮。縦に割れた皮が重なる */
+  bark: () =>
+    createSurface({
+      seed: 25,
+      size: 512,
+      color(ctx, size) {
+        fill(ctx, size, '#3a332c')
+        eachBarkPlate(size, (path, tone) => {
+          const v = 104 + tone * 48
+          ctx.fillStyle = `rgb(${v}, ${v * 0.93}, ${v * 0.85})`
+          ctx.fill(path)
+        })
+        paintFibers(ctx, size, createRandom(26), 1500, [40, 190], 0.2, [8, 40], 8)
+      },
+      height(ctx, size) {
+        fill(ctx, size, '#303030')
+        eachBarkPlate(size, (path, tone) => {
+          const v = 128 + tone * 60
+          ctx.fillStyle = `rgb(${v}, ${v}, ${v})`
+          ctx.fill(path)
+        })
+        paintFibers(ctx, size, createRandom(26), 1500, [20, 230], 0.25, [8, 40], 8)
+      },
+      mottling: 0.2,
+      bump: 0.2,
+      normalStrength: 6,
+      roughness: 0.95,
+    }),
+
   /** 建物の細かい金属・塗装部材 */
   paintedMetal: () =>
     createSurface({
       seed: 9,
       color(ctx, size, random) {
         fill(ctx, size, '#c9ccce')
-        paintDrips(ctx, size, random, 0.35)
-        for (let i = 0; i < 240; i++) {
-          ctx.strokeStyle = `rgba(40, 42, 44, ${random() * 0.4})`
-          ctx.lineWidth = 0.5 + random()
+        paintStreaks(ctx, size, random, 0.16, 30)
+        paintStains(ctx, size, random, 8, '60, 60, 58', 0.08, [0.04, 0.16])
+        for (let i = 0; i < 260; i++) {
+          ctx.strokeStyle = `rgba(40, 42, 44, ${random() ** 2 * 0.4})`
+          ctx.lineWidth = 0.5 + random() * 0.7
           const x = random() * size
           const y = random() * size
           ctx.beginPath()
           ctx.moveTo(x, y)
-          ctx.lineTo(x + (random() - 0.5) * 90, y + (random() - 0.5) * 20)
+          ctx.lineTo(x + (random() - 0.5) * 60, y + (random() - 0.5) * 24)
           ctx.stroke()
         }
       },
-      mottling: 0.12,
-      bump: 0.05,
+      mottling: 0.035,
+      grain: 0.05,
+      bump: 0.02,
       roughness: 0.42,
+      roughnessVariation: 0.05,
     }),
 
-  /** スーツ生地の綾織り */
+  /** スーツ生地の細かい綾織り。服だけに使う */
   suit: () =>
     createSurface({
       seed: 10,
       size: 512,
-      color(ctx, size) {
-        fill(ctx, size, '#ffffff')
-        ctx.strokeStyle = 'rgba(120, 124, 140, 0.55)'
-        ctx.lineWidth = 2
-        for (let i = -size; i < size; i += 8) {
+      color(ctx, size, random) {
+        fill(ctx, size, '#e6e7ea')
+        ctx.lineWidth = 1.4
+        for (let i = -size; i < size; i += 4) {
+          const v = 178 + random() * 34
+          ctx.strokeStyle = `rgba(${v}, ${v}, ${v + 6}, 0.5)`
           ctx.beginPath()
           ctx.moveTo(i, 0)
           ctx.lineTo(i + size, size)
@@ -631,9 +1042,9 @@ export const SURFACES = {
         }
       },
       height(ctx, size) {
-        ctx.strokeStyle = '#ffffff'
-        ctx.lineWidth = 3
-        for (let i = -size; i < size; i += 8) {
+        ctx.strokeStyle = '#a8a8a8'
+        ctx.lineWidth = 1.6
+        for (let i = -size; i < size; i += 4) {
           ctx.beginPath()
           ctx.moveTo(i, 0)
           ctx.lineTo(i + size, size)
@@ -641,8 +1052,158 @@ export const SURFACES = {
         }
       },
       mottling: 0.1,
-      normalStrength: 1.2,
+      normalStrength: 1.4,
       roughness: 0.85,
+    }),
+
+  /** 平織りの布。敷物・カーテン・衣服・椅子の張り地 */
+  cloth: () =>
+    createSurface({
+      seed: 17,
+      size: 512,
+      color: (ctx, size, random) => paintThreads(ctx, size, random, 218, 0.06),
+      height(ctx, size, random) {
+        paintThreads(ctx, size, random, 128, 0.05)
+        paintCreases(ctx, size, random, 12, 0.3)
+      },
+      mottling: 0.08,
+      grain: 0.08,
+      normalStrength: 2,
+      roughness: 0.92,
+      roughnessVariation: 0.05,
+    }),
+
+  /** テントの幕・土のう・ごみ袋など、皺の寄る厚手の膜 */
+  canvas: () =>
+    createSurface({
+      seed: 18,
+      size: 512,
+      color(ctx, size, random) {
+        fill(ctx, size, '#dedcd6')
+        paintStains(ctx, size, random, 12, '96, 90, 74', 0.22, [0.05, 0.2])
+        paintStreaks(ctx, size, random, 0.22, 24)
+      },
+      height(ctx, size, random) {
+        paintCreases(ctx, size, random, 46, 0.5)
+      },
+      mottling: 0.1,
+      normalStrength: 5,
+      roughness: 0.72,
+    }),
+
+  /** 段ボール。中芯の縦筋と、紙の繊維・擦れ */
+  cardboard: () =>
+    createSurface({
+      seed: 19,
+      size: 512,
+      color(ctx, size, random) {
+        fill(ctx, size, '#dcdad5')
+        for (let x = 0; x < size; x += 8) {
+          ctx.fillStyle = `rgba(70, 58, 40, ${0.05 + random() * 0.05})`
+          ctx.fillRect(x, 0, 3, size)
+        }
+        paintFibers(ctx, size, random, 900, [90, 250], 0.16, [4, 14], 12)
+        paintStains(ctx, size, random, 10, '84, 70, 50', 0.16, [0.03, 0.14])
+        for (let i = 0; i < 26; i++) {
+          ctx.strokeStyle = `rgba(250, 246, 236, ${random() * 0.4})`
+          ctx.lineWidth = 1 + random() * 2
+          const [x, y] = [random() * size, random() * size]
+          ctx.beginPath()
+          ctx.moveTo(x, y)
+          ctx.lineTo(x + (random() - 0.5) * 50, y + (random() - 0.5) * 16)
+          ctx.stroke()
+        }
+      },
+      height(ctx, size) {
+        for (let x = 0; x < size; x += 8) {
+          ctx.fillStyle = '#747474'
+          ctx.fillRect(x, 0, 3, size)
+        }
+      },
+      mottling: 0.1,
+      grain: 0.06,
+      normalStrength: 1.6,
+      roughness: 0.9,
+      roughnessVariation: 0.05,
+    }),
+
+  /** 事務所の床のタイルカーペット（1枚で 4 x 4。向きを互い違いに敷く） */
+  carpet: () =>
+    createSurface({
+      seed: 20,
+      size: 512,
+      color(ctx, size, random) {
+        fill(ctx, size, '#d2d2d2')
+        const s = size / 4
+        for (let i = 0; i < 16; i++) {
+          const [x, y] = [(i % 4) * s, Math.floor(i / 4) * s]
+          const v = (i + Math.floor(i / 4)) % 2 ? 222 : 200
+          ctx.fillStyle = `rgb(${v}, ${v}, ${v})`
+          ctx.fillRect(x, y, s, s)
+        }
+        paintGrains(ctx, size, random, 30000, [110, 255], 0.5, [1, 3])
+        ctx.strokeStyle = 'rgba(40, 40, 40, 0.35)'
+        ctx.lineWidth = 1
+        for (let i = 0; i < 4; i++) {
+          ctx.strokeRect(i * s, -2, s, size + 4)
+          ctx.strokeRect(-2, i * s, size + 4, s)
+        }
+      },
+      height: (ctx, size, random) => paintGrains(ctx, size, random, 30000, [60, 200], 0.6, [1, 3]),
+      mottling: 0.14,
+      normalStrength: 2.4,
+      roughness: 0.96,
+      roughnessVariation: 0.04,
+    }),
+
+  /** 短い毛並み。縦（V）の向きに流れる */
+  fur: () =>
+    createSurface({
+      seed: 21,
+      size: 512,
+      color(ctx, size, random) {
+        fill(ctx, size, '#b4b0aa')
+        paintFibers(ctx, size, random, 6500, [84, 255], 0.5, [12, 34], 9)
+      },
+      height: (ctx, size, random) => paintFibers(ctx, size, random, 6500, [40, 240], 0.55, [12, 34], 9),
+      mottling: 0.3,
+      normalStrength: 3.4,
+      roughness: 0.88,
+    }),
+
+  /** 葉・竹など。縦に走る葉脈と、色のムラ */
+  plant: () =>
+    createSurface({
+      seed: 22,
+      size: 512,
+      color(ctx, size, random) {
+        fill(ctx, size, '#cfcfca')
+        paintStains(ctx, size, random, 18, '70, 74, 40', 0.3, [0.04, 0.16])
+        paintFibers(ctx, size, random, 700, [120, 250], 0.26, [60, 200], 5)
+      },
+      height: (ctx, size, random) => paintFibers(ctx, size, random, 700, [70, 200], 0.35, [60, 200], 5),
+      mottling: 0.24,
+      normalStrength: 2,
+      roughness: 0.62,
+    }),
+
+  /** 御影石。白・灰・黒の粒が混ざる */
+  granite: () =>
+    createSurface({
+      seed: 23,
+      size: 512,
+      color(ctx, size, random) {
+        fill(ctx, size, '#a09f9b')
+        paintGrains(ctx, size, random, 16000, [150, 235], 0.5, [1, 4])
+        paintGrains(ctx, size, random, 9000, [30, 90], 0.5, [1, 3.4])
+        paintStains(ctx, size, random, 6, '60, 60, 56', 0.14, [0.08, 0.2])
+      },
+      height: (ctx, size, random) => paintGrains(ctx, size, random, 7000, [96, 124], 0.5, [1, 3]),
+      mottling: 0.12,
+      bump: 0.05,
+      normalStrength: 1.4,
+      roughness: 0.58,
+      roughnessVariation: 0.1,
     }),
 
   /** 汚れて裂けた衣服 */
@@ -721,7 +1282,7 @@ export interface Facade extends Surface {
   emissiveMap: Texture
 }
 
-/** 窓が並ぶビル外壁。1枚に横 8 x 縦 8 の窓。 */
+/** 窓が並ぶビル外壁。1枚に横 8 x 縦 8 の窓。階ごとの目地・窓台・方立まで描く。 */
 export function createFacade(seed: number, wall: string, litRatio: number, ribbon: boolean): Facade {
   const columns = 8
   const rows = 8
@@ -736,28 +1297,60 @@ export function createFacade(seed: number, wall: string, litRatio: number, ribbo
     seed,
     color(ctx, size, random) {
       fill(ctx, size, wall)
-      paintDrips(ctx, size, random, 0.3)
+      const [w, h] = [size / columns, size / rows]
+      // 外壁の板ごとの、わずかな色の違い
+      for (let i = 0; i < columns * rows; i++) {
+        const v = random() < 0.5 ? 255 : 0
+        ctx.fillStyle = `rgba(${v}, ${v}, ${v}, ${random() * 0.06})`
+        ctx.fillRect((i % columns) * w, Math.floor(i / columns) * h, w, h)
+      }
+      paintStains(ctx, size, random, 12, '30, 30, 28', 0.2, [0.05, 0.16])
       for (let row = 0; row < rows; row++) {
         for (let col = 0; col < columns; col++) {
-          const [x, y, w, h] = windowRect(size, col, row)
+          const [x, y, ww, wh] = windowRect(size, col, row)
+          // 窓台の両端から垂れた雨の跡
+          for (const at of [x, x + ww]) streak(ctx, size, at, y + wh + 4, 5 + random() * 7, h * (0.2 + random() * 0.5), '18, 18, 16', 0.8 * random())
           ctx.fillStyle = '#23272c'
-          ctx.fillRect(x - 3, y - 3, w + 6, h + 6)
-          ctx.fillStyle = '#0c1118'
-          ctx.fillRect(x, y, w, h)
+          ctx.fillRect(x - 3, y - 3, ww + 6, wh + 6)
+          // 消えた窓のガラス。上ほど夜空を映して明るい
+          const glass = ctx.createLinearGradient(0, y, 0, y + wh)
+          glass.addColorStop(0, '#1a222d')
+          glass.addColorStop(1, '#090d13')
+          ctx.fillStyle = glass
+          ctx.fillRect(x, y, ww, wh)
+          ctx.fillStyle = 'rgba(235, 232, 220, 0.28)'
+          ctx.fillRect(x - 6, y + wh + 3, ww + 12, 4)
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.4)'
+          ctx.fillRect(x - 6, y + wh + 7, ww + 12, 4)
         }
       }
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.35)'
+      for (let row = 0; row < rows; row++) ctx.fillRect(0, row * h, size, 3)
+      if (!ribbon) for (let col = 0; col < columns; col++) ctx.fillRect(col * w, 0, 2, size)
     },
     height(ctx, size) {
       fill(ctx, size, '#a0a0a0')
-      ctx.fillStyle = '#404040'
+      const [w, h] = [size / columns, size / rows]
+      ctx.fillStyle = '#686868'
+      for (let row = 0; row < rows; row++) ctx.fillRect(0, row * h, size, 4)
+      if (!ribbon) for (let col = 0; col < columns; col++) ctx.fillRect(col * w, 0, 3, size)
       for (let row = 0; row < rows; row++) {
-        for (let col = 0; col < columns; col++) ctx.fillRect(...windowRect(size, col, row))
+        for (let col = 0; col < columns; col++) {
+          const [x, y, ww, wh] = windowRect(size, col, row)
+          ctx.fillStyle = '#e0e0e0'
+          ctx.fillRect(x - 6, y + wh + 2, ww + 12, 8)
+          ctx.fillStyle = '#404040'
+          ctx.fillRect(x, y, ww, wh)
+        }
       }
     },
+    mottling: 0.18,
     roughness: 0.75,
   })
   const size = QUALITY.textureSize
   const emissiveMap = createPicture(size, size, seed + 100, (ctx, width, _height, random) => {
+    // どの窓が点くかは random、部屋の中の様子は detail で決める（様子を直しても、点く窓が変わらない）
+    const detail = createRandom(seed + 200)
     fill(ctx, width, '#000000')
     for (let row = 0; row < rows; row++) {
       // オフィスは階ごとにまとまって点灯する
@@ -766,18 +1359,35 @@ export function createFacade(seed: number, wall: string, litRatio: number, ribbo
         if (ribbon ? !floorLit || random() < 0.2 : random() > litRatio) continue
         const [x, y, w, h] = windowRect(width, col, row)
         const warm = random() < (ribbon ? 0.25 : 0.72)
-        const level = 0.35 + random() * 0.65
+        const level = 0.3 + random() * 0.5
         const [r, g, b] = warm ? [255, 196, 118] : [206, 228, 255]
+        const shade = (k: number): string => `rgb(${r * level * k}, ${g * level * k * 0.97}, ${b * level * k * 0.93})`
+        // 奥の壁は天井の明かりから離れるほど暗い
         const gradient = ctx.createLinearGradient(0, y, 0, y + h)
-        gradient.addColorStop(0, `rgb(${r * level}, ${g * level}, ${b * level})`)
-        gradient.addColorStop(1, `rgb(${r * level * 0.45}, ${g * level * 0.42}, ${b * level * 0.4})`)
+        gradient.addColorStop(0, shade(0.95))
+        gradient.addColorStop(0.45, shade(0.6))
+        gradient.addColorStop(1, shade(0.26))
         ctx.fillStyle = gradient
         ctx.fillRect(x, y, w, h)
+        // 天井の蛍光灯
+        ctx.fillStyle = shade(1.6)
+        for (let i = 0; i < 2; i++) ctx.fillRect(x + w * (0.08 + i * 0.5 + detail() * 0.06), y + h * 0.05, w * 0.3, Math.max(2, h * 0.035))
         ctx.fillStyle = 'rgba(0, 0, 0, 0.55)'
         // 室内の家具・カーテン・窓枠の影
         if (random() < 0.6) ctx.fillRect(x, y + h * 0.65, w * random(), h * 0.35)
         if (random() < 0.4) ctx.fillRect(x, y, w * 0.25 * random(), h)
+        for (let i = 0; i < 3; i++) ctx.fillRect(x + w * detail() * 0.9, y + h * (0.5 + detail() * 0.25), w * (0.04 + detail() * 0.12), h)
+        // 途中まで下ろしたブラインド
+        if (detail() < 0.45) {
+          const drop = h * (0.2 + detail() * 0.6)
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.42)'
+          for (let k = 0; k < drop; k += 5) ctx.fillRect(x, y + k, w, 3)
+        }
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.85)'
         ctx.fillRect(x + w / 2 - 2, y, 4, h)
+        // 家具の影が、窓の下へはみ出した分を消す
+        ctx.fillStyle = '#000000'
+        ctx.fillRect(x - 2, y + h, w + 4, h * 0.5)
       }
     }
   })

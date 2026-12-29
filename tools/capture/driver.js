@@ -1,0 +1,268 @@
+// 撮影の中身。capture.mjs が、準備の済んだゲームへ差し込む。
+// 前後を見比べられるよう、時計と乱数を1枚ごとに同じ値へ戻す。
+
+import { ANOMALIES } from '/src/anomaly/anomalies.ts'
+import { computeAtmosphere, TIMELINE } from '/src/anomaly/escalation.ts'
+import { COMMENTARIES } from '/src/broadcast/commentary.ts'
+import { NEWS } from '/src/broadcast/newsFeed.ts'
+
+const FRAME_SECONDS = 1 / 60
+const START_CLOCK = 20
+/** 番組は、4K の画面で TV が映る幅で撮る（フルHD では約807px） */
+const DISPLAY_WIDTH = 1920
+/** 番組を TV の正面から、画面いっぱいに撮る */
+const TV_ONLY = { tv: true }
+
+/** 自室の寄り: [名前, 目の位置, 左右の向き, 上下の向き, 画角] */
+const ROOM_CLOSEUPS = [
+  ['bed', [-0.2, 1.1, 0.4], 0.95, -0.35, 45],
+  ['pillow-lamp', [-0.7, 1.0, -0.9], 0.45, -0.2, 45],
+  ['window', [1.2, 1.55, -1.0], -0.12, 0, 55],
+  ['table', [0.9, 0.9, -0.3], 0, -0.62, 45],
+  ['bag', [1.2, 0.5, -0.7], -0.2, -0.3, 45],
+  ['tv-left', [-0.5, 0.85, -0.9], 0.35, -0.15, 50],
+  ['tv-right', [0.6, 0.85, -0.9], -0.25, -0.15, 50],
+  ['stand', [0, 0.6, -0.8], 0, -0.3, 60],
+  ['ceiling', [0, 1.1, 0.5], 0, 0.8, 60],
+  ['left-wall', [0.6, 1.2, 0], 1.57, 0, 60],
+  ['door', [0.3, 1.2, 0.3], 3.05, -0.05, 60],
+]
+/** 自室で視線を隅へ動かしたとき: [名前, 左右, 上下] */
+const ROOM_GAZES = [
+  ['left-up', 0.105, 0.07],
+  ['right-up', -0.105, 0.07],
+  ['left-down', 0.105, -0.07],
+  ['right-down', -0.105, -0.07],
+]
+
+const post = (path, body = '') => fetch(path, { method: 'POST', body })
+const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve))
+
+let clock = START_CLOCK
+let seed = 0
+const rewind = () => {
+  clock = START_CLOCK
+  seed = 1
+}
+/** 毎回同じ並びの乱数（mulberry32） */
+const random = () => {
+  seed = (seed + 0x6d2b79f5) | 0
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+}
+
+export async function run({ game, program, stage, camera, renderer, scene, tv, toBroadcastFrame, input }) {
+  Math.random = random
+  // 水面や炎の揺れは three の時計（TSL の time）で動くので、撮影の時計に合わせる
+  const { nodeFrame } = renderer._nodes
+  const advance = nodeFrame.update.bind(nodeFrame)
+  nodeFrame.update = (delta) => {
+    advance(delta)
+    nodeFrame.time = clock
+  }
+  program.setDisplayWidth(DISPLAY_WIDTH)
+
+  const newsSlot = (content, anomaly = null) => ({ kind: 'news', content, seconds: 60, pageSeconds: 7, anomalies: anomaly ? [anomaly] : [] })
+  const commentarySlot = (content) => ({ kind: 'commentary', content, seconds: 60, pageSeconds: 7, anomalies: [] })
+  /** 放送の一場面。Game の代わりに、番組と部屋の描画へ渡す。 */
+  const viewOf = (slot, slotSeconds, anomaly = null, effectSeconds = 0, change = {}) => ({
+    state: {
+      ...game.state,
+      phase: 'airing',
+      phaseSeconds: slotSeconds,
+      slotSeconds,
+      solvedCount: 0,
+      appearAt: anomaly ? slotSeconds - effectSeconds : Infinity,
+      broadcastSeconds: slotSeconds,
+      program: [slot],
+      slotIndex: 0,
+      damage: { scars: [], haunts: [] },
+      ending: null,
+      ...change,
+    },
+    current: () => slot,
+    activeAnomaly: () => anomaly,
+    page: () => 0,
+  })
+  const setCut = (camera, { studio = false, seconds = 3, insert = null } = {}) => {
+    globalThis.__captureCut = { studio, camera, seconds, insert }
+  }
+
+  /** mode: tv（TV の正面）/ eye・yaw・pitch・fov（寄り）/ bright（露出の倍率） */
+  const draw = (view, mode) => {
+    clock += FRAME_SECONDS
+    const atmosphere = computeAtmosphere(view.state, clock)
+    if (mode.bright) atmosphere.blackout = 0
+    input.reset()
+    camera.rotation.y = atmosphere.view.yaw + (mode.yaw ?? 0)
+    camera.rotation.x += atmosphere.view.pitch + (mode.pitch ?? 0)
+    stage(atmosphere, clock)
+    if (mode.tv) {
+      const { x, y, z } = tv.screen.getWorldPosition(camera.position.clone())
+      camera.position.set(x, y, z + 1)
+      camera.rotation.set(0, 0, 0)
+      camera.fov = (Math.atan(0.765 / 2) * 360) / Math.PI
+      camera.updateProjectionMatrix()
+    } else if (mode.eye) {
+      camera.position.set(...mode.eye)
+      camera.rotation.set(mode.pitch, mode.yaw, 0)
+      camera.fov = mode.fov
+      camera.updateProjectionMatrix()
+    }
+    if (!atmosphere.tvHidden) program.render(clock, toBroadcastFrame(view, atmosphere, input.gaze()))
+    const exposure = renderer.toneMappingExposure
+    renderer.toneMappingExposure = exposure * (mode.bright ?? 1)
+    renderer.render(scene, camera)
+    renderer.toneMappingExposure = exposure
+  }
+  const save = async (name) => {
+    const blob = await new Promise((resolve) => renderer.domElement.toBlob(resolve, 'image/jpeg', 0.92))
+    if (!blob) throw new Error('画面を読み出せない')
+    const response = await post(`/__save/${encodeURIComponent(`${name}.jpg`)}`, blob)
+    if (!response.ok) throw new Error('保存できない')
+  }
+  /** 前の1枚の名残を消す。ワイプと反射を撮る番も、スタジオを1度映すと初めに戻る。 */
+  const reset = async () => {
+    rewind()
+    const cut = globalThis.__captureCut
+    setCut(0, { studio: true })
+    await nextFrame()
+    draw(viewOf(newsSlot(NEWS[0]), 3), {})
+    globalThis.__captureCut = cut
+    rewind()
+  }
+  /** 1枚撮る。ワイプと反射は1フレームおきに描かれるので、数フレーム進めてから写す。 */
+  const shoot = async (name, view, mode, frames = 5) => {
+    try {
+      await reset()
+      for (let i = 0; i < frames; i++) {
+        await nextFrame()
+        draw(view, mode)
+      }
+      await save(name)
+    } catch (error) {
+      await post('/__error', `${name}: ${error?.stack ?? error}`)
+    }
+  }
+
+  const groups = {
+    /** 中継の全構図 × 3カメラ */
+    async relay() {
+      const framings = new Map(NEWS.map((news) => [news.shot ? `${news.scene}-${news.shot}` : news.scene, news]))
+      for (const [name, news] of framings) {
+        for (const camera of [0, 1, 2]) {
+          setCut(camera)
+          await shoot(`relay/${name}_${camera + 1}`, viewOf(newsSlot(news), 14), TV_ONLY)
+        }
+      }
+    },
+    /** 差し込み映像 × 2画角 */
+    async insert() {
+      const done = new Set()
+      for (const news of NEWS) {
+        for (const [order, id] of news.inserts.entries()) {
+          if (done.has(id)) continue
+          done.add(id)
+          for (const variant of [0, 1]) {
+            setCut(0, { seconds: 2, insert: order + variant * news.inserts.length })
+            await shoot(`insert/${id}_${variant + 1}`, viewOf(newsSlot(news), 14), TV_ONLY)
+          }
+        }
+      }
+    },
+    /** 映像の異変 × 3カメラ */
+    async anomaly() {
+      for (const anomaly of ANOMALIES.filter(({ target }) => target === 'video')) {
+        const news = NEWS.find(anomaly.fits)
+        for (const camera of [0, 1, 2]) {
+          setCut(camera)
+          await shoot(`anomaly/${anomaly.id}_${anomaly.effect}_${camera + 1}`, viewOf(newsSlot(news, anomaly), 20, anomaly, 12), TV_ONLY)
+        }
+      }
+    },
+    /** スタジオ・解説・オープニングなどと、キャスターとフリップの異変 */
+    async studio() {
+      setCut(0, { studio: true, seconds: 2 })
+      await shoot('studio/full', viewOf(newsSlot(NEWS[1]), 3), TV_ONLY)
+      for (const anomaly of ANOMALIES.filter(({ target }) => target === 'anchor')) {
+        const news = NEWS.find(anomaly.fits)
+        if (news) await shoot(`studio/${anomaly.id}`, viewOf(newsSlot(news, anomaly), 20, anomaly, 9), TV_ONLY)
+      }
+      globalThis.__captureCut = null
+      for (const [kind, seconds] of [['opening', 2], ['opening', 7], ['eyecatch', 3], ['ending', 3]]) {
+        await shoot(`studio/${kind}_${seconds}`, viewOf({ kind, seconds: 60, upcoming: [] }, seconds), TV_ONLY)
+      }
+      for (const [i, commentary] of COMMENTARIES.entries()) {
+        for (const seconds of i === 0 ? [0.5, 14, 22] : [20]) {
+          await shoot(`studio/${commentary.id}_${seconds}`, viewOf(commentarySlot(commentary), seconds), TV_ONLY)
+        }
+      }
+      for (const anomaly of ANOMALIES.filter(({ target }) => target === 'chart' || target === 'anchor')) {
+        const commentary = COMMENTARIES.find(anomaly.fits)
+        if (commentary) await shoot(`studio/${anomaly.id}`, viewOf(commentarySlot(commentary), 24, anomaly, 8), TV_ONLY)
+      }
+    },
+    /** 自室。near は遊ぶときの明るさ、bright は形を見るために露出を上げたもの。 */
+    async room() {
+      setCut(0)
+      const view = viewOf(newsSlot(NEWS[0]), 14)
+      await shoot('room/eye', view, {})
+      await shoot('room/bright-eye', view, { bright: 4 })
+      await shoot('room/title', viewOf(newsSlot(NEWS[0]), 0, null, 0, { phase: 'title' }), {})
+      for (const [name, yaw, pitch] of ROOM_GAZES) await shoot(`room/gaze-${name}`, view, { yaw, pitch })
+      for (const [name, eye, yaw, pitch, fov] of ROOM_CLOSEUPS) {
+        await shoot(`room/near-${name}`, view, { eye, yaw, pitch, fov })
+        await shoot(`room/bright-${name}`, view, { eye, yaw, pitch, fov, bright: 5 })
+      }
+    },
+    /** 放置の被害で、自室と窓の外に起きること（1種につき2枚）と、就寝 */
+    async damage() {
+      setCut(0)
+      const seen = new Set()
+      for (const { outcome } of ANOMALIES) {
+        const key = outcome.kind === 'world' ? outcome.omen : outcome.kind === 'player_erode' ? outcome.haunt : null
+        if (!key || seen.has(key)) continue
+        seen.add(key)
+        for (const age of [1.4, 2.6]) {
+          const entry = { outcome, age }
+          const damage = outcome.kind === 'world' ? { scars: [entry], haunts: [] } : { scars: [], haunts: [entry] }
+          await shoot(`damage/${key}_${age}`, viewOf(newsSlot(NEWS[0]), 14, null, 0, { phase: 'missed', phaseSeconds: age, lastOutcome: outcome, damage }), {})
+        }
+      }
+      for (const seconds of [3.5, 5]) {
+        await shoot(`damage/sleep_${seconds}`, viewOf(newsSlot(NEWS[0]), 14, null, 0, { phase: 'sleeping', phaseSeconds: seconds }), {})
+      }
+    },
+    /** 結末を通しで動かし、暗転までを8枚に分けて写す */
+    async ending() {
+      setCut(0)
+      const slot = newsSlot(NEWS[0])
+      const step = 1 / 20
+      for (const [ending, line] of Object.entries(TIMELINE)) {
+        if (!('blackout' in line)) continue
+        try {
+          await reset()
+          let taken = 0
+          for (let t = 0; taken < 8; t += step) {
+            await nextFrame()
+            clock += step - FRAME_SECONDS
+            draw(viewOf(slot, 14, null, 0, { phase: 'dying', ending, phaseSeconds: t, broadcastSeconds: 14 + t }), {})
+            if (t < ((taken + 1) / 8.1) * line.blackout) continue
+            taken += 1
+            await save(`ending/${ending}_${taken}_${t.toFixed(1)}`)
+          }
+        } catch (error) {
+          await post('/__error', `${ending}: ${error?.stack ?? error}`)
+        }
+      }
+    },
+  }
+
+  for (const name of new URLSearchParams(location.search).get('groups').split(',')) {
+    const start = performance.now()
+    await groups[name]()
+    await post('/__log', `${name}: ${Math.round((performance.now() - start) / 1000)}秒`)
+  }
+  await post('/__done')
+}

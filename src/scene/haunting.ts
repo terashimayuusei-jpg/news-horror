@@ -13,6 +13,7 @@ import {
   PointLight,
   type Scene,
   SphereGeometry,
+  type Texture,
   Vector3,
 } from 'three/webgpu'
 import { color, float, max, mx_fractal_noise_float, smoothstep, step, uniform, uv, vec2, vec3 } from 'three/tsl'
@@ -149,8 +150,8 @@ function createShards(): { mesh: InstancedMesh; scatter(seconds: number, brightn
   }
 }
 
-/** 自室に現れる怪異と、侵食で壁に広がる染み。 */
-export function createHaunting(scene: Scene, library: SurfaceLibrary, createZombie: ZombieFactory): Haunting {
+/** 自室に現れる怪異と、侵食で壁に広がる染み。wallpaper は部屋の壁紙の絵。 */
+export function createHaunting(scene: Scene, library: SurfaceLibrary, createZombie: ZombieFactory, wallpaper: Texture): Haunting {
   const intruder = createZombie(library)
   // 玄関から入ってくる男。外部モデルが無いときは、窓の侵入者が代わりに入ってくる
   const doorIntruder = createDoorIntruder()
@@ -170,7 +171,7 @@ export function createHaunting(scene: Scene, library: SurfaceLibrary, createZomb
   // ANM-10 と同じ、造作のない白い人影
   const pale = createFacelessFigure(library)
   scene.add(intruder.object, shadow, glare, visitor.object, pale.object)
-  const fatalScenes = createFatalScenes(scene, library, glare)
+  const fatalScenes = createFatalScenes(scene, library, glare, wallpaper)
 
   const face = new Vector3()
   const bite = new Vector3()

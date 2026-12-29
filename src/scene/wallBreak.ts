@@ -7,12 +7,14 @@ import {
   MeshBasicNodeMaterial,
   MeshStandardNodeMaterial,
   PlaneGeometry,
+  type Texture,
   Vector3,
 } from 'three/webgpu'
-import { attribute, color, cos, cross, dot, max, mix, mx_fractal_noise_float, positionGeometry, positionWorld, sin, smoothstep, step, time as timeNode, uniform, uv, vec3 } from 'three/tsl'
+import { attribute, color, cos, cross, dot, max, mix, mx_fractal_noise_float, positionGeometry, positionWorld, sin, smoothstep, step, texture, time as timeNode, uniform, uv, vec3 } from 'three/tsl'
 import { addMesh, clamp01, smooth } from '../broadcast/kit.ts'
 import { createRandom } from '../broadcast/textures.ts'
 import { ROOM, WINDOW } from './room.ts'
+import { TILE } from './roomSurfaces.ts'
 
 /** 奥の壁の割れ方。長さは m、時刻は突き破られてからの秒数 */
 const WALL_BREAK = {
@@ -26,7 +28,6 @@ const WALL_BREAK = {
   speed: [6, 12],
   /** 衝撃が壁の端へ伝わる速さ（m/秒） */
   shock: 22,
-  paint: 0x77726a,
   plaster: 0xb9b2a4,
   timber: 0x8a6a45,
   black: 0x060708,
@@ -89,7 +90,7 @@ function fracture(random: () => number): Point[][] {
 const SHADE = { paint: 0, plaster: 1, timber: 2, black: 3 } as const
 
 /** 奥の壁が、テレビごと突き破られて飛び散る。飛び方は経過秒だけから、GPU で求める。 */
-export function createWallBreak(): WallBreak {
+export function createWallBreak(wallpaper: Texture): WallBreak {
   const random = createRandom(46)
   const { impact, thickness, chunks, splinters, speed, shock } = WALL_BREAK
   const object = new Group()
@@ -178,7 +179,7 @@ export function createWallBreak(): WallBreak {
   const rubble = new MeshStandardNodeMaterial({ roughness: 0.95, flatShading: true })
   rubble.positionNode = vec3(moved.x, max(moved.y, 0.01), moved.z)
   const grain = mx_fractal_noise_float(positionGeometry.mul(vec3(26, 26, 60)), 4)
-  const paint = color(WALL_BREAK.paint).mul(grain.mul(0.12).add(1))
+  const paint = texture(wallpaper, positionGeometry.xy.div(TILE.wall)).rgb
   const plaster = color(WALL_BREAK.plaster).mul(grain.mul(0.5).add(0.85))
   const timber = color(WALL_BREAK.timber).mul(mx_fractal_noise_float(positionGeometry.mul(vec3(70, 9, 70)), 3).mul(0.7).add(0.8))
   rubble.colorNode = mix(mix(mix(paint, plaster, step(0.5, shade)), timber, step(1.5, shade)), color(WALL_BREAK.black), step(2.5, shade))

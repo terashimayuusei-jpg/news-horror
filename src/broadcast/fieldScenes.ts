@@ -5,6 +5,7 @@ import {
   Color,
   CylinderGeometry,
   DirectionalLight,
+  ExtrudeGeometry,
   FogExp2,
   Group,
   HemisphereLight,
@@ -16,8 +17,10 @@ import {
   PlaneGeometry,
   PointLight,
   Scene,
+  Shape,
   SphereGeometry,
   type Texture,
+  TorusGeometry,
 } from 'three/webgpu'
 import {
   color,
@@ -32,6 +35,7 @@ import {
   uniform,
   vec3,
 } from 'three/tsl'
+import { projectUv, roundedBox, sheet } from '../scene/shapes.ts'
 import { ANOMALY_TIMING, QUALITY } from './broadcastConfig.ts'
 import { addCable, addMesh, clamp01, type CameraSet, createSpot, type Cut, FieldCamera, freezeShadows, glow, markDynamic, mergeStatic, smooth, type SurfaceLibrary, type Vec3, worldBox } from './kit.ts'
 import { createCity } from './models/city.ts'
@@ -41,13 +45,14 @@ import {
   createBridge,
   createGantry,
   createPlatform,
+  createRevetment,
   createRiverWater,
   createTelescope,
   createWaterGauge,
   createWorkTruck,
   OWN_WINDOW,
 } from './models/infrastructure.ts'
-import { createBareTree, createBrokenBench, createCapybara, createMemorial, createParkFence } from './models/park.ts'
+import { createBareTree, createBrokenBench, createCapybaras, createMemorial, createParkFence, createStraw } from './models/park.ts'
 import { createPedestrian, type PedestrianModel, TURNING_PEDESTRIAN } from './models/people.ts'
 import { createLensPrints, createMeteor, createMushroomCloud } from './models/phenomena.ts'
 import {
@@ -90,6 +95,7 @@ import {
 import type { ZombieFactory } from './models/zombie.ts'
 import {
   addPowerLines,
+  addRod,
   createBlockWall,
   createConeBar,
   createHouse,
@@ -107,6 +113,7 @@ import {
 import { createMoon } from './models/moon.ts'
 import { createGhostTrain } from './models/train.ts'
 import type { SceneId, ShotId } from './newsFeed.ts'
+import { createPicture } from './textures.ts'
 import { clockSeconds, type TvEffect } from './tvCanvas.ts'
 
 export interface FieldState {
@@ -151,8 +158,12 @@ function addSky(scene: Scene, zenith: number, horizon: number, cloud: number): S
   const direction = positionLocal.normalize()
   const up = direction.y.max(0)
   const base = mix(color(horizon), color(zenith), smoothstep(0, 0.42, up))
-  const noise = mx_fractal_noise_float(vec3(direction.x.mul(3), up.mul(9), direction.z.mul(3)).add(vec3(timeNode.mul(0.006), 0, 0)), 5)
-  const clouds = smoothstep(-0.05, 0.55, noise).mul(cloud).mul(float(1).sub(up))
+  // 雲は頭上に広がる平らな層なので、地平へ近づくほど横に薄く重なって見える
+  const layer = direction.xz.div(up.add(0.16)).mul(1.15)
+  const noise = mx_fractal_noise_float(vec3(layer.x.add(timeNode.mul(0.006)), up.mul(1.5), layer.y), 5)
+  const density = smoothstep(-0.08, 0.5, noise)
+  // 街明かりは雲の薄い縁を通り、厚い所は暗く沈む
+  const clouds = density.mul(density.mul(-0.75).add(1.35)).mul(cloud).mul(float(1).sub(up))
   // 星は方角を細かい升目に分け、ごく一部の升目の中心にだけ置く
   const cell = direction.mul(170)
   const seed = mx_cell_noise_float(cell)
@@ -224,7 +235,7 @@ function createCityScene(library: SurfaceLibrary, office: boolean): FieldScene {
   const moon = new DirectionalLight(0x8fa8d8, 0.7)
   moon.position.set(-120, 160, 60)
   scene.add(moon)
-  const city = createCity(library, office ? { seed: 90, depth: 360, scale: 1.75 } : { seed: 31, depth: 420, scale: 0.8 })
+  const city = createCity(library, office ? { seed: 90, depth: 360, scale: 1.75, bare: [-21, -77] } : { seed: 31, depth: 420, scale: 0.8 })
   scene.add(city.object)
 
   // 手前: 中継カメラを置いた屋上の手すりと設備
@@ -277,8 +288,9 @@ function createCityScene(library: SurfaceLibrary, office: boolean): FieldScene {
   }
 
   // 望遠鏡ごしに夜空を見上げる構図
-  const telescope = markDynamic(createTelescope(library))
+  const telescope = createTelescope(library)
   mergeStatic(telescope)
+  markDynamic(telescope)
   telescope.position.set(0.72, eye - 1.62, 19.4)
   scene.add(telescope)
   const observing = new PointLight(0xffb48a, 0, 6)
@@ -653,6 +665,7 @@ function createResidential(library: SurfaceLibrary, createZombie: ZombieFactory)
   // ANM-05: 突き当たりに建つ自分のアパートを、路地から見上げる
   const apartment = createApartment(library)
   mergeStatic(apartment.object)
+  markDynamic(apartment.object)
   apartment.object.position.z = -17.6
   scene.add(apartment.object)
   const screenGlow = new PointLight(0x9db8e8, 0, 6, 1.8)
@@ -737,7 +750,7 @@ function createHelmetedPerson(library: SurfaceLibrary, coat: number): Pedestrian
 /** ANM-17: 防災訓練の受付テントと参加者。 */
 function createDrill(library: SurfaceLibrary): Group {
   const drill = new Group()
-  const canvas = library.material('suit', 0xe6e8ea)
+  const canvas = library.material('canvas', 0xe6e8ea)
   const pole = library.material('paintedMetal', 0xa8aeb2, 0.6)
   const [x, z, w, d] = [0.1, -2.6, 3.4, 2]
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) addMesh(drill, worldBox(0.05, 2.1, 0.05), pole, [x + (sx * w) / 2, 1.05, z + (sz * d) / 2])
@@ -745,13 +758,62 @@ function createDrill(library: SurfaceLibrary): Group {
   for (const s of [-1, 1]) {
     addMesh(drill, worldBox(w + 0.2, 0.03, d / 2 / Math.cos(slope) + 0.06), canvas, [x, 2.1 + (Math.tan(slope) * d) / 4, z + (s * d) / 4], [s * slope, 0, 0])
   }
-  addMesh(drill, worldBox(w + 0.2, 0.24, 0.03), library.material('suit', 0x2c5fa8), [x, 2.0, z + d / 2 + 0.03])
-  addMesh(drill, worldBox(2.2, 0.05, 0.6), library.material('paintedMetal', 0xc9c6bb), [x, 0.72, z + 0.35])
-  for (const s of [-1, 1]) addMesh(drill, worldBox(0.05, 0.7, 0.5), pole, [x + s * 1, 0.35, z + 0.35])
+  // 前の垂れ幕は、下のふちが波形に切れている
+  const valance = new Shape()
+  valance.moveTo(-w / 2 - 0.1, 0.12)
+  valance.lineTo(-w / 2 - 0.1, -0.08)
+  const scallops = 12
+  for (let i = 0; i < scallops; i++) {
+    const step = (w + 0.2) / scallops
+    valance.quadraticCurveTo(-w / 2 - 0.1 + (i + 0.5) * step, -0.17, -w / 2 - 0.1 + (i + 1) * step, -0.08)
+  }
+  valance.lineTo(w / 2 + 0.1, 0.12)
+  const blue = library.material('canvas', 0x2c5fa8)
+  addMesh(drill, projectUv(new ExtrudeGeometry(valance, { depth: 0.012, bevelEnabled: false }), 1.6), blue, [x, 2.0, z + d / 2 + 0.03])
+  // 骨組み: 桁・棟・妻の斜材と、足元の重し
+  const ridgeY = 2.06 + (Math.tan(slope) * d) / 2
+  for (const s of [-1, 1]) addMesh(drill, worldBox(w, 0.035, 0.035), pole, [x, 2.06, z + (s * d) / 2])
+  addMesh(drill, worldBox(w, 0.035, 0.035), pole, [x, ridgeY, z])
+  for (const sx of [-1, 0, 1]) for (const s of [-1, 1]) addRod(drill, [x + (sx * w) / 2, 2.05, z + (s * d) / 2], [x + (sx * w) / 2, ridgeY, z], 0.016, pole)
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      addMesh(drill, worldBox(0.16, 0.02, 0.16), pole, [x + (sx * w) / 2, 0.01, z + (sz * d) / 2])
+      addMesh(drill, roundedBox([0.26, 0.14, 0.2], 0.03), library.material('canvas', 0x3b4a5a), [x + (sx * w) / 2 - sx * 0.14, 0.08, z + (sz * d) / 2])
+    }
+  }
+  // 会議用の折りたたみ机
+  addMesh(drill, roundedBox([2.2, 0.035, 0.6], 0.011), library.material('paintedMetal', 0xb9b2a0), [x, 0.72, z + 0.35])
+  addMesh(drill, worldBox(2.2, 0.018, 0.61), library.material('paintedMetal', 0x3a3d40), [x, 0.7, z + 0.35])
+  for (const s of [-1, 1]) {
+    for (const dz of [0.11, 0.59]) addRod(drill, [x + s * 0.95, 0, z + dz], [x + s * 0.92, 0.7, z + dz], 0.014, pole)
+    addRod(drill, [x + s * 0.95, 0.05, z + 0.11], [x + s * 0.95, 0.05, z + 0.59], 0.012, pole)
+    addRod(drill, [x + s * 0.93, 0.4, z + 0.59], [x + s * 0.5, 0.69, z + 0.59], 0.01, pole)
+  }
   // 備蓄品の箱
-  const carton = library.material('suit', 0xb98f5e)
+  const carton = library.material('cardboard', 0xb98f5e)
+  const label = new MeshStandardNodeMaterial({
+    map: createPicture(256, 160, 92, (ctx, bw, bh) => {
+      ctx.fillStyle = '#c9c6ba'
+      ctx.fillRect(0, 0, bw, bh)
+      ctx.fillStyle = '#b0281e'
+      ctx.fillRect(0, 0, bw, 34)
+      ctx.fillStyle = '#23262a'
+      ctx.textAlign = 'center'
+      ctx.font = '900 62px "Noto Sans JP", "BIZ UDPGothic", "Yu Gothic", sans-serif'
+      ctx.fillText('備蓄水', bw / 2, 112)
+    }),
+    roughness: 0.8,
+  })
   for (const [bx, by, bz, turn] of [[-0.7, 0.88, 0.3, 0.1], [-0.3, 0.88, 0.4, -0.2], [0.75, 0.88, 0.3, 0.05], [1.95, 0.15, 0.7, 0.3], [2, 0.45, 0.72, 0.15]] as const) {
-    addMesh(drill, worldBox(0.36, 0.28, 0.3, 0.8), carton, [x + bx, by, z + bz], [0, turn, 0])
+    const box = new Group()
+    addMesh(box, worldBox(0.36, 0.28, 0.3, 0.8), carton)
+    // 合わせ目のテープと、前後の札
+    addMesh(box, worldBox(0.364, 0.003, 0.05), library.material('paintedMetal', 0x9c7a48), [0, 0.14, 0])
+    for (const s of [-1, 1]) {
+      addMesh(box, worldBox(0.003, 0.07, 0.05), library.material('paintedMetal', 0x9c7a48), [s * 0.181, 0.106, 0])
+      addMesh(box, new PlaneGeometry(0.16, 0.1), label, [0, -0.02, s * 0.151], [0, s > 0 ? 0 : Math.PI, 0])
+    }
+    place(drill, box, [x + bx, by, z + bz], turn)
   }
   for (const [px, pz, facing, coat] of [[-1.15, -0.5, 2.5, 0x4a5a6e], [-0.35, -0.75, 3.5, 0x6a5f55], [0.95, -0.4, 3.9, 0x4c1f24], [-0.55, -2.95, 0.2, 0xe07a1c], [0.6, -2.9, -0.2, 0xe07a1c]] as const) {
     const person = createHelmetedPerson(library, coat)
@@ -779,17 +841,36 @@ function createZoo(library: SurfaceLibrary): { object: Group; cage: PropModel; u
   place(object, cage.object, [gapX, 0, -1.9])
   // 敷き藁と、木の寝小屋・水桶
   const straw = library.material('soil', 0xe8c878)
+  addMesh(set, createStraw(2600, [1.42, 0.86], 91), library.material('plant', 0xb39a58), [-0.1, 0.045, -0.3])
   addMesh(set, new CylinderGeometry(1.5, 1.6, 0.05, 40), straw, [-0.1, 0.02, -0.3]).scale.z = 0.62
-  const wood = library.material('wood', 0xb98f62)
-  addMesh(set, worldBox(1.5, 0.06, 1, 0.9), wood, [-1.15, 0.98, -1.25], [0.16, 0, 0])
-  for (const x of [-1.8, -0.5]) addMesh(set, worldBox(0.06, 0.95, 0.85, 0.9), wood, [x, 0.47, -1.25])
-  addMesh(set, worldBox(1.3, 0.95, 0.05, 0.9), wood, [-1.15, 0.47, -1.65])
-  addMesh(set, new CylinderGeometry(0.24, 0.2, 0.16, 28), library.material('paintedMetal', 0x8d979b, 0.6), [0.95, 0.08, 0.1])
+  // 小屋は板を張り合わせ、角材の柱で受ける。屋根は波板
+  const wood = library.material('wood', 0x9c7a56)
+  const post = library.material('wood', 0x7d6248)
+  const board = (at: Vec3, turn: number, length: number, i: number): void => {
+    addMesh(set, projectUv(worldBox(length, 0.148, 0.024), 0.9, false, i * 0.37), wood, at, [0, turn + ((i * 7) % 5 - 2) * 0.003, 0])
+  }
+  for (let i = 0; i < 6; i++) {
+    const y = 0.08 + i * 0.155
+    for (const x of [-1.8, -0.5]) board([x, y, -1.25], Math.PI / 2, 0.85, i + (x > -1 ? 7 : 0))
+    board([-1.15, y, -1.66], 0, 1.3, i + 14)
+  }
+  for (const x of [-1.79, -0.51]) for (const z of [-0.84, -1.64]) addMesh(set, worldBox(0.07, 0.98, 0.07, 0.9), post, [x, 0.49, z])
+  addMesh(set, worldBox(1.36, 0.1, 0.04, 0.9), post, [-1.15, 0.9, -0.82])
+  const wave = sheet(96, 1, [1.6, 1.12], 1, (u, v) => [-1.95 + u * 1.6, 1.07 - v * 0.17 + Math.sin(u * 96 * (Math.PI / 4)) * 0.012, -0.7 - v * 1.1])
+  addMesh(set, wave, library.material('paintedMetal', 0x5b6f66, 0.2))
+  for (const [y, z] of [[1.04, -0.75], [0.9, -1.72]]) addMesh(set, worldBox(1.52, 0.05, 0.05, 0.9), post, [-1.15, y, z])
+  // 水を張った、ふちのある桶
+  const tub = library.material('paintedMetal', 0x8d979b, 0.4)
+  addMesh(set, new CylinderGeometry(0.24, 0.2, 0.16, 32, 1, true), tub, [0.95, 0.08, 0.1])
+  addMesh(set, new TorusGeometry(0.24, 0.01, 8, 32), tub, [0.95, 0.16, 0.1], [Math.PI / 2, 0, 0])
+  addMesh(set, new CylinderGeometry(0.225, 0.19, 0.12, 32, 1, true), tub, [0.95, 0.1, 0.1]).material = library.material('paintedMetal', 0x565f63, 0.3)
+  addMesh(set, new CylinderGeometry(0.228, 0.228, 0.004, 32), new MeshStandardNodeMaterial({ color: 0x141d20, roughness: 0.06 }), [0.95, 0.128, 0.1])
   mergeStatic(set)
   object.add(set)
 
+  const animals = createCapybaras(library, 3)
   const family = ([[-0.25, -0.45, 0.75, 1], [0.28, 0.2, -0.5, 0.42], [-0.42, 0.32, 0.35, 0.38]] as const).map(([x, z, turn, scale], i) => {
-    const animal = createCapybara(library)
+    const animal = animals[i]
     animal.object.position.set(x, 0.04, z)
     animal.object.rotation.y = turn
     animal.object.scale.setScalar(scale)
@@ -811,7 +892,7 @@ function createZoo(library: SurfaceLibrary): { object: Group; cage: PropModel; u
 
 /** ANM-30 / 39: 慰霊碑へ頭を垂れる、喪服の参列者。witness は碑の横に立つ係の人で、ANM-39 ではこちらを向く。 */
 function createMourning(library: SurfaceLibrary): { object: Group; witness: PedestrianModel } {
-  const mourning = markDynamic(new Group())
+  const mourning = new Group()
   const memorial = createMemorial(library)
   memorial.position.set(-0.2, 0, -2.3)
   mourning.add(memorial)
@@ -824,6 +905,7 @@ function createMourning(library: SurfaceLibrary): { object: Group; witness: Pede
     mourning.add(person.object)
   }
   mergeStatic(mourning)
+  markDynamic(mourning)
   const witness = createPedestrian(library, { coat: 0x1b1c20, umbrella: false, detail: 96 })
   witness.stand()
   place(mourning, markDynamic(witness.object), [0.85, 0.16, -2.75])
@@ -839,7 +921,7 @@ function createPark(library: SurfaceLibrary): FieldScene {
   const ground = addMesh(scene, worldBox(60, 0.2, 60, 3.2), soil, [0, -0.1, -14])
   ground.castShadow = false
   // 石畳の園路
-  addMesh(scene, worldBox(60, 0.03, 2.1, 1.5), library.material('blockWall', 0xb4aea2), [0, 0.005, 2.1])
+  addMesh(scene, worldBox(60, 0.03, 2.1, 1.5), library.material('paving', 0xb4aea2), [0, 0.005, 2.1])
 
   const damaged = new Group()
   const bench = createBrokenBench(library)
@@ -986,7 +1068,15 @@ function createHighway(library: SurfaceLibrary): FieldScene {
   for (const side of [-1, 1]) {
     addMesh(scene, worldBox(0.34, 0.95, 130, 2), library.material('concrete', 0xa3a29c), [side * 6.4, 0.47, -55])
     addMesh(scene, worldBox(0.1, 2.3, 130, 2), library.material('shutter', 0x8fa0a0), [side * 6.5, 2.1, -55])
-    for (let z = 4; z > -110; z -= 4) addMesh(scene, worldBox(0.16, 3.3, 0.16), library.material('paintedMetal', 0x7d8587, 0.5), [side * 6.38, 1.65, z])
+    // H 形の支柱と、板の継ぎ目・天端の笠
+    const steel = library.material('paintedMetal', 0x7d8587, 0.3)
+    for (let z = 4; z > -110; z -= 4) {
+      addMesh(scene, worldBox(0.02, 3.3, 0.2), steel, [side * 6.33, 1.65, z])
+      addMesh(scene, worldBox(0.14, 3.3, 0.03), steel, [side * 6.41, 1.65, z])
+      addMesh(scene, worldBox(0.03, 0.12, 0.26), steel, [side * 6.32, 1.05, z])
+    }
+    for (const y of [1.52, 2.08, 2.64]) addMesh(scene, worldBox(0.12, 0.035, 130), steel, [side * 6.49, y, -55])
+    addMesh(scene, worldBox(0.2, 0.08, 130), steel, [side * 6.48, 3.28, -55])
   }
   const gantry = createGantry(library, 13)
   gantry.position.z = -25
@@ -1080,7 +1170,7 @@ function createRiver(library: SurfaceLibrary): FieldScene {
   scene.add(water.object)
   for (const side of [-1, 1]) {
     // 傾いた護岸と、その上の道
-    addMesh(scene, worldBox(6.4, 0.4, 120, 2.2), library.material('blockWall', 0x9a9a94), [side * 12, 1.7, -45], [0, 0, side * 0.68])
+    place(scene, createRevetment(library, side, 120, deck), [0, 0, -45])
     addMesh(scene, worldBox(9, 0.3, 120, 2.4), library.material('concrete', 0x86857f), [side * 18.8, deck - 0.16, -45])
     for (let i = 0; i < 7; i++) {
       const house = createHouse(library, { width: 7.4, depth: 7, wall: [0xb8b0a0, 0xa4aab0, 0xb9a48e][i % 3], seed: 70 + i * 2 + side, litWindows: [1, 2, 0, 3, 1, 0, 2][i] })
@@ -1106,8 +1196,9 @@ function createRiver(library: SurfaceLibrary): FieldScene {
   place(scene, createLifebuoy(library), [1.6, deck + 0.75, bridgeZ + 2.3])
   // カモは水面と一緒に上下する
   const ducks = [[-5.6, -8.6], [-4.9, -9.4], [-6.2, -9.9], [1.2, -11.6], [2, -10.9]].map(([x, z], i) => {
-    const duck = markDynamic(createDuck(library))
+    const duck = createDuck(library)
     mergeStatic(duck)
+    markDynamic(duck)
     place(water.object, duck, [x, 0, z], 0.5 + i * 1.3)
     return duck
   })

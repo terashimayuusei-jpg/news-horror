@@ -234,7 +234,7 @@ export function createFacelessFigure(library: SurfaceLibrary): FacelessModel {
   const external = createLoadedPaleFigure()
   if (external) return external
   const object = new Group()
-  const cloth = library.material('suit', 0xe9ebe6)
+  const cloth = library.material('cloth', 0xe9ebe6)
   const skin = new MeshStandardNodeMaterial({ color: 0xd9dbd4, roughness: 0.75 })
   const [x, z] = [0.2, -0.36]
   addMesh(
@@ -453,7 +453,7 @@ export function createPedestrian(library: SurfaceLibrary, options: PedestrianOpt
   const object = new Group()
   const body = new Group()
   object.add(body)
-  const cloth = library.material('suit', coat)
+  const cloth = library.material('cloth', coat)
   const trousers = library.material('suit', 0x23242a)
   const skin = new MeshStandardNodeMaterial({ color: 0xb98468, roughness: 0.6 })
   const leather = new MeshStandardNodeMaterial({ color: 0x0d0c0c, roughness: 0.45 })

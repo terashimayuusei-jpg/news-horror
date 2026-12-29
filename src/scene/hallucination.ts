@@ -18,7 +18,7 @@ import {
   Vector3,
   Vector4,
 } from 'three/webgpu'
-import { color, cos, exp, float, fract, mix, normalize, positionGeometry, screenUV, select, sin, smoothstep, step, texture, time as timeNode, transformNormalToView, uniform, vec2, vec3 } from 'three/tsl'
+import { color, cos, exp, float, fract, mix, normalize, positionGeometry, positionWorld, screenUV, select, sin, smoothstep, step, texture, time as timeNode, transformNormalToView, uniform, vec2, vec3 } from 'three/tsl'
 import { QUALITY } from '../broadcast/broadcastConfig.ts'
 import { addMesh, type Vec3 } from '../broadcast/kit.ts'
 import { createFaceRelief } from '../broadcast/models/characters.ts'
@@ -26,6 +26,7 @@ import { createRandom, getNoise } from '../broadcast/textures.ts'
 import { bake } from '../core/profiler.ts'
 import type { NoiseVolume } from './noiseVolume.ts'
 import { ROOM, WINDOW } from './room.ts'
+import { TILE } from './roomSurfaces.ts'
 
 /** ANM-34 の結末で、壁に現れるものの量と強さ。長さは m */
 const HALLUCINATION = {
@@ -40,8 +41,7 @@ const HALLUCINATION = {
   face: 0.2,
   /** 最後に壁が迫る距離 */
   swell: 0.95,
-  /** 部屋の壁と同じ色と、目の周りの色 */
-  wall: 0x77726a,
+  /** 目の周りの色 */
   flesh: 0x5c2a24,
   /** 暗がりでも目だけが見える明るさ */
   glow: 0.13,
@@ -170,9 +170,9 @@ function createStreamMap(): Texture {
 
 /**
  * 部屋の壁が、息をし、模様を流し、目を開き、顔を押し出す。
- * 壁と同じ色の板を重ね、頂点の膨らみと、高さの傾きから求めた向きだけで見せる。
+ * 同じ壁紙を貼った板を重ね、頂点の膨らみと、高さの傾きから求めた向きだけで見せる。
  */
-export function createHallucination(noiseAt: NoiseVolume): Hallucination {
+export function createHallucination(noiseAt: NoiseVolume, wallpaper: Texture): Hallucination {
   const object = new Group()
   const [level, eyes, faces, stare, press] = [uniform(0), uniform(0), uniform(0), uniform(0), uniform(0)]
   const faceMap = bake('壁の幻覚', createFaceMap)
@@ -274,7 +274,10 @@ export function createHallucination(noiseAt: NoiseVolume): Hallucination {
     const flesh = exp(eye.ring.pow(2).mul(-1.7)).mul(eye.born).mul(0.85)
     const crease = smoothstep(0.12, 0, inset.abs()).mul(eye.born).mul(withinLids(eye)).mul(0.6)
     const stain = streamAt(p.mul(0.9).add(0.2)).sub(0.4).mul(0.7).mul(level).oneMinus()
-    const skin = mix(color(HALLUCINATION.wall), color(HALLUCINATION.flesh), flesh).mul(stain).mul(crease.oneMinus())
+    // 壁紙の模様は、後ろの壁と同じ位置に重ねる（room.ts の貼り方に合わせる）
+    const { x: wx, y: wy, z: wz } = positionWorld
+    const paper = texture(wallpaper, (side.turn[0] !== 0 ? vec2(wx, wz) : side.turn[1] === 0 ? vec2(wx, wy) : vec2(wz, wy)).div(TILE.wall)).rgb
+    const skin = mix(paper, color(HALLUCINATION.flesh), flesh).mul(stain).mul(crease.oneMinus())
     // 瞳は、どの壁からもプレイヤーを追う
     const local = new Vector3(...HALLUCINATION.viewer).sub(new Vector3(...side.at))
     const [right, up] = side.turn[0] !== 0 ? [local.x, local.z] : side.turn[1] === 0 ? [local.x, local.y] : [-Math.sign(side.turn[1]) * local.z, local.y]

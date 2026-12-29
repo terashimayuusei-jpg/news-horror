@@ -119,8 +119,8 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     createZombie,
     cancel.signal,
   )
-  const tv = createTv(scene, program.texture, program.handprint)
-  const haunting = createHaunting(scene, program.library, createZombie)
+  const tv = createTv(scene, program.texture, program.handprint, room.surfaces)
+  const haunting = createHaunting(scene, program.library, createZombie, room.surfaces.wallpaper)
   if (PROFILING) await markLoad('自室の怪異・結末 生成')
   const sound = createSoundManager()
 

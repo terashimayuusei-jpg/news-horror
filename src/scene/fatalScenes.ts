@@ -10,6 +10,7 @@ import {
   type PointLight,
   Quaternion,
   type Scene,
+  type Texture,
   Vector3,
 } from 'three/webgpu'
 import { color, mix, mx_fractal_noise_float, screenUV, sin, smoothstep, uniform, uv, vec2, vec3 } from 'three/tsl'
@@ -110,10 +111,10 @@ function asGhost<T extends Object3D>(object: T): T {
 }
 
 /** ANM-34: 模様が流れ、目が開き、顔が浮き出て、迫ってくる壁。 */
-function createWallEyes(glare: PointLight, noiseAt: NoiseVolume): FatalScene {
+function createWallEyes(glare: PointLight, noiseAt: NoiseVolume, wallpaper: Texture): FatalScene {
   const line = TIMELINE.wallEyes
   const { color: tint, intensity, offset } = STAGE.wallEyes
-  const walls = createHallucination(noiseAt)
+  const walls = createHallucination(noiseAt, wallpaper)
   return {
     object: walls.object,
     update(t, time, camera) {
@@ -178,11 +179,11 @@ function createSignWorker(library: SurfaceLibrary, glare: PointLight): FatalScen
 }
 
 /** ANM-46: 奥の壁を突き破る電車。ANM-47 と同じ車両を使う。 */
-function createLastTrain(library: SurfaceLibrary, glare: PointLight): FatalScene {
+function createLastTrain(library: SurfaceLibrary, glare: PointLight, wallpaper: Texture): FatalScene {
   const line = TIMELINE.lastTrain
   const { scale, y, speed, color: lampColor, intensity } = STAGE.lastTrain
   const object = new Group()
-  const wall = createWallBreak()
+  const wall = createWallBreak(wallpaper)
   const train = createGhostTrain(library)
   train.update(ANOMALY_TIMING.trainSeconds)
   train.object.scale.setScalar(scale)
@@ -327,13 +328,13 @@ export interface FatalScenes {
   update(atmosphere: Atmosphere, elapsedSeconds: number, camera: Camera): void
 }
 
-/** 専用の見せ場がある結末を、まとめて受け持つ。glare は haunting.ts と共有する照明（灯を増やすと全体が重くなるため）。 */
-export function createFatalScenes(scene: Scene, library: SurfaceLibrary, glare: PointLight): FatalScenes {
+/** 専用の見せ場がある結末を、まとめて受け持つ。glare は haunting.ts と共有する照明（灯を増やすと全体が重くなるため）、wallpaper は部屋の壁紙の絵。 */
+export function createFatalScenes(scene: Scene, library: SurfaceLibrary, glare: PointLight, wallpaper: Texture): FatalScenes {
   const noiseAt = createNoiseVolume()
   const scenes: Record<StagedEnding, FatalScene> = {
-    wallEyes: createWallEyes(glare, noiseAt),
+    wallEyes: createWallEyes(glare, noiseAt, wallpaper),
     signWorker: createSignWorker(library, glare),
-    lastTrain: createLastTrain(library, glare),
+    lastTrain: createLastTrain(library, glare, wallpaper),
     ceilingShade: createCeilingShade(),
     roomFire: createRoomFire(glare, noiseAt),
     sealedFace: createSealedFace(noiseAt),

@@ -87,7 +87,7 @@ function addCard(parent: Group, at: Vec3, [w, h]: readonly [number, number], lin
 function createTable(library: SurfaceLibrary, top: Material, wall: number): Group {
   const set = new Group()
   addMesh(set, worldBox(5, 0.08, 1.9, 1.2), top, [0, -0.04, 0])
-  addMesh(set, worldBox(9, 5, 0.1, 2.4), library.material('plaster', wall), [0, 0.6, -1.3])
+  addMesh(set, worldBox(9, 5, 0.1, 2.4), library.material('interior', wall), [0, 0.6, -1.3])
   return set
 }
 
@@ -106,7 +106,7 @@ const tableLight = (intensity = 14, tint = 0xfff0dc): Lighting => ({
 
 /** 鏡餅・しめ飾り・数の子が並ぶ店先。 */
 function createGoods(library: SurfaceLibrary): InsertSet {
-  const object = createTable(library, library.material('suit', 0xa8262a), 0xb99a72)
+  const object = createTable(library, library.material('cloth', 0xa8262a), 0xb99a72)
   const wood = library.material('wood', 0xe0bd8c)
   const mochi = plain(0xf4f1e8, 0.55)
   const citrus = plain(0xf08a1c, 0.5)
@@ -171,7 +171,7 @@ function createSale(library: SurfaceLibrary): InsertSet {
   }
   addMesh(object, new CylinderGeometry(0.018, 0.018, 4, 14), library.material('paintedMetal', 0xb0b4b8, 0.8), [0, 1.42, -0.9], [0, 0, Math.PI / 2])
   for (const [i, coat] of [0x2c3547, 0x7a5a3a, 0x3a3a3e, 0x6b2030, 0x8a8478, 0x2c3547].entries()) {
-    addMesh(object, new CylinderGeometry(0.13, 0.24, 0.95, 28), library.material('suit', coat), [-1.1 + i * 0.4, 0.88, -0.9]).scale.z = 0.4
+    addMesh(object, new CylinderGeometry(0.13, 0.24, 0.95, 28), library.material('cloth', coat), [-1.1 + i * 0.4, 0.88, -0.9]).scale.z = 0.4
   }
   addCard(object, [-0.05, 0.08, 0.42], [0.42, 0.13], ['数量限定'], '#ffe14a')
   return { place: '年末セールの売り場', object, views: tableViews(1.05, [0.2, 0.24, 0.05]), lighting: tableLight(17, 0xffffff) }
@@ -183,9 +183,9 @@ function createBuilding(library: SurfaceLibrary, name: string, place: string, se
   const random = createRandom(seed)
   const [width, storey] = [24, 3.3]
   const height = floors * storey + 1.4
-  const concrete = library.material('concrete', wall)
+  const concrete = library.material('weathered', wall)
   const metal = library.material('paintedMetal', 0x5c6468, 0.6)
-  addMesh(object, worldBox(160, 0.2, 90, 2.4), library.material('blockWall', 0x8d8b86), [0, -0.1, 0])
+  addMesh(object, worldBox(160, 0.2, 90, 2.4), library.material('paving', 0x8d8b86), [0, -0.1, 0])
   addMesh(object, worldBox(width, height, 10, 3), concrete, [0, height / 2, -5])
   addMesh(object, worldBox(width + 0.8, 0.5, 10.8, 3), concrete, [0, height, -5])
   const lit = glow(0xfff0cf, 0.4)
@@ -238,7 +238,7 @@ function createBookshelf(library: SurfaceLibrary): InsertSet {
   const wood = library.material('wood', 0xb98d60)
   addMesh(object, worldBox(9, 0.1, 6, 1.6), library.material('wood', 0x8a6a4c), [0, -0.05, 0])
   addMesh(object, worldBox(9, 3, 0.05, 1.6), wood, [0, 1.3, -0.36])
-  const covers = [0x7a2020, 0x23405f, 0x2f5a3c, 0xb8a888, 0x4a3560, 0xc07828, 0x30363c, 0xdcd6c6].map((tint) => library.material('suit', tint))
+  const covers = [0x7a2020, 0x23405f, 0x2f5a3c, 0xb8a888, 0x4a3560, 0xc07828, 0x30363c, 0xdcd6c6].map((tint) => library.material('cloth', tint))
   for (let row = 0; row < 6; row++) {
     const y = 0.12 + row * 0.4
     addMesh(object, worldBox(9, 0.035, 0.34, 1), wood, [0, y, -0.18])
@@ -263,7 +263,7 @@ function createBookshelf(library: SurfaceLibrary): InsertSet {
 function createHeater(library: SurfaceLibrary): InsertSet {
   const object = new Group()
   addMesh(object, worldBox(8, 0.1, 6, 1.4), library.material('wood', 0xa88258), [0, -0.05, 0])
-  addMesh(object, worldBox(9, 4, 0.1, 2.4), library.material('plaster', 0xb8b2a4), [0, 1.9, -1.5])
+  addMesh(object, worldBox(9, 4, 0.1, 2.4), library.material('interior', 0xb8b2a4), [0, 1.9, -1.5])
   const enamel = plain(0xe6e2d4, 0.35)
   const steel = library.material('paintedMetal', 0xa9adb0, 0.8)
   const dark = library.material('paintedMetal', 0x2a2c2e, 0.5)
@@ -310,7 +310,7 @@ function createLock(library: SurfaceLibrary): InsertSet {
   addMesh(object, worldBox(0.004, 0.02, 0.06), brass, [0.36, 1.28, 0.085])
   addMesh(object, new CylinderGeometry(0.026, 0.026, 0.005, 32), brass, [0.36, 1.28, 0.135], [0, 0, Math.PI / 2])
   addMesh(object, new TorusGeometry(0.024, 0.0022, 8, 32), steel, [0.36, 1.243, 0.148], [0, Math.PI / 2, 0])
-  addMesh(object, worldBox(0.03, 0.06, 0.008), library.material('suit', 0x8c2a2a), [0.36, 1.19, 0.148], [0, 0.4, 0])
+  addMesh(object, worldBox(0.03, 0.06, 0.008), library.material('cloth', 0x8c2a2a), [0.36, 1.19, 0.148], [0, 0.4, 0])
   addMesh(object, new CylinderGeometry(0.014, 0.014, 0.01, 24), steel, [0, 1.5, 0.036], [Math.PI / 2, 0, 0])
   addMesh(object, worldBox(0.32, 0.05, 0.012), steel, [-0.02, 0.82, 0.036])
   return {
@@ -327,7 +327,7 @@ function createTap(library: SurfaceLibrary): InsertSet {
   addMesh(object, worldBox(8, 4, 0.1, 1.6), library.material('blockWall', 0xb8b4aa), [0, 1.5, -0.1])
   addMesh(object, worldBox(8, 0.1, 4, 1.6), library.material('concrete', 0x9a9892), [0, -0.05, 1.5])
   const chrome = library.material('paintedMetal', 0xc8ccce, 0.9)
-  const foam = library.material('rag', 0x9aa0a4)
+  const foam = library.material('canvas', 0x8c9296)
   const tape = plain(0xe8e8e2, 0.4)
   addMesh(object, new CylinderGeometry(0.052, 0.052, 0.72, 32), foam, [0, 0.36, 0.03])
   for (const y of [0.08, 0.24, 0.4, 0.56, 0.68]) addMesh(object, new CylinderGeometry(0.055, 0.055, 0.035, 32), tape, [0, y, 0.03])
@@ -425,7 +425,7 @@ function createMarket(library: SurfaceLibrary): InsertSet {
   })
   addMesh(object, worldBox(5, 2.9, 0.2), library.material('paintedMetal', 0x23272b, 0.6), [0, 2, -0.12])
   addMesh(object, new PlaneGeometry(4.7, 2.64), glow(0xffffff, 0.7, board), [0, 2, 0])
-  addMesh(object, worldBox(14, 7, 0.1, 2.4), library.material('concrete', 0x5c6066), [0, 2.4, -0.4])
+  addMesh(object, worldBox(14, 7, 0.1, 2.4), library.material('interior', 0x5c6066), [0, 2.4, -0.4])
   addMesh(object, worldBox(14, 0.1, 9, 2.4), library.material('concrete', 0x6a6c70), [0, -0.05, 3])
   return {
     place: '市場の株価ボード',
@@ -438,10 +438,10 @@ function createMarket(library: SurfaceLibrary): InsertSet {
 /** 照明の点いた事務所の中。 */
 function createOffice(library: SurfaceLibrary): InsertSet {
   const object = new Group()
-  addMesh(object, worldBox(14, 0.1, 22, 2), library.material('suit', 0x5c6470), [0, -0.05, -6])
-  addMesh(object, worldBox(14, 0.1, 22, 2.4), library.material('plaster', 0xd4d4d0), [0, 2.75, -6])
-  addMesh(object, worldBox(14, 3, 0.1, 2.4), library.material('plaster', 0xc4c6c4), [0, 1.4, -15])
-  for (const x of [-6.5, 6.5]) addMesh(object, worldBox(0.1, 3, 22, 2.4), library.material('plaster', 0xc4c6c4), [x, 1.4, -6])
+  addMesh(object, worldBox(14, 0.1, 22, 2), library.material('carpet', 0x5c6470), [0, -0.05, -6])
+  addMesh(object, worldBox(14, 0.1, 22, 2.4), library.material('interior', 0xd4d4d0), [0, 2.75, -6])
+  addMesh(object, worldBox(14, 3, 0.1, 2.4), library.material('interior', 0xc4c6c4), [0, 1.4, -15])
+  for (const x of [-6.5, 6.5]) addMesh(object, worldBox(0.1, 3, 22, 2.4), library.material('interior', 0xc4c6c4), [x, 1.4, -6])
   const panel = glow(0xf0f6ff, 3.4)
   const top = library.material('wood', 0xe0d6c4)
   const leg = library.material('paintedMetal', 0x8d9498, 0.5)
@@ -459,8 +459,8 @@ function createOffice(library: SurfaceLibrary): InsertSet {
       addMesh(object, new PlaneGeometry(0.53, 0.31), screen, [x, 1.05, z - 0.134])
       addMesh(object, worldBox(0.05, 0.16, 0.05), shell, [x, 0.8, z - 0.17])
       addMesh(object, worldBox(0.21, 0.02 + random() * 0.07, 0.3), paper, [x + 0.5, 0.77, z + 0.1], [0, random() * 0.5, 0])
-      addMesh(object, worldBox(0.46, 0.5, 0.07), library.material('suit', 0x2c3440), [x, 0.85, z + 0.72])
-      addMesh(object, worldBox(0.46, 0.07, 0.44), library.material('suit', 0x2c3440), [x, 0.48, z + 0.55])
+      addMesh(object, worldBox(0.46, 0.5, 0.07), library.material('cloth', 0x2c3440), [x, 0.85, z + 0.72])
+      addMesh(object, worldBox(0.46, 0.07, 0.44), library.material('cloth', 0x2c3440), [x, 0.48, z + 0.55])
     }
   }
   return {
@@ -474,8 +474,8 @@ function createOffice(library: SurfaceLibrary): InsertSet {
 /** 道路の管制室のモニター。 */
 function createControlRoom(library: SurfaceLibrary): InsertSet {
   const object = new Group()
-  addMesh(object, worldBox(16, 7, 0.1, 2.4), library.material('concrete', 0x4a5058), [0, 2, -0.3])
-  addMesh(object, worldBox(16, 0.1, 9, 2.4), library.material('suit', 0x30363e), [0, -0.05, 3])
+  addMesh(object, worldBox(16, 7, 0.1, 2.4), library.material('interior', 0x4a5058), [0, 2, -0.3])
+  addMesh(object, worldBox(16, 0.1, 9, 2.4), library.material('carpet', 0x30363e), [0, -0.05, 3])
   const bezel = library.material('paintedMetal', 0x1a1d20, 0.4)
   const names = ['環状線 東', '環状線 西', '環状線 南', '中央道 上り', '中央道 下り', '北川橋']
   names.forEach((name, i) => {
@@ -611,8 +611,8 @@ function createDucks(library: SurfaceLibrary): InsertSet {
   const water = createRiverWater(60, 90, -70)
   water.setFlow(0, 0)
   object.add(water.object)
-  const back = library.material('suit', 0x8f8a80)
-  const breast = library.material('suit', 0x4c3426)
+  const back = library.material('fur', 0x8f8a80)
+  const breast = library.material('fur', 0x4c3426)
   const head = plain(0x14523a, 0.35, 0.2)
   const white = plain(0xf0eee6)
   const bill = plain(0xd8a828, 0.5)
@@ -746,7 +746,7 @@ function createBulbs(library: SurfaceLibrary): InsertSet {
   for (const [x, z] of [[-0.55, -0.1], [-0.28, 0.12], [0.24, 0.14], [0.02, -0.35]] as const) addBulb(x, z, glass)
   addMesh(object, new CylinderGeometry(0.09, 0.1, 0.03, 32), plain(0x18191a), [0, 0.012, 0])
   addBulb(0, 0, lit)
-  const carton = library.material('suit', 0xb98f5e)
+  const carton = library.material('cardboard', 0xb98f5e)
   addMesh(object, worldBox(0.5, 0.34, 0.36, 0.8), carton, [0.72, 0.17, -0.35], [0, -0.2, 0])
   addMesh(object, new PlaneGeometry(0.34, 0.14), printed(lettering(512, 210, '#f4f0e0', '#2c2c28', ['街路灯用 電球'])), [0.683, 0.19, -0.168], [0, -0.2, 0])
   return {
@@ -790,8 +790,8 @@ function createPub(library: SurfaceLibrary): InsertSet {
 /** 運行を終えたバス停。 */
 function createBusStop(library: SurfaceLibrary): InsertSet {
   const object = new Group()
-  addMesh(object, worldBox(30, 0.2, 30, 2.4), library.material('blockWall', 0x94928c), [0, -0.1, -6])
-  addMesh(object, worldBox(30, 7, 0.2, 2.6), library.material('concrete', 0x8c8e8e), [0, 3.4, -4])
+  addMesh(object, worldBox(30, 0.2, 30, 2.4), library.material('paving', 0x94928c), [0, -0.1, -6])
+  addMesh(object, worldBox(30, 7, 0.2, 2.6), library.material('weathered', 0x8c8e8e), [0, 3.4, -4])
   addMesh(object, worldBox(5.4, 2.8, 0.1, 2.5), library.material('shutter', 0xa4b0ae), [-0.6, 1.4, -3.86])
   const steel = library.material('paintedMetal', 0xc0c4c6, 0.5)
   addMesh(object, new CylinderGeometry(0.2, 0.24, 0.12, 36), library.material('concrete', 0x8a8884), [0, 0.06, 0])
@@ -828,7 +828,7 @@ function createBusStop(library: SurfaceLibrary): InsertSet {
 
 /** 福引きの抽選器と、玉の受け皿。 */
 function createLottery(library: SurfaceLibrary): InsertSet {
-  const object = createTable(library, library.material('suit', 0xa8262a), 0xc4a47c)
+  const object = createTable(library, library.material('cloth', 0xa8262a), 0xc4a47c)
   const wood = library.material('wood', 0xd8a866)
   const dark = library.material('wood', 0x7a4c2c)
   addMesh(object, new CylinderGeometry(0.25, 0.25, 0.24, 8), wood, [-0.2, 0.42, -0.1], [Math.PI / 2, Math.PI / 8, 0])
@@ -855,8 +855,8 @@ function createLottery(library: SurfaceLibrary): InsertSet {
 /** 道路工事の保安用品。 */
 function createRoadGear(library: SurfaceLibrary): InsertSet {
   const object = new Group()
-  addMesh(object, worldBox(24, 0.2, 24, 2.4), library.material('blockWall', 0x55575a), [0, -0.1, -5])
-  addMesh(object, worldBox(24, 3.2, 0.2, 2.6), library.material('concrete', 0x868a8c), [0, 1.6, -3])
+  addMesh(object, worldBox(24, 0.2, 24, 2.4), library.material('asphalt', 0x9a9da2), [0, -0.1, -5])
+  addMesh(object, worldBox(24, 3.2, 0.2, 2.6), library.material('weathered', 0x868a8c), [0, 1.6, -3])
   for (const [x, z] of [[-1.1, -0.2], [-0.55, -1.1], [1.15, -0.7], [1.75, -1.5]] as const) {
     const cone = createTrafficCone(library)
     cone.position.set(x, 0, z)
@@ -883,10 +883,10 @@ function createRoadGear(library: SurfaceLibrary): InsertSet {
 /** 天文台のドームの外観。 */
 function createObservatory(library: SurfaceLibrary): InsertSet {
   const object = new Group()
-  const wall = library.material('concrete', 0xc4c6c4)
+  const wall = library.material('weathered', 0xc4c6c4)
   const shell = library.material('paintedMetal', 0xc8ced2, 0.4)
   addMesh(object, worldBox(160, 0.2, 90, 2.4), library.material('soil', 0x5c6650), [0, -0.1, 0])
-  addMesh(object, worldBox(7, 0.06, 26, 2.4), library.material('blockWall', 0x94928c), [0, 0.02, 12])
+  addMesh(object, worldBox(7, 0.06, 26, 2.4), library.material('paving', 0x94928c), [0, 0.02, 12])
   addMesh(object, worldBox(18, 4, 8, 3), wall, [5, 2, -4])
   addMesh(object, worldBox(18.5, 0.3, 8.5, 3), wall, [5, 4.05, -4])
   addMesh(object, new CylinderGeometry(4.2, 4.2, 6.4, 64), wall, [-3, 3.2, -3])
@@ -930,7 +930,7 @@ function createLedTubes(library: SurfaceLibrary): InsertSet {
   addMesh(object, worldBox(1.3, 0.05, 0.13), white, [-0.1, 0.025, -0.16])
   for (const x of [-0.74, 0.54]) addMesh(object, worldBox(0.03, 0.07, 0.05), white, [x, 0.08, -0.16])
   addTube(0.088, -0.16, glow(0xeef6ff, 1.1))
-  addMesh(object, worldBox(1, 0.22, 0.24, 0.8), library.material('suit', 0xb98f5e), [0.02, 0.11, -0.55])
+  addMesh(object, worldBox(1, 0.22, 0.24, 0.8), library.material('cardboard', 0xb98f5e), [0.02, 0.11, -0.55])
   addMesh(object, new PlaneGeometry(0.62, 0.14), printed(lettering(768, 173, '#f4f0e0', '#1c4a8c', ['省エネ LED照明'])), [0.02, 0.12, -0.428])
   return { place: '省エネ型のLED照明', object, views: tableViews(0.8, [-0.35, 0.06, 0]), lighting: { ...tableLight(6, 0xf0f4ff), fill: { at: [-0.1, 0.45, 0.3], intensity: 0.12, tint: 0xe8f2ff } } }
 }
@@ -1015,7 +1015,7 @@ function createCartons(library: SurfaceLibrary): InsertSet {
   addMesh(object, worldBox(16, 6, 0.1, 2.6), library.material('concrete', 0x8c8f90), [0, 3, -2.4])
   const steel = library.material('paintedMetal', 0x2c5c94, 0.5)
   const beam = library.material('paintedMetal', 0xd87424, 0.4)
-  const cards = [0xb98f5e, 0xa87e50, 0xc49c6c].map((tint) => library.material('suit', tint))
+  const cards = [0xb98f5e, 0xa87e50, 0xc49c6c].map((tint) => library.material('cloth', tint))
   const tape = plain(0xd8c08c, 0.4)
   for (const x of [-3.9, -1.3, 1.3, 3.9]) for (const z of [-2, -0.9]) addMesh(object, worldBox(0.09, 3.6, 0.09), steel, [x, 1.8, z])
   for (const y of [0.18, 1.36, 2.54]) {
@@ -1040,9 +1040,9 @@ function createCartons(library: SurfaceLibrary): InsertSet {
 /** 毛糸の帽子・マフラー・ミトンと水筒。 */
 function createWinterWear(library: SurfaceLibrary): InsertSet {
   const object = createTable(library, library.material('wood', 0xa07c58), 0xa8a49c)
-  const navy = library.material('suit', 0x4c6494)
-  const red = library.material('suit', 0xc44840)
-  const cream = library.material('suit', 0xf0e4cc)
+  const navy = library.material('cloth', 0x4c6494)
+  const red = library.material('cloth', 0xc44840)
+  const cream = library.material('cloth', 0xf0e4cc)
   addMesh(object, new SphereGeometry(0.17, 40, 24, 0, Math.PI * 2, 0, Math.PI / 2), navy, [-0.5, 0.06, -0.12]).scale.y = 1.1
   addMesh(object, new TorusGeometry(0.155, 0.036, 16, 48), cream, [-0.5, 0.04, -0.12], [Math.PI / 2, 0, 0])
   addMesh(object, new SphereGeometry(0.055, 24, 16), cream, [-0.5, 0.28, -0.12])
@@ -1110,7 +1110,7 @@ function createInstrumentShelter(library: SurfaceLibrary): InsertSet {
 function createDepartureBoard(library: SurfaceLibrary): InsertSet {
   const object = new Group()
   addMesh(object, worldBox(16, 0.1, 10, 2.2), library.material('concrete', 0x9c9e9c), [0, -0.05, 0])
-  addMesh(object, worldBox(16, 4, 0.1, 1.2), library.material('plaster', 0xb8bcbc), [0, 1.9, -2.2])
+  addMesh(object, worldBox(16, 4, 0.1, 1.2), library.material('interior', 0xb8bcbc), [0, 1.9, -2.2])
   const yellow = plain(0xd8b020, 0.7)
   for (let x = -6; x <= 6; x += 0.31) {
     addMesh(object, worldBox(0.3, 0.02, 0.3), yellow, [x, 0.01, 0.2])
@@ -1152,7 +1152,7 @@ function createDepartureBoard(library: SurfaceLibrary): InsertSet {
 /** 外壁に付いた防犯カメラ。 */
 function createSecurityCamera(library: SurfaceLibrary): InsertSet {
   const object = new Group()
-  addMesh(object, worldBox(8, 5, 0.1, 1.6), library.material('concrete', 0xb0aca2), [0, 0, -0.5])
+  addMesh(object, worldBox(8, 5, 0.1, 1.6), library.material('weathered', 0xb0aca2), [0, 0, -0.5])
   const shell = plain(0xe4e6e4, 0.35)
   const dark = plain(0x101214, 0.3)
   addMesh(object, worldBox(0.16, 0.2, 0.04), shell, [0.1, 0.02, -0.43])
@@ -1276,8 +1276,8 @@ function createYakitori(library: SurfaceLibrary): InsertSet {
 /** 営業を終えた店のシャッターと張り紙。 */
 function createClosedShop(library: SurfaceLibrary): InsertSet {
   const object = new Group()
-  addMesh(object, worldBox(20, 0.2, 12, 2.4), library.material('blockWall', 0x8e8c86), [0, -0.1, 2])
-  addMesh(object, worldBox(20, 5, 0.2, 2.6), library.material('concrete', 0x9c968a), [0, 2.5, -0.2])
+  addMesh(object, worldBox(20, 0.2, 12, 2.4), library.material('paving', 0x8e8c86), [0, -0.1, 2])
+  addMesh(object, worldBox(20, 5, 0.2, 2.6), library.material('weathered', 0x9c968a), [0, 2.5, -0.2])
   addMesh(object, worldBox(3.8, 2.5, 0.06, 2.5), library.material('shutter', 0xb0b8b4), [0, 1.25, -0.08])
   const trim = library.material('paintedMetal', 0x5c6468, 0.5)
   for (const s of [-1, 1]) addMesh(object, worldBox(0.12, 2.6, 0.14), trim, [s * 1.94, 1.3, -0.06])
@@ -1316,12 +1316,12 @@ function createStudyRoom(library: SurfaceLibrary): InsertSet {
   const object = new Group()
   const wood = library.material('wood', 0xc09868)
   const panel = library.material('wood', 0xa88050)
-  addMesh(object, worldBox(12, 0.1, 8, 2), library.material('suit', 0x6c7468), [0, -0.05, 0])
-  addMesh(object, worldBox(12, 4, 0.1, 2.4), library.material('plaster', 0xccc6b8), [0, 1.9, -1.2])
+  addMesh(object, worldBox(12, 0.1, 8, 2), library.material('carpet', 0x6c7468), [0, -0.05, 0])
+  addMesh(object, worldBox(12, 4, 0.1, 2.4), library.material('interior', 0xccc6b8), [0, 1.9, -1.2])
   addMesh(object, worldBox(5.4, 0.04, 0.7, 1.4), wood, [0, 0.72, -0.4])
   addMesh(object, worldBox(5.4, 0.5, 0.03, 1.4), panel, [0, 0.99, -0.74])
   const steel = library.material('paintedMetal', 0x4c5458, 0.6)
-  const seat = library.material('suit', 0x3c6478)
+  const seat = library.material('cloth', 0x3c6478)
   const shade = plain(0x2c6448, 0.35)
   const random = createRandom(46)
   for (let x = -2.7; x <= 2.7; x += 1.08) {
@@ -1350,8 +1350,8 @@ function createStudyRoom(library: SurfaceLibrary): InsertSet {
 /** 図書館の返却ポスト。 */
 function createReturnPost(library: SurfaceLibrary): InsertSet {
   const object = new Group()
-  addMesh(object, worldBox(20, 0.2, 12, 2), library.material('blockWall', 0x9a968e), [0, -0.1, 2])
-  addMesh(object, worldBox(20, 5, 0.2, 1.8), library.material('concrete', 0xa88c74), [0, 2.4, -0.7])
+  addMesh(object, worldBox(20, 0.2, 12, 2), library.material('paving', 0x9a968e), [0, -0.1, 2])
+  addMesh(object, worldBox(20, 5, 0.2, 1.8), library.material('plaster', 0xa88c74), [0, 2.4, -0.7])
   const body = library.material('paintedMetal', 0x2c6c54, 0.3)
   const steel = library.material('paintedMetal', 0xc4c8ca, 0.7)
   addMesh(object, worldBox(0.78, 1.15, 0.6), body, [0, 0.65, 0])
@@ -1376,7 +1376,7 @@ function createReturnPost(library: SurfaceLibrary): InsertSet {
 function createFuelPump(library: SurfaceLibrary): InsertSet {
   const object = new Group()
   addMesh(object, worldBox(24, 0.2, 16, 2.4), library.material('concrete', 0x8c8e8c), [0, -0.1, 0])
-  addMesh(object, worldBox(24, 6, 0.2, 2.6), library.material('concrete', 0xa8aaa6), [0, 3, -3])
+  addMesh(object, worldBox(24, 6, 0.2, 2.6), library.material('weathered', 0xa8aaa6), [0, 3, -3])
   addMesh(object, worldBox(24, 0.5, 0.05), plain(0xc42c20, 0.5), [0, 3.1, -2.87])
   addMesh(object, worldBox(2.6, 0.16, 1.1, 1.4), library.material('concrete', 0xc0c0ba), [0, 0.08, 0])
   const white = library.material('paintedMetal', 0xe0e2de, 0.2)
@@ -1437,8 +1437,8 @@ function createKettle(library: SurfaceLibrary): InsertSet {
 /** 街路灯の作業に使う脚立と工具箱。 */
 function createLadder(library: SurfaceLibrary): InsertSet {
   const object = new Group()
-  addMesh(object, worldBox(20, 0.2, 14, 2.4), library.material('blockWall', 0x94908a), [0, -0.1, 2])
-  addMesh(object, worldBox(20, 5, 0.2, 2.6), library.material('concrete', 0x98948a), [0, 2.4, -1.6])
+  addMesh(object, worldBox(20, 0.2, 14, 2.4), library.material('paving', 0x94908a), [0, -0.1, 2])
+  addMesh(object, worldBox(20, 5, 0.2, 2.6), library.material('weathered', 0x98948a), [0, 2.4, -1.6])
   const alloy = library.material('paintedMetal', 0xc8ccce, 0.7)
   for (const s of [-1, 1]) {
     addRod(object, [s * 0.34 - 0.3, 0, 0.45], [s * 0.2 - 0.3, 1.8, 0.04], 0.026, alloy)
@@ -1467,7 +1467,7 @@ function createLadder(library: SurfaceLibrary): InsertSet {
 
 /** 修理に使う木の板と大工道具。 */
 function createLumber(library: SurfaceLibrary): InsertSet {
-  const object = createTable(library, library.material('suit', 0x5c7068), 0xa8a294)
+  const object = createTable(library, library.material('cloth', 0x5c7068), 0xa8a294)
   const board = plain(0xd4a86c, 0.75)
   for (const [i, turn] of [0.1, 0.02, 0.14, 0.05, 0.1].entries()) addMesh(object, worldBox(1.1, 0.034, 0.15), board, [-0.05, 0.018 + i * 0.037, -0.22], [0, turn, 0])
   const steel = library.material('paintedMetal', 0xc4c8ca, 0.9)
@@ -1505,7 +1505,7 @@ function createWindowLock(library: SurfaceLibrary): InsertSet {
   addMesh(object, new CylinderGeometry(0.05, 0.05, 0.012, 40, 1, false, 0, Math.PI), metal, [0.014, 1.1, 0.056], [Math.PI / 2, 0, 0])
   addMesh(object, new CylinderGeometry(0.02, 0.02, 0.03, 32), metal, [0, 1.1, 0.06], [Math.PI / 2, 0, 0])
   addMesh(object, new CapsuleGeometry(0.0095, 0.075, 8, 20), metal, [-0.004, 1.148, 0.078], [0.12, 0, 0])
-  const curtain = library.material('suit', 0xb8a888)
+  const curtain = library.material('cloth', 0xb8a888)
   for (let i = 0; i < 9; i++) addMesh(object, new CylinderGeometry(0.05, 0.055, 2.6, 20), curtain, [-0.95 + i * 0.07, 1, 0.17 + (i % 2) * 0.03])
   return {
     place: '窓の鍵',
@@ -1517,7 +1517,7 @@ function createWindowLock(library: SurfaceLibrary): InsertSet {
 
 /** 救急箱と包帯。 */
 function createFirstAid(library: SurfaceLibrary): InsertSet {
-  const object = createTable(library, library.material('suit', 0x5c7c94), 0xc0c6c4)
+  const object = createTable(library, library.material('cloth', 0x5c7c94), 0xc0c6c4)
   const white = plain(0xf0f0ea, 0.4)
   const green = plain(0x208a50, 0.4)
   const steel = library.material('paintedMetal', 0xb8bcbe, 0.8)
@@ -1542,11 +1542,11 @@ function createFirstAid(library: SurfaceLibrary): InsertSet {
 /** 町内会の掲示板。 */
 function createNoticeBoard(library: SurfaceLibrary): InsertSet {
   const object = new Group()
-  addMesh(object, worldBox(24, 0.2, 14, 2.4), library.material('blockWall', 0x94928c), [0, -0.1, 2])
+  addMesh(object, worldBox(24, 0.2, 14, 2.4), library.material('paving', 0x94928c), [0, -0.1, 2])
   addMesh(object, worldBox(24, 2.2, 0.2, 1.6), library.material('blockWall', 0xaaa69c), [0, 1.1, -1.4])
   const post = library.material('wood', 0x7c5c40)
   for (const s of [-1, 1]) addMesh(object, worldBox(0.1, 2.3, 0.1), post, [s * 1.15, 1.15, 0])
-  addMesh(object, worldBox(2.2, 1.25, 0.06), library.material('suit', 0x5c7c5c), [0, 1.42, 0])
+  addMesh(object, worldBox(2.2, 1.25, 0.06), library.material('cloth', 0x5c7c5c), [0, 1.42, 0])
   for (const y of [0.78, 2.06]) addMesh(object, worldBox(2.4, 0.08, 0.1), post, [0, y, 0.01])
   addMesh(object, worldBox(2.75, 0.06, 0.6), post, [0, 2.36, 0.06], [0.16, 0, 0])
   const pin = plain(0xc42020, 0.3)
@@ -1593,7 +1593,7 @@ function createAntenna(library: SurfaceLibrary): InsertSet {
   }
   const beacon = glow(0xff3020, 3.5)
   for (const [x, y, z] of [[0, 36.1, 0], [half(20), 20, half(20)], [-half(20), 20, half(20)]] as const) addMesh(object, new SphereGeometry(0.24, 20, 14), beacon, [x, y, z]).castShadow = false
-  addMesh(object, worldBox(8, 3.2, 5, 2.6), library.material('concrete', 0xb4b4ae), [6.5, 1.6, 1])
+  addMesh(object, worldBox(8, 3.2, 5, 2.6), library.material('weathered', 0xb4b4ae), [6.5, 1.6, 1])
   addMesh(object, worldBox(8.4, 0.25, 5.4, 2.6), library.material('concrete', 0x9c9c96), [6.5, 3.3, 1])
   addMesh(object, new PlaneGeometry(4.6, 0.8), printed(lettering(1152, 200, '#f0f0ea', '#20303c', ['東都放送 送信所'])), [6.4, 2.4, 3.53])
   for (const [x, z, h] of [[-9, -6, 8], [-13, 2, 7], [14, -8, 9]] as const) {
@@ -1648,7 +1648,7 @@ function createMoney(library: SurfaceLibrary): InsertSet {
 
 /** 売り場に並ぶ家電。 */
 function createAppliances(library: SurfaceLibrary): InsertSet {
-  const object = createTable(library, library.material('plaster', 0xdcdad4), 0xc8ccd0)
+  const object = createTable(library, library.material('interior', 0xdcdad4), 0xc8ccd0)
   const white = plain(0xeceeea, 0.3)
   const red = plain(0xa82c28, 0.3)
   const steel = library.material('paintedMetal', 0xc0c4c6, 0.85)
@@ -1678,7 +1678,7 @@ function createAppliances(library: SurfaceLibrary): InsertSet {
 function createWasher(library: SurfaceLibrary): InsertSet {
   const object = new Group()
   addMesh(object, worldBox(8, 0.1, 6, 1.4), library.material('wood', 0xb89870), [0, -0.05, 0])
-  addMesh(object, worldBox(8, 4, 0.1, 2.4), library.material('plaster', 0xc4c6c0), [0, 1.9, -0.6])
+  addMesh(object, worldBox(8, 4, 0.1, 2.4), library.material('interior', 0xc4c6c0), [0, 1.9, -0.6])
   const white = plain(0xeaecea, 0.3)
   const steel = library.material('paintedMetal', 0xbcc0c2, 0.8)
   const black = plain(0x14171a, 0.25)
@@ -1708,8 +1708,8 @@ function createWasher(library: SurfaceLibrary): InsertSet {
 /** 動物園の入口の門。 */
 function createZooGate(library: SurfaceLibrary): InsertSet {
   const object = new Group()
-  addMesh(object, worldBox(120, 0.2, 80, 2.4), library.material('blockWall', 0x9c968a), [0, -0.1, 0])
-  const brick = library.material('concrete', 0xb08464)
+  addMesh(object, worldBox(120, 0.2, 80, 2.4), library.material('paving', 0x9c968a), [0, -0.1, 0])
+  const brick = library.material('blockWall', 0xb08464)
   const cap = library.material('concrete', 0xc8c4b8)
   const green = library.material('paintedMetal', 0x2c6848, 0.4)
   for (const s of [-1, 1]) {
@@ -1745,7 +1745,7 @@ function createZooGate(library: SurfaceLibrary): InsertSet {
 /** 道路脇の電光表示板。 */
 function createRoadBoard(library: SurfaceLibrary): InsertSet {
   const object = new Group()
-  addMesh(object, worldBox(60, 0.2, 90, 2.4), library.material('blockWall', 0x4c4e52), [0, -0.1, -25])
+  addMesh(object, worldBox(60, 0.2, 90, 2.4), library.material('asphalt', 0x8a8d94), [0, -0.1, -25])
   const line = plain(0xd8d8d0, 0.7)
   for (let z = 4; z > -60; z -= 6) addMesh(object, worldBox(0.16, 0.012, 3.4), line, [2.6, 0.006, z])
   addMesh(object, worldBox(0.16, 0.012, 80), line, [-1.1, 0.006, -30])
@@ -1771,7 +1771,7 @@ function createRoadBoard(library: SurfaceLibrary): InsertSet {
     for (let y = 0; y < h; y += 10) ctx.fillRect(0, y, w, 3)
   })
   addMesh(object, new PlaneGeometry(3.65, 1.54), glow(0xffffff, 1.6, board), [-0.3, 4.3, 0.26])
-  addMesh(object, worldBox(60, 5, 0.3, 3), library.material('concrete', 0x5c6064), [0, 2.5, -52])
+  addMesh(object, worldBox(60, 5, 0.3, 3), library.material('weathered', 0x5c6064), [0, 2.5, -52])
   return {
     place: '市内の道路情報板',
     object,
@@ -1782,7 +1782,7 @@ function createRoadBoard(library: SurfaceLibrary): InsertSet {
 
 /** 供花の白い菊。 */
 function createFlowers(library: SurfaceLibrary): InsertSet {
-  const object = createTable(library, library.material('suit', 0xe8e6e0), 0x767c80)
+  const object = createTable(library, library.material('cloth', 0xe8e6e0), 0x767c80)
   const random = createRandom(30)
   const petal = plain(0xf2f1ea, 0.7)
   const heart = plain(0xd8c860, 0.7)

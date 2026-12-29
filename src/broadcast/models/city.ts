@@ -2,6 +2,7 @@ import {
   BoxGeometry,
   type BufferGeometry,
   Color,
+  CylinderGeometry,
   Group,
   InstancedMesh,
   Matrix4,
@@ -25,6 +26,8 @@ export interface CityOptions {
   depth: number
   /** 建物の高さの倍率。1 で住宅混じりの市街地 */
   scale: number
+  /** 奥の看板を隠さないよう、屋上に物を足さない場所（X, Z） */
+  bare?: readonly [number, number]
 }
 
 const BLOCK = 21
@@ -32,8 +35,10 @@ const ROAD_EVERY = 3
 
 /** 夜の市街地。-Z 方向へ広がり、手前ほど低い。窓明かり・街灯・車列・航空障害灯つき。 */
 export function createCity(library: SurfaceLibrary, options: CityOptions): City {
-  const { seed, depth, scale } = options
+  const { seed, depth, scale, bare } = options
   const random = createRandom(seed)
+  // 屋上の設備だけの乱数。建物の並びは random で決まるので、ここを変えても動かない
+  const detail = createRandom(seed + 300)
   const object = new Group()
 
   const facades: { facade: Facade; tile: number }[] = [
@@ -79,6 +84,20 @@ export function createCity(library: SurfaceLibrary, options: CityOptions): City 
         roofs.push(worldBox(1.4, 1.2, 1.1, 4).translate(px - w * 0.35 + i * 2, height + 1.2, pz + d * 0.25))
       }
       if (height > 52) beacons.push(new Vector3(px - w / 2, height + 2, pz + d / 2), new Vector3(px + w / 2, height + 2, pz + d / 2))
+      if (bare && Math.hypot(px - bare[0], pz - bare[1]) < BLOCK / 2) continue
+      // 塔屋の笠・立ち上がりの壁・給水塔・アンテナ・配管
+      roofs.push(worldBox(w * 0.38, 0.3, d * 0.34, 4).translate(px + w * 0.15, height + 3.7, pz - d * 0.1))
+      for (const s of [-1, 1]) {
+        roofs.push(worldBox(0.4, 1, d + 0.5, 4).translate(px + (s * (w + 0.1)) / 2, height + 1.2, pz))
+        roofs.push(worldBox(w + 0.5, 1, 0.4, 4).translate(px, height + 1.2, pz + (s * (d + 0.1)) / 2))
+      }
+      if (detail() < 0.6) {
+        const [tx, tz] = [px - w * (0.1 + detail() * 0.2), pz - d * (0.1 + detail() * 0.2)]
+        roofs.push(new CylinderGeometry(1.1, 1.1, 2.2, 12).translate(tx, height + 3.2, tz))
+        for (const [dx, dz] of [[-0.8, -0.8], [0.8, -0.8], [-0.8, 0.8], [0.8, 0.8]]) roofs.push(worldBox(0.15, 1.5, 0.15, 4).translate(tx + dx, height + 1.4, tz + dz))
+      }
+      if (detail() < 0.5) roofs.push(worldBox(0.14, 5 + detail() * 4, 0.14, 4).translate(px + w * (0.05 + detail() * 0.2), height + 6, pz - d * 0.1))
+      roofs.push(worldBox(w * 0.6, 0.35, 0.35, 4).translate(px - w * 0.1, height + 1, pz + d * 0.1))
     }
   }
   walls.forEach((list, i) => {

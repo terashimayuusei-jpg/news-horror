@@ -99,6 +99,13 @@ export function worldBox(w: number, h: number, d: number, tile = 2): BoxGeometry
   return geometry
 }
 
+/** 模様の縦横を入れ替える。 */
+export function turnUv(geometry: BufferGeometry): BufferGeometry {
+  const uv = geometry.getAttribute('uv')
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i), uv.getX(i))
+  return geometry
+}
+
 export function addMesh(
   parent: Object3D,
   geometry: BufferGeometry,
@@ -121,7 +128,7 @@ export function markDynamic<T extends Object3D>(object: T): T {
   return object
 }
 
-/** 動かない Mesh を material ごとに1つへまとめ、描画回数を減らす。 */
+/** 動かない Mesh を material ごとに1つへまとめ、描画回数を減らす。markDynamic 済みの物を渡しても何もしないので、印はまとめた後に付ける。 */
 export function mergeStatic(root: Object3D): void {
   root.updateMatrixWorld(true)
   const toRoot = root.matrixWorld.clone().invert()

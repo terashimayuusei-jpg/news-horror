@@ -1,22 +1,12 @@
-import {
-  BoxGeometry,
-  Color,
-  CylinderGeometry,
-  FogExp2,
-  Group,
-  HemisphereLight,
-  Mesh,
-  MeshBasicMaterial,
-  MeshBasicNodeMaterial,
-  MeshStandardMaterial,
-  PlaneGeometry,
-  PointLight,
-  type Scene,
-} from 'three/webgpu'
-import { color, float, floor as floorNode, fract, hash, mix, sin, smoothstep, step, texture, time as timeNode, uniform, uv, vec2 } from 'three/tsl'
+import { BoxGeometry, Color, FogExp2, Group, HemisphereLight, type Material, Mesh, MeshBasicNodeMaterial, MeshStandardMaterial, PlaneGeometry, PointLight, type Scene } from 'three/webgpu'
+import { color, float, floor as floorNode, fract, hash, max, mix, sin, smoothstep, step, texture, time as timeNode, uniform, uv, vec2 } from 'three/tsl'
 import type { Atmosphere } from '../anomaly/escalation.ts'
+import { addMesh, markDynamic, mergeStatic, type Vec3 } from '../broadcast/kit.ts'
 import { createMoonPicture } from '../broadcast/models/moon.ts'
 import { bake } from '../core/profiler.ts'
+import { createBed, createBelongings, createFixtures, createFrontDoor, createLamp, createStand, createWindowFittings } from './furniture.ts'
+import { createRoomSurfaces, createTownPicture, type RoomSurfaces, TILE } from './roomSurfaces.ts'
+import { projectUv } from './shapes.ts'
 
 /** 単位はメートル。TV は奥の壁（-Z 側）に置く。 */
 export const ROOM = {
@@ -30,6 +20,9 @@ export const ROOM = {
 
 /** 奥の壁の窓。x・y は中心 */
 export const WINDOW = { x: 1.4, y: 1.65, width: 0.55, height: 0.9 } as const
+
+/** 枕元の電気スタンドの、笠の位置 */
+export const LAMP_AT = [-1.35, 1, ROOM.backZ + 0.2] as const
 
 /** 玄関。プレイヤーの背後（+Z 側の壁）にある。 */
 export const DOOR = { x: 0.5, width: 0.8, height: 1.95, corridorDepth: 1.9 } as const
@@ -58,6 +51,8 @@ const MOOD = {
   /** 向かいの建物の、部屋の明かり */
   neighborColor: 0xffd9a0,
   neighborIntensity: 0.9,
+  /** 普段から明かりの点いている部屋の割合 */
+  neighborLit: 0.07,
   /** ANM-21 の後に窓を走る赤い光 */
   heatColor: 0xff2408,
   heatIntensity: 8,
@@ -75,6 +70,8 @@ const MOOD = {
 
 export interface Room {
   bed: Group
+  /** 部屋の材質。壁紙の絵は、壊れる壁と、壁の幻覚でも使う */
+  surfaces: RoomSurfaces
   update(atmosphere: Atmosphere): void
 }
 
@@ -84,33 +81,17 @@ export function createRoom(scene: Scene): Room {
   scene.fog = fog
 
   const room = new Group()
-  const wall = new MeshStandardMaterial({ color: 0x77726a, roughness: 0.95 })
-  const wood = new MeshStandardMaterial({ color: 0x3b2618, roughness: 0.5 })
-  const floor = new MeshStandardMaterial({ color: 0x4a3525, roughness: 0.6 })
-  const fabric = new MeshStandardMaterial({ color: 0x39465c, roughness: 1 })
-  const linen = new MeshStandardMaterial({ color: 0xa39f98, roughness: 0.95 })
-  const leather = new MeshStandardMaterial({ color: 0x14110f, roughness: 0.45 })
-  const metal = new MeshStandardMaterial({ color: 0xa8adb3, roughness: 0.3, metalness: 0.9 })
-
-  const box = (
-    size: [number, number, number],
-    position: [number, number, number],
-    material: MeshStandardMaterial | MeshBasicMaterial,
-    parent: Group = room,
-  ): Mesh => {
-    const mesh = new Mesh(new BoxGeometry(...size), material)
-    mesh.position.set(...position)
-    mesh.castShadow = true
-    mesh.receiveShadow = true
-    parent.add(mesh)
-    return mesh
+  const surfaces = createRoomSurfaces()
+  /** 壁・床・天井の板。模様が隣の板とつながるよう、部屋の座標で貼る */
+  const slab = (size: Vec3, at: Vec3, material: Material, parent: Group = room, tile: number = TILE.wall, upright = false): void => {
+    addMesh(parent, projectUv(new BoxGeometry(...size).translate(...at), tile, upright), material)
   }
-
+  const { wall, floor } = surfaces
   const depth = ROOM.frontZ - ROOM.backZ
   const midZ = (ROOM.frontZ + ROOM.backZ) / 2
   const t = 0.1
-  box([ROOM.width, t, depth], [0, -t / 2, midZ], floor)
-  box([ROOM.width, t, depth], [0, ROOM.height + t / 2, midZ], wall)
+  slab([ROOM.width, t, depth], [0, -t / 2, midZ], floor, room, TILE.floor, true)
+  slab([ROOM.width, t, depth], [0, ROOM.height + t / 2, midZ], wall)
   // 奥の壁: 窓の左右と上下。壁際の家具とともに、ANM-46 の結末で突き破られる
   const backZ = ROOM.backZ - t / 2
   const wallEdge = ROOM.width / 2
@@ -120,12 +101,12 @@ export function createRoom(scene: Scene): Room {
   const lintel = WINDOW.y + WINDOW.height / 2
   const backWall = new Group()
   room.add(backWall)
-  box([windowLeft + wallEdge, ROOM.height, t], [(windowLeft - wallEdge) / 2, ROOM.height / 2, backZ], wall, backWall)
-  box([wallEdge - windowRight, ROOM.height, t], [(windowRight + wallEdge) / 2, ROOM.height / 2, backZ], wall, backWall)
-  box([WINDOW.width, sill, t], [WINDOW.x, sill / 2, backZ], wall, backWall)
-  box([WINDOW.width, ROOM.height - lintel, t], [WINDOW.x, (ROOM.height + lintel) / 2, backZ], wall, backWall)
+  slab([windowLeft + wallEdge, ROOM.height, t], [(windowLeft - wallEdge) / 2, ROOM.height / 2, backZ], wall, backWall)
+  slab([wallEdge - windowRight, ROOM.height, t], [(windowRight + wallEdge) / 2, ROOM.height / 2, backZ], wall, backWall)
+  slab([WINDOW.width, sill, t], [WINDOW.x, sill / 2, backZ], wall, backWall)
+  slab([WINDOW.width, ROOM.height - lintel, t], [WINDOW.x, (ROOM.height + lintel) / 2, backZ], wall, backWall)
   for (const side of [-1, 1]) {
-    box([t, ROOM.height, depth], [side * (ROOM.width / 2 + t / 2), ROOM.height / 2, midZ], wall)
+    slab([t, ROOM.height, depth], [side * (ROOM.width / 2 + t / 2), ROOM.height / 2, midZ], wall)
   }
 
   // 玄関のある背後の壁: ドアの左右と上
@@ -133,57 +114,34 @@ export function createRoom(scene: Scene): Room {
   const doorLeft = DOOR.x - DOOR.width / 2
   const doorRight = DOOR.x + DOOR.width / 2
   const half = ROOM.width / 2
-  box([doorLeft + half, ROOM.height, t], [(doorLeft - half) / 2, ROOM.height / 2, frontZ], wall)
-  box([half - doorRight, ROOM.height, t], [(doorRight + half) / 2, ROOM.height / 2, frontZ], wall)
-  box([DOOR.width, ROOM.height - DOOR.height, t], [DOOR.x, (ROOM.height + DOOR.height) / 2, frontZ], wall)
+  slab([doorLeft + half, ROOM.height, t], [(doorLeft - half) / 2, ROOM.height / 2, frontZ], wall)
+  slab([half - doorRight, ROOM.height, t], [(doorRight + half) / 2, ROOM.height / 2, frontZ], wall)
+  slab([DOOR.width, ROOM.height - DOOR.height, t], [DOOR.x, (ROOM.height + DOOR.height) / 2, frontZ], wall)
 
   // ドアの外の共用廊下
   const corridorZ = ROOM.frontZ + t + DOOR.corridorDepth / 2
   const corridorWidth = DOOR.width + 0.5
-  box([corridorWidth, t, DOOR.corridorDepth], [DOOR.x, -t / 2, corridorZ], floor)
-  box([corridorWidth, t, DOOR.corridorDepth], [DOOR.x, ROOM.height + t / 2, corridorZ], wall)
-  box([corridorWidth, ROOM.height, t], [DOOR.x, ROOM.height / 2, corridorZ + DOOR.corridorDepth / 2], wall)
+  const vinyl = new MeshStandardMaterial({ color: 0x4a4f50, roughness: 0.5 })
+  slab([corridorWidth, t, DOOR.corridorDepth], [DOOR.x, -t / 2, corridorZ], vinyl)
+  slab([corridorWidth, t, DOOR.corridorDepth], [DOOR.x, ROOM.height + t / 2, corridorZ], wall)
+  slab([corridorWidth, ROOM.height, t], [DOOR.x, ROOM.height / 2, corridorZ + DOOR.corridorDepth / 2], wall)
   for (const side of [-1, 1]) {
-    box([t, ROOM.height, DOOR.corridorDepth], [DOOR.x + (side * corridorWidth) / 2, ROOM.height / 2, corridorZ], wall)
+    slab([t, ROOM.height, DOOR.corridorDepth], [DOOR.x + (side * corridorWidth) / 2, ROOM.height / 2, corridorZ], wall)
   }
-  const door = new Group()
-  door.position.set(doorRight, 0, frontZ)
-  const steel = new MeshStandardMaterial({ color: 0x3c4a4c, roughness: 0.55, metalness: 0.3 })
-  box([DOOR.width, DOOR.height, 0.04], [-DOOR.width / 2, DOOR.height / 2, 0], steel, door)
-  const knob = box([0.03, 0.14, 0.05], [0.09 - DOOR.width, 1.0, -0.035], metal, door)
-  room.add(door)
+  const door = createFrontDoor(surfaces)
+  const fixtures = createFixtures(surfaces)
 
-  // テレビ台
-  const standZ = ROOM.backZ + ROOM.standDepth / 2 + 0.03
-  box([2.1, 0.05, ROOM.standDepth], [0, ROOM.standHeight - 0.025, standZ], wood, backWall)
-  box([2.1, 0.05, ROOM.standDepth], [0, 0.05, standZ], wood, backWall)
-  for (const x of [-1.025, 0, 1.025]) {
-    box([0.05, ROOM.standHeight - 0.05, ROOM.standDepth], [x, (ROOM.standHeight - 0.05) / 2, standZ], wood, backWall)
-  }
+  const shadeLight = uniform(new Color(MOOD.lampColor))
+  const bed = createBed(surfaces)
+  backWall.add(createStand(surfaces), createLamp(surfaces, shadeLight.rgb), createWindowFittings(surfaces), fixtures.back)
+  room.add(bed.object, door.object, fixtures.room, markDynamic(fixtures.entrance), createBelongings(surfaces))
+  // 揃って消える奥の壁・揺れるドア・クリックできるベッドと、普段は映らない玄関は、部屋の他の物とまとめない
+  mergeStatic(backWall)
+  markDynamic(backWall)
+  markDynamic(bed.object)
+  mergeStatic(room)
 
-  // ベッド（左の壁沿い）
-  const bed = new Group()
-  box([0.96, 0.22, 2.0], [-1.3, 0.11, -0.7], wood, bed)
-  box([0.92, 0.2, 1.94], [-1.3, 0.32, -0.7], linen, bed)
-  const blanket = box([0.98, 0.1, 1.3], [-1.3, 0.45, -0.37], fabric, bed)
-  const pillow = box([0.6, 0.12, 0.36], [-1.3, 0.47, -1.4], linen, bed)
-  pillow.rotation.x = 0.12
-  room.add(bed)
-
-  // 枕元の電気スタンド
-  const shadeColor = new Color(MOOD.lampColor)
-  const shade = new MeshBasicMaterial({ color: shadeColor })
-  const lampAt = [-1.35, 1.0, ROOM.backZ + 0.2] as const
-  for (const [radius, height, y] of [[0.09, 0.02, 0.01], [0.01, 0.92, 0.47]] as const) {
-    const part = new Mesh(new CylinderGeometry(radius, radius, height, 20), leather)
-    part.position.set(lampAt[0], y, lampAt[2])
-    backWall.add(part)
-  }
-  const lampShade = new Mesh(new CylinderGeometry(0.06, 0.1, 0.16, 24), shade)
-  lampShade.position.set(...lampAt)
-  backWall.add(lampShade)
-
-  // 窓と半開きのカーテン（奥の壁の右側）
+  // 窓の外
   // 遠方被害の後は、街並みの影の向こうで空が赤く燃える
   const fire = uniform(0)
   const daylight = uniform(0)
@@ -194,17 +152,18 @@ export function createRoom(scene: Scene): Room {
   const procession = uniform(0)
   const petals = uniform(0)
   const moon = uniform(0)
-  const skyline = hash(floorNode(uv().x.mul(11))).mul(0.16).add(0.1)
-  const burning = step(skyline, uv().y).mul(float(1).sub(uv().y).pow(1.6)).mul(fire)
+  // 街並みの絵。建物の面の明るさと、窓明かりの強さ・灯る順番が入っている
+  const town = texture(bake('窓の外の街並み', createTownPicture))
+  const sky = smoothstep(0.72, 0.95, town.r)
+  const burning = sky.mul(float(1).sub(uv().y).pow(1.6)).mul(fire)
   const glassMaterial = new MeshBasicNodeMaterial()
-  // 昼の光と閃光は、街並みの影だけを残して空を塗り替える
-  const above = step(skyline, uv().y).mul(0.75).add(0.25)
+  // 昼の光と閃光は、街並みに陰影を残して空を塗り替える
+  const above = mix(town.r.mul(0.55).add(0.06), float(1), sky)
   // 建物の窓が一部屋ずつ点く。crowded が 1 で、残らず点いた状態になる
-  const cell = uv().mul(vec2(33, 60))
-  const pane = step(0.3, fract(cell.x)).mul(step(0.42, fract(cell.y))).mul(float(1).sub(step(skyline, uv().y)))
-  const roomId = floorNode(cell.x).add(floorNode(cell.y).mul(57))
-  const lit = pane.mul(step(hash(roomId), crowded.mul(1.01).sub(0.005))).mul(hash(roomId.add(911)).mul(0.5).add(0.2))
-  const dusk = mix(color(MOOD.windowGlass), color(MOOD.fireColor), burning)
+  const lit = town.g.mul(0.95).mul(step(town.b, max(crowded, MOOD.neighborLit)))
+  // 夜空は、街の明かりを映して地平ほど明るい
+  const gloom = color(MOOD.windowGlass).mul(mix(town.r.mul(1.1).add(0.1), uv().y.oneMinus().pow(1.5).mul(1.1).add(0.75), sky))
+  const dusk = mix(gloom, color(MOOD.fireColor), burning.add(town.r.mul(fire).mul(sky.oneMinus()).mul(0.12)))
   const night = mix(dusk, color(MOOD.neighborColor), lit).mul(float(1).sub(darkness.mul(0.93)))
   // 通りを同じ方角へ流れていく明かりの列。3列がそれぞれの速さで歩く
   const lane = uv().y.mul(34)
@@ -223,8 +182,8 @@ export function createRoom(scene: Scene): Room {
   const surface = texture(bake('月', () => createMoonPicture(512, true)), disc.mul(0.5).add(0.5)).rgb
   const rim = smoothstep(1, 0.985, disc.length())
   const moonGlow = color(MOOD.moonColor).mul(smoothstep(2.2, 0.9, disc.length()).pow(2).mul(0.16))
-  const moonlit = strewn.add(moonGlow.mul(step(skyline, uv().y)).mul(moon))
-  const watched = mix(moonlit, surface.mul(1.1), rim.mul(step(skyline, uv().y)).mul(step(0.001, moon)))
+  const moonlit = strewn.add(moonGlow.mul(sky).mul(moon))
+  const watched = mix(moonlit, surface.mul(1.1), rim.mul(sky).mul(step(0.001, moon)))
   const noon = mix(watched, color(MOOD.daylightColor), daylight.mul(above))
   const scorched = mix(noon, color(MOOD.heatColor).mul(1.6), heat.mul(above))
   glassMaterial.colorNode = mix(scorched, color(MOOD.flashColor).mul(3), flash.mul(above))
@@ -236,24 +195,6 @@ export function createRoom(scene: Scene): Room {
   outside.position.set(WINDOW.x + 0.5, WINDOW.y + 0.2, ROOM.backZ - 1.2)
   outside.visible = false
   room.add(outside)
-  box([0.03, 0.9, 0.03], [1.4, 1.65, ROOM.backZ + 0.02], metal, backWall)
-  for (let i = 0; i < 4; i++) {
-    box([0.055, 1.1, 0.05], [1.12 + i * 0.05, 1.62, ROOM.backZ + 0.06 + (i % 2) * 0.02], fabric, backWall)
-  }
-
-  // 仕事帰りの小物: 鞄・ローテーブル・缶・コンビニ弁当
-  const bag = box([0.4, 0.28, 0.12], [1.4, 0.14, -1.55], leather)
-  bag.rotation.y = -0.5
-  box([0.6, 0.03, 0.36], [0.85, 0.3, -1.15], wood)
-  for (const [x, z] of [[0.6, -1.28], [1.1, -1.28], [0.6, -1.02], [1.1, -1.02]] as const) {
-    box([0.03, 0.29, 0.03], [x, 0.145, z], wood)
-  }
-  box([0.2, 0.04, 0.14], [0.78, 0.335, -1.13], leather)
-  const can = new Mesh(new CylinderGeometry(0.033, 0.033, 0.12, 20), metal)
-  can.position.set(1.0, 0.375, -1.18)
-  can.castShadow = true
-  room.add(can)
-
   scene.add(room)
 
   const ambientSky = new Color(MOOD.ambientSky)
@@ -266,17 +207,19 @@ export function createRoom(scene: Scene): Room {
   const flashColor = new Color(MOOD.flashColor)
   const moonColor = new Color(MOOD.moonColor)
   const heatColor = new Color(MOOD.heatColor)
+  const shadeColor = new Color(MOOD.lampColor)
   const ambient = new HemisphereLight(MOOD.ambientSky, MOOD.ambientGround, MOOD.ambientIntensity)
   const windowLight = new PointLight(MOOD.windowColor, MOOD.windowIntensity, 4, 2)
   windowLight.position.set(1.4, 1.7, ROOM.backZ + 0.35)
   const lampLight = new PointLight(MOOD.lampColor, MOOD.lampIntensity, 3, 2)
-  lampLight.position.set(lampAt[0] + 0.05, lampAt[1] + 0.05, lampAt[2] + 0.18)
+  lampLight.position.set(LAMP_AT[0] + 0.05, LAMP_AT[1] + 0.05, LAMP_AT[2] + 0.18)
   const corridorLight = new PointLight(MOOD.corridorColor, 0, 4.5, 2)
   corridorLight.position.set(DOOR.x + 0.2, 2.15, ROOM.frontZ + 1.5)
   scene.add(ambient, windowLight, lampLight, corridorLight)
 
   return {
-    bed,
+    bed: bed.object,
+    surfaces,
     update(atmosphere) {
       const { redness } = atmosphere
       fog.density = MOOD.fogDensity * atmosphere.fog
@@ -285,7 +228,7 @@ export function createRoom(scene: Scene): Room {
       ambient.color.copy(ambientSky).lerp(erosionTint, redness)
       ambient.groundColor.copy(ambientGround).lerp(erosionTint, redness * 0.3)
       lampLight.intensity = MOOD.lampIntensity * atmosphere.lamp
-      shade.color.copy(shadeColor).multiplyScalar(0.03 + 0.97 * atmosphere.lamp)
+      shadeLight.value.copy(shadeColor).multiplyScalar(0.03 + 0.97 * atmosphere.lamp)
       const opened = atmosphere.breakIn !== null || atmosphere.peeper !== null || atmosphere.paleFace !== null
       backWall.visible = atmosphere.crash === null
       glass.visible = !opened && atmosphere.crash === null
@@ -299,8 +242,7 @@ export function createRoom(scene: Scene): Room {
       procession.value = atmosphere.procession
       petals.value = atmosphere.petals
       moon.value = atmosphere.moon
-      // 下から押されるように、布団の上面だけが持ち上がる
-      blanket.scale.y = 1 + atmosphere.bedSwell * 0.7
+      bed.setSwell(atmosphere.bedSwell)
       windowLight.color
         .copy(windowColor)
         .lerp(fireColor, atmosphere.fire)
@@ -316,8 +258,7 @@ export function createRoom(scene: Scene): Room {
         MOOD.daylightIntensity * atmosphere.daylight +
         MOOD.heatIntensity * atmosphere.heat +
         MOOD.flashIntensity * atmosphere.flash
-      door.rotation.y = atmosphere.door * 1.75 + atmosphere.doorShake * 0.012
-      knob.rotation.z = atmosphere.knob * 1.25
+      door.setPose(atmosphere.door * 1.75 + atmosphere.doorShake * 0.012, atmosphere.knob)
       corridorLight.intensity = MOOD.corridorIntensity * atmosphere.door
     },
   }

@@ -1,5 +1,6 @@
 import {
   AdditiveBlending,
+  type BufferGeometry,
   ConeGeometry,
   CylinderGeometry,
   DoubleSide,
@@ -43,6 +44,7 @@ import {
 import { QUALITY } from '../broadcastConfig.ts'
 import { addCable, addMesh, createSpot, glow, markDynamic, mergeStatic, type SurfaceLibrary, type Vec3, worldBox } from '../kit.ts'
 import { createPicture, createRandom } from '../textures.ts'
+import { roundedBox } from '../../scene/shapes.ts'
 
 const JP_FONT = '"Noto Sans JP", "BIZ UDPGothic", "Yu Gothic", sans-serif'
 const MINCHO_FONT = '"Noto Serif JP", "BIZ UDPMincho", "Yu Mincho", serif'
@@ -336,15 +338,30 @@ export function createHouse(library: SurfaceLibrary, options: HouseOptions): Gro
     addMesh(house, worldBox(depth + 0.95, 0.09, run, 1.8), tile, [-depth / 2, h + 0.47 + (width * 0.27) / 2, (s * (width / 2 + 0.55)) / 2], [s * slope, 0, 0])
   }
   addMesh(house, new CylinderGeometry(0.1, 0.1, depth + 0.95, 14), tile, [-depth / 2, h + 0.5 + width * 0.27, 0], [0, 0, Math.PI / 2])
-  // 雨樋
-  addMesh(house, new CylinderGeometry(0.04, 0.04, h, 12), pale, [0.05, 0.4 + h / 2, width / 2 - 0.15])
+  // 妻側の破風板と、軒先の雨樋
+  for (const s of [-1, 1]) {
+    addMesh(house, worldBox(0.05, 0.2, run + 0.05), pale, [0.47, h + 0.4 + (width * 0.27) / 2, (s * (width / 2 + 0.55)) / 2], [s * slope, 0, 0])
+    addMesh(house, worldBox(depth + 0.95, 0.09, 0.1), frame, [-depth / 2, h + 0.36, s * (width / 2 + 0.58)])
+  }
+  addMesh(house, worldBox(0.04, 0.42, 0.62), frame, [0.02, h + 0.95, 0])
+  for (let i = 0; i < 4; i++) addMesh(house, worldBox(0.05, 0.03, 0.54), pale, [0.04, h + 0.82 + i * 0.09, 0], [0, 0, 0.5])
+  addMesh(house, new CylinderGeometry(0.04, 0.04, h, 10), pale, [0.06, 0.4 + h / 2, width / 2 - 0.15])
+  for (const y of [1.3, 3.6, 5.3]) addMesh(house, worldBox(0.07, 0.05, 0.13), frame, [0.05, y, width / 2 - 0.15])
+  // 一階と二階の間の庇
+  addMesh(house, worldBox(0.62, 0.05, width + 0.3, 1.8), tile, [0.27, 3.26, 0], [0, 0, -0.32])
+  addMesh(house, worldBox(0.05, 0.1, width + 0.3), pale, [0.56, 3.13, 0])
 
   let index = 0
   for (const y of [1.65, 4.5]) {
     for (const z of [-width * 0.27, width * 0.24]) {
       if (y < 2 && z > 0) {
-        // 玄関
-        addMesh(house, worldBox(0.08, 2.1, 1.0), library.material('wood', 0x6a5140), [0.04, 1.45, z])
+        // 玄関: 枠・扉・把手・郵便受け・段
+        addMesh(house, worldBox(0.06, 2.1, 1.0), library.material('wood', 0x6a5140), [0.03, 1.45, z])
+        for (const dz of [-0.55, 0.55]) addMesh(house, worldBox(0.12, 2.2, 0.09), frame, [0.05, 1.5, z + dz])
+        for (const dz of [-0.17, 0.17]) addMesh(house, worldBox(0.02, 1.7, 0.03), frame, [0.065, 1.5, z + dz])
+        addMesh(house, worldBox(0.05, 0.3, 0.03), library.material('paintedMetal', 0x6a6e70, 0.4), [0.1, 1.4, z + 0.38])
+        addMesh(house, worldBox(0.12, 0.24, 0.32), pale, [0.08, 1.5, z - 0.85])
+        addMesh(house, worldBox(0.7, 0.2, 1.5), concrete, [0.35, 0.1, z])
         addMesh(house, worldBox(0.9, 0.09, 1.7), frame, [0.4, 2.72, z])
         const porch = addMesh(house, new SphereGeometry(0.08, 16, 12), glow(0xffc47a, litWindows > 0 ? 9 : 0), [0.12, 2.45, z + 0.7])
         porch.castShadow = false
@@ -358,11 +375,18 @@ export function createHouse(library: SurfaceLibrary, options: HouseOptions): Gro
       addMesh(house, new PlaneGeometry(w, wh), pane, [0.03, y, z], [0, Math.PI / 2, 0])
       for (const dz of [-w / 2, 0, w / 2]) addMesh(house, worldBox(0.07, wh + 0.1, 0.05), frame, [0.05, y, z + dz])
       for (const dy of [-wh / 2, wh / 2]) addMesh(house, worldBox(0.09, 0.05, w + 0.06), frame, [0.05, y + dy, z])
+      // 雨戸の戸袋と、窓の下枠
+      addMesh(house, worldBox(0.13, wh + 0.12, 0.62), pale, [0.07, y, z - w / 2 - 0.36])
+      for (const dz of [-0.16, 0, 0.16]) addMesh(house, worldBox(0.02, wh, 0.02), frame, [0.14, y, z - w / 2 - 0.36 + dz])
+      addMesh(house, worldBox(0.16, 0.04, w + 0.12), pale, [0.08, y - wh / 2 - 0.05, z])
+      if (y > 2) addMesh(house, worldBox(0.34, 0.05, w + 0.9), frame, [0.17, y + wh / 2 + 0.16, z - 0.3], [0, 0, -0.16])
     }
   }
-  // エアコン室外機
-  addMesh(house, worldBox(0.32, 0.6, 0.8), pale, [0.22, 0.72, -width * 0.27])
-  addMesh(house, new TorusGeometry(0.2, 0.012, 8, 28), frame, [0.385, 0.72, -width * 0.27 - 0.1], [0, Math.PI / 2, 0])
+  const unit = createOutdoorUnit(library, false)
+  unit.position.set(0.24, 0.7, -width * 0.27)
+  unit.rotation.y = Math.PI / 2
+  house.add(unit)
+  addMesh(house, worldBox(0.07, 1.9, 0.08), pale, [0.04, 1.75, -width * 0.27 + 0.62])
   return house
 }
 
@@ -374,39 +398,203 @@ export function createBlockWall(library: SurfaceLibrary, length: number, height:
   return wall
 }
 
-/** 自動販売機。正面は +Z。 */
+/** 絵の一部（px）だけを貼った板。1枚の絵を、いくつもの部品で使い回す。 */
+function pictureCard(w: number, h: number, [x, y, pw, ph]: readonly [number, number, number, number], [width, height]: readonly [number, number]): BufferGeometry {
+  const card = new PlaneGeometry(w, h)
+  const uv = card.getAttribute('uv')
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, (x + uv.getX(i) * pw) / width, 1 - (y + (1 - uv.getY(i)) * ph) / height)
+  return card
+}
+
+/** 自販機の絵: 上に商品の棚、下の左に広告、右に金額の表示。 */
+const MACHINE_PICTURE = { size: [768, 960], shelf: [0, 0, 768, 700], poster: [0, 700, 500, 260], price: [520, 720, 200, 80] } as const
+
+function createMachinePicture(seed: number): Texture {
+  const { size, shelf, poster, price } = MACHINE_PICTURE
+  return createPicture(size[0], size[1], seed, (ctx, _w, _h, random) => {
+    const [, , w, h] = shelf
+    const back = ctx.createLinearGradient(0, 0, 0, h)
+    back.addColorStop(0, '#a9b6c2')
+    back.addColorStop(1, '#7f8c98')
+    ctx.fillStyle = back
+    ctx.fillRect(0, 0, w, h)
+    const labels = ['#a3202a', '#1f569a', '#c98e1e', '#2a6f44', '#50301f', '#c9c6b8', '#22262b', '#6a2f6a']
+    const rowHeight = h / 3
+    for (let row = 0; row < 3; row++) {
+      const hot = row === 2
+      const floor = (row + 1) * rowHeight - 58
+      // 棚の上の灯りと、奥の陰
+      const shade = ctx.createLinearGradient(0, row * rowHeight, 0, floor)
+      shade.addColorStop(0, 'rgba(236, 244, 250, 0.5)')
+      shade.addColorStop(0.3, 'rgba(236, 244, 250, 0)')
+      shade.addColorStop(1, 'rgba(20, 26, 34, 0.42)')
+      ctx.fillStyle = shade
+      ctx.fillRect(0, row * rowHeight, w, rowHeight)
+      let label = 0
+      for (let i = 0; i < 10; i++) {
+        // 同じ商品が2つずつ並ぶことが多い
+        if (i === 0 || random() < 0.62) label = Math.floor(random() * labels.length)
+        const bottle = row === 0 || (row === 1 && i > 5)
+        const x = 22 + i * 73
+        const [cw, ch] = bottle ? [46, 156] : [48, 112]
+        const top = floor - ch
+        ctx.fillStyle = 'rgba(12, 16, 22, 0.4)'
+        ctx.fillRect(x + 5, top + 10, cw + 5, ch - 8)
+        ctx.fillStyle = bottle ? (random() < 0.5 ? '#5e4a24' : '#8fa39a') : '#8e959b'
+        if (bottle) {
+          ctx.beginPath()
+          ctx.moveTo(x, floor)
+          ctx.lineTo(x, top + 50)
+          ctx.quadraticCurveTo(x, top + 28, x + cw * 0.32, top + 20)
+          ctx.lineTo(x + cw * 0.68, top + 20)
+          ctx.quadraticCurveTo(x + cw, top + 28, x + cw, top + 50)
+          ctx.lineTo(x + cw, floor)
+          ctx.fill()
+          ctx.fillStyle = '#d6dadb'
+          ctx.fillRect(x + cw * 0.31, top, cw * 0.38, 20)
+        } else {
+          ctx.beginPath()
+          ctx.roundRect(x, top, cw, ch, 7)
+          ctx.fill()
+        }
+        const [ly, lh] = bottle ? [top + 60, 62] : [top + 9, ch - 18]
+        ctx.fillStyle = labels[label]
+        ctx.fillRect(x, ly, cw, lh)
+        ctx.fillStyle = 'rgba(238, 234, 222, 0.85)'
+        ctx.beginPath()
+        ctx.ellipse(x + cw / 2, ly + lh * 0.4, cw * 0.3, lh * 0.18, label, 0, Math.PI * 2)
+        ctx.fill()
+        for (let k = 0; k < 3; k++) ctx.fillRect(x + 9, ly + lh * 0.68 + k * 6, cw - 18 - k * 6, 2.5)
+        // 筒の丸み
+        const round = ctx.createLinearGradient(x, 0, x + cw, 0)
+        round.addColorStop(0, 'rgba(4, 6, 10, 0.62)')
+        round.addColorStop(0.24, 'rgba(255, 255, 255, 0.34)')
+        round.addColorStop(0.45, 'rgba(0, 0, 0, 0)')
+        round.addColorStop(1, 'rgba(4, 6, 10, 0.68)')
+        ctx.fillStyle = round
+        ctx.fillRect(x, bottle ? top + 34 : top, cw, floor - (bottle ? top + 34 : top))
+      }
+      // 棚板と、値札・ボタンの帯
+      ctx.fillStyle = '#30363d'
+      ctx.fillRect(0, floor, w, 58)
+      ctx.fillStyle = '#9aa3ab'
+      ctx.fillRect(0, floor, w, 5)
+      for (let i = 0; i < 10; i++) {
+        const x = 18 + i * 73
+        ctx.fillStyle = '#c9ccc8'
+        ctx.fillRect(x, floor + 10, 56, 16)
+        ctx.fillStyle = '#22262b'
+        ctx.font = `700 14px ${JP_FONT}`
+        ctx.textAlign = 'center'
+        ctx.fillText(random() < 0.5 ? '130円' : '160円', x + 28, floor + 23)
+        ctx.fillStyle = hot ? '#b03a2c' : '#2c62a8'
+        ctx.beginPath()
+        ctx.roundRect(x + 4, floor + 32, 48, 18, 5)
+        ctx.fill()
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.4)'
+        ctx.fillRect(x + 9, floor + 35, 38, 4)
+      }
+      ctx.fillStyle = hot ? '#a5281e' : '#1f4f94'
+      ctx.fillRect(w - 168, row * rowHeight + 4, 160, 26)
+      ctx.fillStyle = '#f0f0ea'
+      ctx.font = `800 19px ${JP_FONT}`
+      ctx.fillText(hot ? 'あったか〜い' : 'つめた〜い', w - 88, row * rowHeight + 24)
+    }
+
+    const [px, py, pw, ph] = poster
+    const sky = ctx.createLinearGradient(px, py, px + pw, py + ph)
+    sky.addColorStop(0, '#5a2412')
+    sky.addColorStop(1, '#a8561f')
+    ctx.fillStyle = sky
+    ctx.fillRect(px, py, pw, ph)
+    ctx.fillStyle = '#ead9b8'
+    ctx.textAlign = 'left'
+    ctx.font = `900 74px ${JP_FONT}`
+    ctx.fillText('冬の、', px + 34, py + 104)
+    ctx.fillText('一服。', px + 34, py + 196)
+    ctx.fillStyle = '#3a1c10'
+    ctx.beginPath()
+    ctx.roundRect(px + 340, py + 56, 88, 168, 12)
+    ctx.fill()
+    ctx.fillStyle = '#d8b06a'
+    ctx.fillRect(px + 340, py + 96, 88, 66)
+    ctx.fillStyle = 'rgba(255, 246, 226, 0.3)'
+    ctx.fillRect(px + 354, py + 56, 12, 168)
+
+    const [dx, dy, dw, dh] = price
+    ctx.fillStyle = '#06120a'
+    ctx.fillRect(dx, dy, dw, dh)
+    ctx.fillStyle = '#6fd884'
+    ctx.textAlign = 'right'
+    ctx.font = `700 58px ${JP_FONT}`
+    ctx.fillText('0', dx + dw - 20, dy + 62)
+  })
+}
+
+/** 自動販売機。正面は +Z。扉の窓の奥に棚が並び、下に広告・硬貨口・取り出し口がある。 */
 export function createVendingMachine(library: SurfaceLibrary, body: number, seed: number): Group {
   const machine = new Group()
-  addMesh(machine, worldBox(1.0, 1.83, 0.7), library.material('paintedMetal', body), [0, 0.95, 0])
-  const front = createPicture(512, 940, seed, (ctx, w, h, random) => {
-    ctx.fillStyle = '#e9edf0'
-    ctx.fillRect(0, 0, w, h)
-    const cans = ['#b5202a', '#1f5fa8', '#e0a020', '#2b7a4a', '#5a3020', '#e8e8e4', '#101418']
-    for (let row = 0; row < 3; row++) {
-      ctx.fillStyle = '#c5ccd2'
-      ctx.fillRect(16, 180 + row * 180, w - 32, 12)
-      for (let i = 0; i < 9; i++) {
-        const x = 30 + i * 51
-        ctx.fillStyle = cans[Math.floor(random() * cans.length)]
-        ctx.fillRect(x, 62 + row * 180, 36, 112)
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.4)'
-        ctx.fillRect(x + 6, 62 + row * 180, 6, 112)
-        ctx.fillStyle = '#ffffff'
-        ctx.fillRect(x + 4, 100 + row * 180, 28, 26)
-        ctx.fillStyle = row === 2 ? '#d2322c' : '#2166c0'
-        ctx.fillRect(x + 4, 196 + row * 180, 28, 13)
-      }
-    }
-    ctx.fillStyle = '#2a2e33'
-    ctx.fillRect(24, 650, w - 48, 250)
-    ctx.fillStyle = '#0a0b0d'
-    ctx.fillRect(60, 760, w - 120, 110)
-    ctx.fillStyle = '#7fe08a'
-    ctx.fillRect(380, 680, 70, 26)
-  })
-  const panel = addMesh(machine, new PlaneGeometry(0.94, 1.72), glow(0xffffff, 0.6, front), [0, 0.97, 0.352])
-  panel.castShadow = false
+  const shell = library.material('paintedMetal', body)
+  const dark = library.material('paintedMetal', 0x16181b)
+  const steel = library.material('paintedMetal', 0x8d9296, 0.6)
+  const { size, shelf, poster, price } = MACHINE_PICTURE
+  // 箱と扉の間には、細い隙間がある
+  addMesh(machine, roundedBox([1, 1.78, 0.55], 0.018, 2), shell, [0, 0.97, -0.075])
+  addMesh(machine, worldBox(0.96, 1.72, 0.03), dark, [0, 0.97, 0.21])
+  addMesh(machine, worldBox(0.94, 0.08, 0.6), dark, [0, 0.04, -0.03])
+  for (const x of [-0.4, 0.4]) for (const z of [-0.26, 0.24]) addMesh(machine, new CylinderGeometry(0.03, 0.04, 0.05, 10), steel, [x, 0.02, z])
+  // 扉: 窓を囲む枠と、下の面
+  for (const x of [-0.46, 0.46]) addMesh(machine, roundedBox([0.08, 1.74, 0.13], 0.011, 2), shell, [x, 0.985, 0.287])
+  addMesh(machine, roundedBox([0.9, 0.09, 0.13], 0.011, 2), shell, [0, 1.812, 0.287])
+  addMesh(machine, worldBox(0.86, 0.86, 0.12), shell, [0, 0.545, 0.282])
+  const picture = glow(0xffffff, 0.5, createMachinePicture(seed))
+  const card = (w: number, h: number, part: readonly [number, number, number, number], at: Vec3): void => {
+    addMesh(machine, pictureCard(w, h, part, size), picture, at).castShadow = false
+  }
+  card(0.85, 0.79, shelf, [0, 1.372, 0.262])
+  // 棚板のふちが、商品の前へ出る
+  for (let row = 0; row < 3; row++) addMesh(machine, worldBox(0.84, 0.01, 0.06), steel, [0, 1.767 - (row + 1) * (0.79 / 3) + 0.066, 0.292])
+  addMesh(machine, worldBox(0.55, 0.3, 0.012), steel, [-0.125, 0.8, 0.345])
+  card(0.525, 0.275, poster, [-0.125, 0.8, 0.3525])
+  // 硬貨口・紙幣口・返却レバー
+  addMesh(machine, roundedBox([0.22, 0.4, 0.03], 0.008, 2), dark, [0.3, 0.75, 0.35])
+  card(0.12, 0.048, price, [0.29, 0.9, 0.3665])
+  addMesh(machine, worldBox(0.13, 0.03, 0.02), steel, [0.29, 0.82, 0.366])
+  addMesh(machine, worldBox(0.1, 0.006, 0.022), dark, [0.29, 0.82, 0.367])
+  addMesh(machine, new CylinderGeometry(0.024, 0.024, 0.02, 18), steel, [0.26, 0.73, 0.367], [Math.PI / 2, 0, 0])
+  addMesh(machine, worldBox(0.004, 0.026, 0.024), dark, [0.26, 0.73, 0.367])
+  addMesh(machine, roundedBox([0.03, 0.055, 0.03], 0.008, 2), steel, [0.35, 0.735, 0.37])
+  addMesh(machine, worldBox(0.09, 0.06, 0.02), steel, [0.3, 0.6, 0.36])
+  addMesh(machine, worldBox(0.075, 0.045, 0.024), dark, [0.3, 0.598, 0.36])
+  // 取り出し口: 枠と、奥へ傾いた蓋
+  addMesh(machine, worldBox(0.7, 0.24, 0.02), dark, [-0.03, 0.34, 0.336])
+  for (const [y, h] of [[0.47, 0.03], [0.21, 0.035]] as const) addMesh(machine, worldBox(0.74, h, 0.045), steel, [-0.03, y, 0.35])
+  for (const x of [-0.385, 0.325]) addMesh(machine, worldBox(0.03, 0.24, 0.045), steel, [x, 0.34, 0.35])
+  addMesh(machine, worldBox(0.66, 0.2, 0.012), new MeshStandardNodeMaterial({ color: 0x23272c, roughness: 0.18 }), [-0.03, 0.35, 0.352], [-0.12, 0, 0])
   return machine
+}
+
+/** エアコンの室外機。正面は +Z、原点は箱の中心。fine は、大きく映る所だけに使う細かい格子。 */
+export function createOutdoorUnit(library: SurfaceLibrary, fine: boolean): Group {
+  const unit = new Group()
+  const casing = library.material('paintedMetal', 0xb4b7b4)
+  const dark = library.material('paintedMetal', 0x1c1f22)
+  addMesh(unit, fine ? roundedBox([0.75, 0.55, 0.28], 0.02, 2) : worldBox(0.75, 0.55, 0.28), casing)
+  // 送風口: 奥の羽根が、丸い格子の向こうに見える
+  const [x, r] = [-0.1, 0.215]
+  addMesh(unit, new CylinderGeometry(r, r, 0.012, fine ? 36 : 18), dark, [x, 0.01, 0.14], [Math.PI / 2, 0, 0])
+  const rings = fine ? 6 : 2
+  for (let i = 1; i <= rings; i++) addMesh(unit, new TorusGeometry((r * i) / rings, i === rings ? 0.011 : 0.0045, fine ? 5 : 4, fine ? 36 : 18), casing, [x, 0.01, 0.152])
+  for (let i = 0; i < (fine ? 8 : 2); i++) addMesh(unit, worldBox(r * 2, 0.007, 0.006), casing, [x, 0.01, 0.151], [0, 0, (i * Math.PI) / (fine ? 8 : 2)])
+  addMesh(unit, new CylinderGeometry(0.04, 0.04, 0.014, 14), casing, [x, 0.01, 0.153], [Math.PI / 2, 0, 0])
+  // 天板のふち・側面の扉・配管のふた
+  addMesh(unit, worldBox(0.77, 0.018, 0.3), casing, [0, 0.28, 0])
+  addMesh(unit, worldBox(0.006, 0.5, 0.004), dark, [0.16, 0, 0.141])
+  if (!fine) return unit
+  for (let i = 0; i < 7; i++) addMesh(unit, worldBox(0.13, 0.008, 0.005), dark, [0.265, -0.2 + i * 0.024, 0.1415])
+  addMesh(unit, worldBox(0.13, 0.05, 0.004), dark, [0.265, 0.2, 0.1415])
+  for (const s of [-1, 1]) addMesh(unit, worldBox(0.1, 0.03, 0.3), dark, [s * 0.26, -0.29, 0])
+  return unit
 }
 
 /** 規制コーン。原点は底面。 */
@@ -559,7 +747,7 @@ export function createShop(library: SurfaceLibrary, options: ShopOptions): Group
   const shop = new Group()
   const random = createRandom(seed)
   const height = 6.2 + random() * 1.8
-  const wall = library.material(random() < 0.5 ? 'plaster' : 'concrete', [0xb7ab98, 0x9fa4a2, 0xa8917c][Math.floor(random() * 3)])
+  const wall = library.material(random() < 0.5 ? 'plaster' : 'weathered', [0xb7ab98, 0x9fa4a2, 0xa8917c][Math.floor(random() * 3)])
   const metal = library.material('paintedMetal', 0x6d7173, 0.5)
   addMesh(shop, worldBox(6, height, width, 2.6), wall, [-3, height / 2, 0])
   addMesh(shop, worldBox(0.12, 2.5, width - 0.5, 2.5), library.material('shutter', [0xb9c2c0, 0x8fa39c, 0xb0a48e][seed % 3]), [0.02, 1.25, 0])
@@ -582,6 +770,12 @@ export function createShop(library: SurfaceLibrary, options: ShopOptions): Group
   panel.castShadow = true
   addMesh(shop, new PlaneGeometry(width - 0.5, 0.7), glow(0xffffff, lit ? 0.6 : 0, board), [0.268, 3.35, 0], [0, Math.PI / 2, 0])
 
+  // 看板の枠と、上から照らす腕つきの灯具
+  for (const dy of [-0.4, 0.4]) addMesh(shop, worldBox(0.22, 0.05, width - 0.36), metal, [0.2, 3.35 + dy, 0])
+  for (const z of [-width * 0.3, 0, width * 0.3]) {
+    addMesh(shop, worldBox(0.42, 0.03, 0.03), metal, [0.32, 3.86, z], [0, 0, 0.16])
+    addMesh(shop, new CylinderGeometry(0.03, 0.07, 0.1, 10), metal, [0.53, 3.85, z])
+  }
   // 日よけの幌
   const awning = createPicture(512, 128, seed + 9, (ctx, w, h) => {
     for (let i = 0; i < 16; i++) {
@@ -592,6 +786,17 @@ export function createShop(library: SurfaceLibrary, options: ShopOptions): Group
   const cloth = new MeshStandardNodeMaterial({ map: awning, roughness: 0.9, side: DoubleSide })
   addMesh(shop, new PlaneGeometry(width - 0.3, 1.15, 1, 1), cloth, [0.6, 2.72, 0], [-1.15, 0, 0]).rotation.set(0, Math.PI / 2, 0)
   shop.children[shop.children.length - 1].rotateX(-1.05)
+  // 幌の垂れと骨組み
+  addMesh(shop, new PlaneGeometry(width - 0.3, 0.12), cloth, [1.1, 2.375, 0], [0, Math.PI / 2, 0])
+  for (const z of [-width / 2 + 0.17, width / 2 - 0.17]) {
+    addRod(shop, [0.1, 3, z], [1.1, 2.43, z], 0.014, metal)
+    addRod(shop, [0.1, 2.44, z], [1.1, 2.43, z], 0.012, metal)
+  }
+  // 屋上の笠木・階の境の水切り・縦樋
+  const trim = library.material('concrete', 0x8d8b85)
+  addMesh(shop, worldBox(0.2, 0.16, width + 0.04), trim, [0.02, height + 0.04, 0])
+  addMesh(shop, worldBox(0.12, 0.1, width), trim, [0.05, 4, 0])
+  addMesh(shop, new CylinderGeometry(0.045, 0.045, height, 10), metal, [0.07, height / 2, width / 2 - 0.05])
 
   // 二階の窓
   for (const z of [-width * 0.24, width * 0.24]) {
@@ -599,6 +804,11 @@ export function createShop(library: SurfaceLibrary, options: ShopOptions): Group
     addMesh(shop, new PlaneGeometry(1.2, 1.1), glow(0xffffff, on ? 1.2 : 0, createWindowPicture(seed + Math.round(z * 10), on)), [0.02, 5, z], [0, Math.PI / 2, 0])
     for (const dz of [-0.62, 0, 0.62]) addMesh(shop, worldBox(0.07, 1.2, 0.05), metal, [0.04, 5, z + dz])
     for (const dy of [-0.57, 0.57]) addMesh(shop, worldBox(0.1, 0.06, 1.3), metal, [0.04, 5 + dy, z])
+    // 窓台・庇・手すり
+    addMesh(shop, worldBox(0.2, 0.07, 1.44), trim, [0.09, 4.38, z])
+    addMesh(shop, worldBox(0.34, 0.05, 1.5), metal, [0.17, 5.72, z], [0, 0, -0.14])
+    for (const y of [4.55, 4.85]) addMesh(shop, worldBox(0.025, 0.025, 1.3), metal, [0.17, y, z])
+    for (let i = 0; i <= 6; i++) addMesh(shop, worldBox(0.018, 0.42, 0.018), metal, [0.17, 4.63, z - 0.65 + (i * 1.3) / 6])
   }
   // 袖看板
   const blade = createPicture(160, 512, seed + 20, (ctx, w, h) => {

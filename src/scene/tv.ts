@@ -1,11 +1,13 @@
 import {
-  BoxGeometry,
+  Color,
   CylinderGeometry,
   Frustum,
   Group,
   Matrix4,
   Mesh,
+  MeshBasicMaterial,
   MeshBasicNodeMaterial,
+  MeshLambertMaterial,
   MeshStandardMaterial,
   type Node,
   type PerspectiveCamera,
@@ -14,10 +16,14 @@ import {
   type Scene,
   SpotLight,
   type Texture,
+  TorusGeometry,
 } from 'three/webgpu'
 import { color, float, mix, rotate, step, texture, uniform, uv, vec2 } from 'three/tsl'
 import { QUALITY } from '../broadcast/broadcastConfig.ts'
+import { addMesh, mergeStatic } from '../broadcast/kit.ts'
 import { ROOM } from './room.ts'
+import type { RoomSurfaces } from './roomSurfaces.ts'
+import { roundedBox, turned } from './shapes.ts'
 
 const TV = {
   screenWidth: 1.36,
@@ -34,6 +40,9 @@ const TV_LIGHT = {
   spotIntensity: 9,
   bounceIntensity: 1.1,
   flicker: 0.07,
+  /** 電源ランプ。映っている間は緑、消えている間は赤 */
+  lampOn: 0x2f8f4c,
+  lampOff: 0xb02318,
 } as const
 
 export interface Tv {
@@ -58,32 +67,40 @@ const PRINTS = [
 const PRINT_SIZE = [0.17, 0.255] as const
 
 /** picture は番組の完成映像（broadcast/program.ts の出力）、handprint は手形の一枚絵。 */
-export function createTv(scene: Scene, picture: Texture, handprint: Texture): Tv {
-  const plastic = new MeshStandardMaterial({ color: 0x0c0c0e, roughness: 0.35 })
-  const grille = new MeshStandardMaterial({ color: 0x4a4c52, roughness: 0.9 })
-  const cone = new MeshStandardMaterial({ color: 0x08080a, roughness: 0.6 })
+export function createTv(scene: Scene, picture: Texture, handprint: Texture, { plastic, metal }: RoomSurfaces): Tv {
+  // 前面の縁は、画面の光を拾うつやのある樹脂
+  const gloss = new MeshStandardMaterial({ color: 0x0b0b0d, roughness: 0.24 })
+  const cabinet = new MeshLambertMaterial({ color: 0x3c3e44 })
+  // 音声の異変で指摘する場所なので、暗い部屋でも輪郭が分かる明るさにする
+  const baffle = new MeshLambertMaterial({ color: 0x4a4c52 })
+  const cone = new MeshLambertMaterial({ color: 0x36363b })
+  const rubber = new MeshLambertMaterial({ color: 0x232327 })
 
   const object = new Group()
   scene.add(object)
   const bodyHeight = TV.screenHeight + TV.bezel * 2
   const centerY = ROOM.standHeight + TV.neckHeight + bodyHeight / 2
 
-  const addBox = (
-    parent: Group,
-    size: [number, number, number],
-    position: [number, number, number],
-    material: MeshStandardMaterial,
-  ): void => {
-    const mesh = new Mesh(new BoxGeometry(...size), material)
-    mesh.position.set(...position)
-    mesh.castShadow = true
-    mesh.receiveShadow = true
-    parent.add(mesh)
+  // 筐体。背中は薄い縁より一段厚く、放熱の穴と端子の蓋がある
+  const { screenWidth, bezel, bodyDepth, centerZ } = TV
+  const width = screenWidth + bezel * 2
+  const front = centerZ + bodyDepth / 2
+  const shell = new Group()
+  object.add(shell)
+  addMesh(shell, roundedBox([width, bodyHeight, bodyDepth - 0.002], 0.007), plastic, [0, centerY, centerZ - 0.001])
+  addMesh(shell, roundedBox([width * 0.72, bodyHeight * 0.62, 0.05], 0.014), plastic, [0, centerY - bodyHeight * 0.12, centerZ - 0.045])
+  for (const side of [-1, 1]) {
+    addMesh(shell, roundedBox([bezel, bodyHeight, 0.012], 0.0045), gloss, [side * (width / 2 - bezel / 2), centerY, front])
+    addMesh(shell, roundedBox([screenWidth + 0.006, bezel, 0.012], 0.0045), gloss, [0, centerY + side * (bodyHeight / 2 - bezel / 2), front])
   }
-
-  addBox(object, [TV.screenWidth + TV.bezel * 2, bodyHeight, TV.bodyDepth], [0, centerY, TV.centerZ], plastic)
-  addBox(object, [0.1, TV.neckHeight, 0.05], [0, ROOM.standHeight + TV.neckHeight / 2, TV.centerZ], plastic)
-  addBox(object, [0.5, 0.015, 0.22], [0, ROOM.standHeight + 0.0075, TV.centerZ], plastic)
+  addMesh(shell, roundedBox([0.05, 0.0035, 0.002], 0.0008), metal, [0, centerY - bodyHeight / 2 + bezel * 0.5, front + 0.0062])
+  addMesh(shell, roundedBox([0.1, TV.neckHeight + 0.02, 0.04], 0.01), gloss, [0, ROOM.standHeight + TV.neckHeight / 2, centerZ - 0.006])
+  addMesh(shell, roundedBox([0.5, 0.012, 0.22], 0.005), gloss, [0, ROOM.standHeight + 0.006, centerZ])
+  addMesh(shell, roundedBox([0.16, 0.012, 0.1], 0.005), gloss, [0, ROOM.standHeight + 0.015, centerZ - 0.006])
+  mergeStatic(shell)
+  const [lampOn, lampOff] = [new Color(TV_LIGHT.lampOn), new Color(TV_LIGHT.lampOff)]
+  const pilot = new MeshBasicMaterial({ color: lampOff })
+  addMesh(object, new CylinderGeometry(0.0024, 0.0024, 0.002, 14), pilot, [width / 2 - 0.05, centerY - bodyHeight / 2 + bezel * 0.5, front + 0.006], [Math.PI / 2, 0, 0]).castShadow = false
 
   // RenderTarget は左上が原点のため、V を反転して貼る
   const screenMaterial = new MeshBasicNodeMaterial({ fog: false })
@@ -101,16 +118,28 @@ export function createTv(scene: Scene, picture: Texture, handprint: Texture): Tv
   screen.position.set(0, centerY, TV.centerZ + TV.bodyDepth / 2 + 0.002)
   object.add(screen)
 
+  // 2ウェイのスピーカー。低音の紙の皿と、高音の丸い振動板
   const speakers = [-1, 1].map((side) => {
     const speaker = new Group()
     speaker.position.set(side * TV.speakerX, ROOM.standHeight + 0.17, TV.centerZ)
-    addBox(speaker, [0.2, 0.34, 0.2], [0, 0, 0], grille)
-    for (const [radius, y] of [[0.07, -0.05], [0.032, 0.09]] as const) {
-      const driver = new Mesh(new CylinderGeometry(radius, radius, 0.012, 28), cone)
-      driver.rotation.x = Math.PI / 2
-      driver.position.set(0, y, 0.104)
-      speaker.add(driver)
+    addMesh(speaker, roundedBox([0.2, 0.332, 0.2], 0.007), cabinet, [0, 0.004, 0])
+    addMesh(speaker, roundedBox([0.186, 0.318, 0.006], 0.0028), baffle, [0, 0.004, 0.1])
+    const face = 0.103
+    // 皿: 外枠 → ゴムの縁 → 奥へ窪む紙 → 中央の丸い蓋
+    const at = [0, -0.05, face] as const
+    addMesh(speaker, turned([[0.0745, 0], [0.0745, 0.007], [0.0695, 0.011], [0.066, 0.008]], 32), metal, at, [Math.PI / 2, 0, 0])
+    addMesh(speaker, new TorusGeometry(0.0605, 0.0058, 6, 32), rubber, [0, -0.05, face + 0.0065])
+    addMesh(speaker, turned([[0.0565, 0.0095], [0.044, 0.0062], [0.024, 0.0015], [0, 0.0005]], 32), cone, at, [Math.PI / 2, 0, 0])
+    addMesh(speaker, turned([[0.0235, 0.0014], [0.019, 0.0052], [0.011, 0.0078], [0, 0.0087]], 24), rubber, at, [Math.PI / 2, 0, 0])
+    const high = [0, 0.09, face] as const
+    addMesh(speaker, turned([[0.036, 0], [0.036, 0.003], [0.033, 0.004], [0.019, 0.0005]], 28), rubber, high, [Math.PI / 2, 0, 0])
+    addMesh(speaker, turned([[0.0145, 0], [0.012, 0.0055], [0.0065, 0.0088], [0, 0.01]], 20), metal, high, [Math.PI / 2, 0, 0])
+    for (const x of [-1, 1]) {
+      for (const y of [-0.137, -0.05 + 0.075, 0.143]) addMesh(speaker, new CylinderGeometry(0.0032, 0.0032, 0.002, 8), metal, [x * 0.08, y, face], [Math.PI / 2, 0, 0])
     }
+    addMesh(speaker, roundedBox([0.032, 0.006, 0.0015], 0.0006), metal, [0, -0.141, face + 0.0005])
+    for (const x of [-0.075, 0.075]) for (const z of [-0.075, 0.075]) addMesh(speaker, new CylinderGeometry(0.011, 0.011, 0.01, 10), rubber, [x, -0.165, z])
+    mergeStatic(speaker)
     object.add(speaker)
     return speaker
   })
@@ -146,6 +175,7 @@ export function createTv(scene: Scene, picture: Texture, handprint: Texture): Tv
     },
     update(elapsedSeconds, power, handprints) {
       grime.value = handprints
+      pilot.color.copy(power > 0 ? lampOn : lampOff)
       const flicker =
         power * (1 + TV_LIGHT.flicker * Math.sin(elapsedSeconds * 5.3) * Math.sin(elapsedSeconds * 1.7))
       spot.intensity = TV_LIGHT.spotIntensity * flicker
