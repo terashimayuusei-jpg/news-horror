@@ -1015,6 +1015,10 @@ function createPark(library: SurfaceLibrary): FieldScene {
       new FieldCamera(24, [-0.4, 1.4, 4.8], [-0.2, 1.1, -2.2], 0.6),
     ],
   }
+  // 揺れるブランコの影だけは、灯を1つずつ順に描き直す。止まった後も、1度ずつ描き直して元へ戻す
+  let shadowed: ReturnType<typeof freezeShadows> = []
+  let turn = 0
+  let settling = 0
   let shown: ShotId | null = null
   const field: FieldScene = {
     scene,
@@ -1047,8 +1051,11 @@ function createPark(library: SurfaceLibrary): FieldScene {
       candles.intensity = solemn ? 1.5 + Math.sin(time * 9.1) * Math.sin(time * 5.3) * 0.25 : 0
       field.saturation = solemn ? 0.7 : 0.95
       // 固定した影を、置いてある物に合わせて描き直す
-      if (shot !== shown) freezeShadows(scene)
+      if (shot !== shown || shadowed.length === 0) shadowed = freezeShadows(scene)
       shown = shot
+      settling = effect === 'emptySwing' ? shadowed.length : Math.max(settling - 1, 0)
+      turn = (turn + 1) % shadowed.length
+      if (settling > 0) shadowed[turn].shadow.needsUpdate = true
     },
     dispose() {},
   }
@@ -1115,7 +1122,7 @@ function createHighway(library: SurfaceLibrary): FieldScene {
   // 異変の起きる小物: 可搬式の電光板・路面のひび・工事看板
   const board = createMessageBoard(library)
   place(scene, board.object, [0.4, 0, -9], 0.08)
-  const crack = createRoadCrack()
+  const crack = createRoadCrack(library)
   place(scene, crack.object, [0.2, 0, -5], 0.3)
   const apology = createApologySign(library)
   place(scene, apology.object, [-0.85, 0, -7.4], 0.12)
@@ -1151,7 +1158,7 @@ function createHighway(library: SurfaceLibrary): FieldScene {
       apology.setCorrupted(effect === 'emptySign')
       const burning = effect === 'burningCrack'
       crack.setCorrupted(burning)
-      ember.intensity = burning ? 22 + Math.sin(time * 9.1) * Math.sin(time * 5.3) * 6 : 0
+      ember.intensity = burning ? 13 + Math.sin(time * 9.1) * Math.sin(time * 5.3) * 4 : 0
       amber.intensity = 34 * Math.max(0, Math.sin(time * 6.5)) ** 4
     },
     dispose() {},
@@ -1196,7 +1203,7 @@ function createRiver(library: SurfaceLibrary): FieldScene {
   place(scene, createLifebuoy(library), [1.6, deck + 0.75, bridgeZ + 2.3])
   // カモは水面と一緒に上下する
   const ducks = [[-5.6, -8.6], [-4.9, -9.4], [-6.2, -9.9], [1.2, -11.6], [2, -10.9]].map(([x, z], i) => {
-    const duck = createDuck(library)
+    const duck = createDuck(false)
     mergeStatic(duck)
     markDynamic(duck)
     place(water.object, duck, [x, 0, z], 0.5 + i * 1.3)

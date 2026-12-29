@@ -21,6 +21,7 @@ import {
 import { addCable, addMesh, createSpot, type Cut, FieldCamera, freezeShadows, glow, markDynamic, mergeStatic, type SurfaceLibrary, type Vec3, worldBox } from './kit.ts'
 import { createPlatform, createRiverWater } from './models/infrastructure.ts'
 import { createBareTree } from './models/park.ts'
+import { createDuck } from './models/props.ts'
 import { addRod, createTrafficCone } from './models/street.ts'
 import type { InsertId } from './newsFeed.ts'
 import { createPicture, createRandom } from './textures.ts'
@@ -606,27 +607,13 @@ function createStarChart(library: SurfaceLibrary): InsertSet {
 }
 
 /** 水面に浮かぶカモの群れ。 */
-function createDucks(library: SurfaceLibrary): InsertSet {
+function createDucks(): InsertSet {
   const object = new Group()
   const water = createRiverWater(60, 90, -70)
   water.setFlow(0, 0)
   object.add(water.object)
-  const back = library.material('fur', 0x8f8a80)
-  const breast = library.material('fur', 0x4c3426)
-  const head = plain(0x14523a, 0.35, 0.2)
-  const white = plain(0xf0eee6)
-  const bill = plain(0xd8a828, 0.5)
-  const eye = plain(0x080808, 0.2)
   const flock = ([[-0.2, 0.2, 0.4], [0.75, -0.7, 0.9], [-1.3, -1, 0.2], [0.2, -2.1, -0.4], [1.9, -2.4, 0.6], [-1.9, -3.3, 1], [-0.6, -4.4, 0.3], [2.6, -4.6, -0.2]] as const).map(([x, z, turn], i) => {
-    const duck = new Group()
-    addMesh(duck, new SphereGeometry(0.16, 32, 20), back, [0, 0.06, 0]).scale.set(0.85, 0.72, 1.55)
-    addMesh(duck, new SphereGeometry(0.12, 28, 18), breast, [0, 0.07, 0.15])
-    addMesh(duck, new SphereGeometry(0.06, 20, 12), back, [0, 0.13, -0.25], [0.5, 0, 0]).scale.set(0.7, 0.35, 1.5)
-    addMesh(duck, new CylinderGeometry(0.04, 0.055, 0.13, 24), head, [0, 0.2, 0.2], [0.15, 0, 0])
-    addMesh(duck, new CylinderGeometry(0.054, 0.056, 0.016, 24), white, [0, 0.15, 0.194], [0.15, 0, 0])
-    addMesh(duck, new SphereGeometry(0.063, 28, 18), head, [0, 0.29, 0.225]).scale.z = 1.2
-    addMesh(duck, new CapsuleGeometry(0.022, 0.05, 6, 16), bill, [0, 0.273, 0.32], [Math.PI / 2, 0, 0]).scale.set(1.1, 1, 0.45)
-    for (const s of [-1, 1]) addMesh(duck, new SphereGeometry(0.009, 12, 8), eye, [s * 0.056, 0.302, 0.256])
+    const duck = createDuck(true)
     mergeStatic(duck)
     markDynamic(duck)
     duck.rotation.y = turn
@@ -641,7 +628,7 @@ function createDucks(library: SurfaceLibrary): InsertSet {
     update(time) {
       water.setFlow(time * 0.25, 0)
       for (const { duck, x, z, turn, phase } of flock) {
-        duck.position.set(x + Math.sin(time * 0.16 + phase) * 0.14, 0.1 + Math.sin(time * 1.5 + phase) * 0.014, z + Math.cos(time * 0.13 + phase) * 0.1)
+        duck.position.set(x + Math.sin(time * 0.16 + phase) * 0.14, 0.03 + Math.sin(time * 1.5 + phase) * 0.014, z + Math.cos(time * 0.13 + phase) * 0.1)
         duck.rotation.set(Math.sin(time * 1.2 + phase) * 0.03, turn + Math.sin(time * 0.3 + phase) * 0.18, 0)
       }
     },

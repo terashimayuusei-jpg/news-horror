@@ -1,10 +1,14 @@
 import {
   BufferGeometry,
+  CatmullRomCurve3,
   CircleGeometry,
   Color,
   type ColorRepresentation,
+  ConeGeometry,
   CylinderGeometry,
+  DodecahedronGeometry,
   DoubleSide,
+  ExtrudeGeometry,
   Float32BufferAttribute,
   Group,
   LatheGeometry,
@@ -19,15 +23,17 @@ import {
   SphereGeometry,
   type Texture,
   TorusGeometry,
+  TubeGeometry,
   Vector2,
   Vector3,
 } from 'three/webgpu'
-import { color, mix, normalView, smoothstep } from 'three/tsl'
+import { color, materialEmissive, mix, normalView, smoothstep } from 'three/tsl'
 import { ANOMALY_TIMING } from '../broadcastConfig.ts'
 import { addMesh, clamp01, glow, loft, markDynamic, mergeStatic, type Ring, smooth, type SurfaceLibrary, type Vec3, worldBox } from '../kit.ts'
 import { createRelief, roundedBox, sheet, turned } from '../../scene/shapes.ts'
 import { createPicture, createRandom, type Ctx } from '../textures.ts'
 import { createLoadedShade, type ShadeModel } from './characters.ts'
+import { growFur } from './park.ts'
 import { addRod } from './street.ts'
 
 const JP_FONT = '"Noto Sans JP", "BIZ UDPGothic", "Yu Gothic", sans-serif'
@@ -643,25 +649,48 @@ export interface Swing {
 
 /** 2人用のブランコ。正面は +Z、原点は足元。ANM-37 では、誰も乗っていない片方だけが揺れる。 */
 export function createSwing(library: SurfaceLibrary): Swing {
-  const object = markDynamic(new Group())
+  const object = new Group()
   const target = new Group()
   const paint = library.material('paintedMetal', 0x3f78a8, 0.3)
   const steel = library.material('paintedMetal', 0xa8aeb2, 0.7)
-  addRod(target, [-1.1, 2.2, 0], [1.1, 2.2, 0], 0.04, paint)
-  for (const x of [-1.1, 1.1]) for (const z of [-0.7, 0.7]) addRod(target, [x, 2.2, 0], [x, 0, z], 0.035, paint)
+  addRod(target, [-1.18, 2.2, 0], [1.18, 2.2, 0], 0.04, paint)
+  for (const x of [-1.1, 1.1]) {
+    // 上端は継ぎ手で束ね、途中を横棒でつなぐ。根元はコンクリートで固める
+    addMesh(target, new CylinderGeometry(0.062, 0.062, 0.12, 16), paint, [x, 2.19, 0], [0, 0, Math.PI / 2])
+    addRod(target, [x, 1, -0.38], [x, 1, 0.38], 0.022, paint)
+    for (const z of [-0.7, 0.7]) {
+      addRod(target, [x, 2.2, 0], [x, 0, z], 0.035, paint)
+      addMesh(object, turned([[0.13, 0], [0.13, 0.025], [0.1, 0.045], [0.04, 0.05]], 16), library.material('concrete', 0x8b8a88), [x, 0, z])
+    }
+  }
   const seats = [-0.5, 0.5].map((x) => {
-    const seat = markDynamic(new Group())
+    const seat = new Group()
     seat.position.set(x, 2.18, 0)
-    for (const s of [-0.2, 0.2]) addRod(seat, [s, 0, 0], [s, -1.7, 0], 0.012, steel)
-    addMesh(seat, worldBox(0.48, 0.04, 0.2, 0.9), library.material('wood', 0xd8b48c), [0, -1.72, 0])
+    for (const s of [-0.2, 0.2]) {
+      addMesh(target, roundedBox([0.05, 0.075, 0.05], 0.01), steel, [x + s, 2.15, 0])
+      // 鎖: 向きを互い違いにした輪を、細い板で表す
+      for (let i = 0; i < 32; i++) {
+        const y = -0.05 - i * 0.051
+        for (const side of [-1, 1]) {
+          const [dx, dz] = i % 2 ? [side * 0.011, 0] : [0, side * 0.011]
+          addMesh(seat, worldBox(0.009, 0.056, 0.009), steel, [s + dx, y, dz])
+        }
+      }
+      addMesh(seat, worldBox(0.03, 0.05, 0.12), steel, [s, -1.695, 0])
+      for (const z of [-0.07, 0.07]) addMesh(seat, new CylinderGeometry(0.012, 0.012, 0.01, 8), steel, [s, -1.694, z])
+    }
+    // 角の丸い座板。前後の縁に鉄の帯が付く
+    addMesh(seat, roundedBox([0.48, 0.036, 0.19], 0.014, 0.9), library.material('wood', 0xd8b48c), [0, -1.722, 0])
+    for (const z of [-0.096, 0.096]) addMesh(seat, worldBox(0.44, 0.022, 0.005), steel, [0, -1.722, z])
     mergeStatic(seat)
-    target.add(seat)
+    target.add(markDynamic(seat))
     return seat
   })
   mergeStatic(target)
+  mergeStatic(object)
   object.add(target)
   return {
-    object,
+    object: markDynamic(object),
     target,
     setAngle(angle) {
       seats[0].rotation.x = angle
@@ -669,29 +698,59 @@ export function createSwing(library: SurfaceLibrary): Swing {
   }
 }
 
-/** 獣舎の柵の1区画。ANM-38 では外から押し破られ、奥の暗がりで目が光る。長さは X 方向で、原点は足元の中央。 */
+/** 獣舎の柵の1区画。ANM-38 では外から押し破られ、奥の暗がりから獣が顔を出す。長さは X 方向で、原点は足元の中央。 */
 export function createCagePanel(library: SurfaceLibrary, intact: Group, width: number): PropModel {
   const object = markDynamic(new Group())
   const target = new Group()
-  const broken = markDynamic(new Group())
+  const broken = new Group()
   const iron = library.material('paintedMetal', 0x4b5a50, 0.4)
-  const bars = 6
-  for (let i = 0; i < bars; i++) {
-    const x = -width / 2 + ((i + 0.5) / bars) * width
-    const lean = (i - (bars - 1) / 2) * -0.24
-    // 下は残り、上は左右と手前へ折れ曲がっている
-    addRod(broken, [x, 0.17, 0], [x, 0.36, 0], 0.011, iron)
-    addRod(broken, [x, 0.36, 0], [x - lean * 0.34, 0.66 + Math.abs(lean) * 0.35, 0.16 + (i % 3) * 0.07], 0.011, iron)
+  const bend = (points: readonly Vec3[], radius: number, sides: number): void => {
+    addMesh(broken, new TubeGeometry(new CatmullRomCurve3(points.map((point) => new Vector3(...point))), 10, radius, sides), iron)
+  }
+  // 縦の格子は上の横棒からちぎれ、左右と手前へ押し広げられている
+  for (const [x, height, push] of [[-0.29, 0.86, 0.1], [-0.17, 0.7, 0.24], [-0.05, 0.44, 0.2], [0.07, 0.36, 0.13], [0.18, 0.74, 0.27], [0.3, 0.88, 0.12]] as const) {
+    const out = Math.sign(x) * (0.34 - Math.abs(x)) * 0.55
+    bend([[x, 0.17, 0], [x, 0.17 + height * 0.3, 0.01], [x + out * 0.35, 0.17 + height * 0.62, push * 0.45], [x + out, 0.17 + height * 0.9, push]], 0.0115, 4)
   }
   addMesh(broken, worldBox(width, 0.045, 0.045), iron, [0, 0.18, 0])
-  for (const s of [-1, 1]) addRod(broken, [(s * width) / 2, 1.05, 0], [s * width * 0.28, 0.86, 0.16], 0.022, iron)
-  // 照明が当たっても形が読めない、真っ黒な影
-  const hide = new MeshBasicNodeMaterial({ color: 0x010101 })
-  addMesh(broken, new SphereGeometry(1, 28, 20), hide, [0, 0.8, -0.42]).scale.set(0.2, 0.22, 0.2)
-  addMesh(broken, new SphereGeometry(1, 28, 20), hide, [0, 0.42, -0.7]).scale.set(0.5, 0.5, 0.4)
-  const eye = glow(0xffd76a, 4)
-  for (const s of [-1, 1]) addMesh(broken, new SphereGeometry(1, 16, 12), eye, [s * 0.085, 0.86, -0.215]).scale.set(0.017, 0.013, 0.01)
+  for (const s of [-1, 1]) bend([[(s * width) / 2, 1.05, 0], [s * width * 0.42, 1.045, 0.01], [s * width * 0.33, 0.98, 0.08], [s * width * 0.27, 0.86, 0.17]], 0.026, 4)
+  bend([[-0.3, 0.02, 0.24], [-0.08, 0.03, 0.29], [0.16, 0.02, 0.26], [0.34, 0.015, 0.34]], 0.0115, 4)
+
+  // 獣: 毛並みがかろうじて灯を拾うだけの、黒い体。穴から頭を出し、前足を横棒へ掛けている
+  const hide = new MeshStandardNodeMaterial({ color: 0x050404, roughness: 0.92 })
+  const claw = new MeshStandardNodeMaterial({ color: 0x5d5546, roughness: 0.4 })
+  const random = createRandom(38)
+  const slab = (y: number, z: number, rx: number, rz: number, x = 0): Ring => ({ center: [x, y, z], rx, rz })
+  const furred = (rings: readonly Ring[], segments: number, hairs: number, length: number): void => {
+    const skin = loft(rings, 0.4, 0, segments)
+    addMesh(broken, skin, hide)
+    addMesh(broken, growFur(skin, hairs, length, (at) => new Vector3(at.x * 0.7, -0.45, -1), random, 0.005), hide)
+  }
+  // 盛り上がった肩から、低く突き出した首へ
+  furred([slab(0.6, -1.1, 0.14, 0.16), slab(0.64, -1.02, 0.34, 0.34), slab(0.7, -0.88, 0.42, 0.42), slab(0.79, -0.68, 0.33, 0.31), slab(0.83, -0.5, 0.21, 0.2), slab(0.86, -0.38, 0.15, 0.145)], 24, 1100, 0.11)
+  furred([slab(0.86, -0.46, 0.12, 0.12), slab(0.88, -0.34, 0.148, 0.132), slab(0.855, -0.23, 0.122, 0.106), slab(0.81, -0.13, 0.076, 0.068), slab(0.792, -0.06, 0.06, 0.05), slab(0.79, -0.03, 0.036, 0.03), slab(0.79, -0.024, 0.004, 0.004)], 22, 420, 0.036)
+  furred([slab(0.79, -0.32, 0.09, 0.05), slab(0.745, -0.2, 0.066, 0.034), slab(0.712, -0.09, 0.048, 0.022), slab(0.704, -0.055, 0.012, 0.01)], 14, 90, 0.03)
+  const wet = new MeshStandardNodeMaterial({ color: 0x050404, roughness: 0.2 })
+  addMesh(broken, new SphereGeometry(1, 12, 8).scale(0.028, 0.02, 0.02), wet, [0, 0.812, -0.028])
+  const eye = glow(0xffc65a, 9)
+  for (const s of [-1, 1]) {
+    addMesh(broken, new SphereGeometry(1, 14, 10).scale(0.0165, 0.0135, 0.011), eye, [s * 0.082, 0.884, -0.182])
+    addMesh(broken, new SphereGeometry(1, 8, 6).scale(0.004, 0.0125, 0.006), wet, [s * 0.082, 0.884, -0.174])
+    addMesh(broken, new SphereGeometry(1, 12, 8).scale(0.036, 0.013, 0.028), hide, [s * 0.082, 0.913, -0.2], [0.3, 0, s * 0.45])
+    // 耳は寝かせ、片方の先が欠けている
+    addMesh(broken, new ConeGeometry(0.045, s > 0 ? 0.15 : 0.1, 7), hide, [s * 0.115, 0.99, -0.4], [-0.75, 0, s * -0.55])
+    furred([slab(0.72, -0.8, 0.13, 0.15, s * 0.3), slab(0.5, -0.62, 0.095, 0.1, s * 0.38), slab(0.33, -0.34, 0.062, 0.062, s * 0.31), slab(0.265, -0.1, 0.048, 0.044, s * 0.22), slab(0.235, 0.01, 0.055, 0.03, s * 0.2), slab(0.21, 0.045, 0.045, 0.018, s * 0.2)], 14, 200, 0.05)
+    for (let i = 0; i < 4; i++) {
+      const x = s * 0.2 + (i - 1.5) * 0.028
+      addMesh(broken, new ConeGeometry(0.0085, 0.07, 6), claw, [x, 0.175, 0.056], [Math.PI - 0.25, 0, (i - 1.5) * 0.1])
+      if (i === 3) continue
+      // 上下の牙。手前ほど長い
+      addMesh(broken, new ConeGeometry(0.0065, 0.024 + i * 0.008, 5), claw, [s * (0.056 - i * 0.009), 0.757 - i * 0.006, -0.135 + i * 0.036], [Math.PI, 0, 0])
+      addMesh(broken, new ConeGeometry(0.0055, 0.018 + i * 0.006, 5), claw, [s * (0.05 - i * 0.008), 0.748 - i * 0.008, -0.12 + i * 0.03])
+    }
+  }
   mergeStatic(broken)
+  markDynamic(broken)
   broken.visible = false
   markDynamic(intact)
   target.add(intact, broken)
@@ -734,27 +793,94 @@ export function createMessageBoard(library: SurfaceLibrary): PropModel {
   return { object, target, setCorrupted }
 }
 
-/** 補修した路面のひび。長さは Z 方向、原点は路面の中央。ANM-41 では裂けて、底の火が見える。 */
-export function createRoadCrack(): PropModel {
+/** 補修した路面のひび。長さは Z 方向、原点は路面の中央。ANM-41 では舗装を押し上げて裂け、底の火が見える。 */
+export function createRoadCrack(library: SurfaceLibrary): PropModel {
   const object = markDynamic(new Group())
   const target = new Group()
-  const spine = [[0.05, -1.6], [-0.12, -1.15], [0.1, -0.75], [-0.05, -0.3], [0.16, 0.1], [-0.08, 0.55], [0.12, 1], [0, 1.5]] as const
-  const strip = (width: number): BufferGeometry => {
-    const shape = new Shape()
-    const half = (i: number): number => width * Math.sin((Math.PI * (i + 0.35)) / (spine.length - 0.3)) * (0.75 + (i % 2) * 0.5)
-    spine.forEach(([x, y], i) => (i === 0 ? shape.moveTo(x - half(i), y) : shape.lineTo(x - half(i), y)))
-    for (let i = spine.length - 1; i >= 0; i--) shape.lineTo(spine[i][0] + half(i) * 0.9, spine[i][1])
-    return new ShapeGeometry(shape).rotateX(-Math.PI / 2)
-  }
-  const flat = (parent: Group, geometry: BufferGeometry, material: Material, y: number): void => {
+  const random = createRandom(41)
+  const steps = 56
+  const drift = createRelief(41)
+  // ひびの芯。大きくうねりながら、細かく折れ曲がる
+  const spine = Array.from({ length: steps + 1 }, (_, i) => ({
+    x: 0.12 * drift(i * 0.11, 3.5) + 0.06 * drift(i * 0.42, 9.5) + (random() - 0.5) * 0.03,
+    z: 1.6 - (i / steps) * 3.15,
+    rough: random(),
+  }))
+  const at = (v: number): (typeof spine)[number] => spine[Math.round(v * steps)]
+  const flat = (parent: Group, geometry: BufferGeometry, material: Material, y = 0): void => {
     addMesh(parent, geometry, material, [0, y, 0]).castShadow = false
   }
-  const sealed = markDynamic(new Group())
-  flat(sealed, strip(0.03), new MeshBasicNodeMaterial({ color: 0x050505 }), 0.012)
-  const open = markDynamic(new Group())
-  flat(open, strip(0.38), new MeshStandardNodeMaterial({ color: 0x080606, roughness: 1 }), 0.012)
-  flat(open, strip(0.27), glow(0xc42408, 2.2), 0.018)
-  flat(open, strip(0.12), glow(0xff8a2a, 5), 0.024)
+  /** 折れ線に沿った細い帯。先へ行くほど細くなる */
+  const ribbon = (nodes: readonly { x: number; z: number; rough: number }[], width: number, taper: boolean): BufferGeometry =>
+    sheet(1, nodes.length - 1, [0.1, 3], 1, (u, v) => {
+      const { x, z, rough } = nodes[Math.round(v * (nodes.length - 1))]
+      const half = width * (0.45 + rough) * (taper ? 1 - v * 0.9 : 0.25 + 0.75 * Math.sin(Math.PI * v) ** 0.5)
+      return [x + (u - 0.5) * 2 * half, 0, z]
+    })
+  const branches = [[8, 1, 0.42], [17, -1, 0.38], [26, 1, 0.46], [35, -1, 0.44], [45, 1, 0.34]].map(([from, side, length]) => {
+    const { x, z } = spine[from]
+    return Array.from({ length: 9 }, (_, i) => ({ x: x + side * length * (i / 8) * 0.8, z: z - (i / 8) * length * 0.75 + (i ? (random() - 0.5) * 0.07 : 0), rough: random() }))
+  })
+
+  // 普段: 溝へ流し込んだ補修材。つやを付けると、作業灯を映して白く光る
+  const sealed = new Group()
+  const tar = new MeshStandardNodeMaterial({ color: 0x08080a, roughness: 1 })
+  flat(sealed, ribbon(spine, 0.022, false), tar, 0.012)
+  for (const branch of branches) flat(sealed, ribbon(branch, 0.011, true), tar, 0.0115)
+  mergeStatic(sealed)
+  markDynamic(sealed)
+
+  const open = new Group()
+  const asphalt = library.material('asphalt', 0x6e6c6c)
+  const fire = new MeshBasicNodeMaterial({ vertexColors: true })
+  // 焦げた縁から、赤く灼けた壁、橙に煮える底へ
+  const ramp = ([[0, 0.006, 0.004, 0.004], [0.3, 0.1, 0.008, 0.003], [0.6, 0.85, 0.09, 0.012], [0.85, 1.9, 0.5, 0.06], [1, 2.6, 1.15, 0.24]] as const)
+  const heatColor = (heat: number): Color => {
+    const k = Math.max(1, ramp.findIndex(([stop]) => stop >= clamp01(heat)))
+    const [[a, ...from], [b, ...to]] = [ramp[k - 1], ramp[k]]
+    const t = (clamp01(heat) - a) / (b - a)
+    return new Color().setRGB(from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t, from[2] + (to[2] - from[2]) * t)
+  }
+  const half = (v: number): number => (0.03 + 0.19 * Math.sin(Math.PI * v) ** 0.7) * (1 + 0.45 * drift(v * 16, 60) + 0.25 * (at(v).rough - 0.5)) * Math.min(1, Math.min(v, 1 - v) * 14 + 0.05)
+  const lift = (v: number, side: number): number => 0.075 * Math.sin(Math.PI * v) ** 0.8 * (0.45 + 0.75 * clamp01(0.5 + drift(v * 9, side * 7 + 20)) + 0.25 * at(v).rough)
+  const boil = createRelief(77)
+  const floor = sheet(10, steps, [0.4, 3], 1, (u, v) => [at(v).x + (u * 2 - 1) * half(v), 0.014, at(v).z])
+  flat(open, tinted(floor, (x, _, z) => {
+    const v = (1.6 - z) / 3.15
+    const { x: middle } = at(clamp01(v))
+    const edge = Math.abs(x - middle) / Math.max(half(clamp01(v)), 0.01)
+    // 表面に浮いた黒い殻の隙間から、明るい所がのぞく
+    return heatColor(0.84 - edge * 0.36 + 0.75 * boil(x * 15, z * 11) - 0.2 * Math.abs(boil(x * 34, z * 26)))
+  }), fire)
+  for (const side of [-1, 1]) {
+    // 内側の壁。底に近いほど灼けている
+    const wall = sheet(3, steps, [0.1, 3], 1, (u, v) => {
+      const up = side < 0 ? 1 - u : u
+      return [at(v).x + side * (half(v) - 0.012 * up), 0.014 + up * lift(v, side), at(v).z]
+    })
+    flat(open, tinted(wall, (x, y, z) => heatColor(0.78 - y * 7 + 0.22 * boil(x * 20, z * 15))), fire)
+    // 押し上げられた舗装。割れ口が高く、外へ向かって路面へ下りる
+    flat(open, sheet(5, steps, [0.34, 3.1], 1.2, (u, v) => {
+      const out = side < 0 ? 1 - u : u
+      const reach = (0.1 + 0.17 * Math.sin(Math.PI * v)) * (1 + 0.5 * drift(v * 11, side * 9 + 40) + 0.12 * (at(v).rough - 0.5))
+      const ripple = out > 0 && out < 1 ? 0.012 * drift(v * 40, out * 9 + side * 5) : 0
+      return [at(v).x + side * (half(v) - 0.012 + out * reach), 0.012 + lift(v, side) * (1 - out) ** 1.4 + ripple * Math.sin(Math.PI * v), at(v).z]
+    }), asphalt)
+  }
+  for (const branch of branches) flat(open, ribbon(branch, 0.02, true), tar, 0.0115)
+  // 剥がれて散った舗装のかけら
+  for (let i = 0; i < 22; i++) {
+    const v = 0.1 + random() * 0.8
+    const side = random() < 0.5 ? -1 : 1
+    const size = 0.018 + random() ** 2 * 0.055
+    const chunk = new DodecahedronGeometry(size, 0).scale(1, 0.6, 0.85)
+    flat(open, chunk, asphalt)
+    const piece = open.children[open.children.length - 1]
+    piece.position.set(at(v).x + side * (half(v) + 0.05 + random() * 0.15), 0.012 + size * 0.5, at(v).z)
+    piece.rotation.set(random(), random() * 6, random())
+  }
+  mergeStatic(open)
+  markDynamic(open)
   open.visible = false
   target.add(sealed, open)
   object.add(target)
@@ -770,7 +896,7 @@ export function createRoadCrack(): PropModel {
 
 /** お辞儀をする作業員を描いた工事看板。正面は +Z、原点は足元。ANM-42 では絵の作業員がおらず、足跡だけが下へ続く。 */
 export function createApologySign(library: SurfaceLibrary): PropModel {
-  const object = markDynamic(new Group())
+  const object = new Group()
   const target = new Group()
   target.position.y = 1.15
   const paint = (left: boolean): MeshStandardNodeMaterial => {
@@ -788,36 +914,85 @@ export function createApologySign(library: SurfaceLibrary): PropModel {
       ctx.font = `800 58px ${JP_FONT}`
       ctx.fillText('ご協力願います', w / 2, h - 64, w - 40)
       if (left) {
-        ctx.fillStyle = '#2a1712'
-        for (let i = 0; i < 5; i++) {
-          ctx.beginPath()
-          ctx.ellipse(w / 2 + (i % 2 ? 42 : -42), 300 + i * 92, 24, 40, i % 2 ? 0.15 : -0.15, 0, Math.PI * 2)
-          ctx.fill()
+        // 泥の付いた長靴の跡。立っていた所から、看板の下へ歩いて出ていく
+        const print = (x: number, y: number, turn: number, fade: number): void => {
+          ctx.save()
+          ctx.translate(x, y)
+          ctx.rotate(turn)
+          ctx.fillStyle = `rgba(42, 24, 16, ${fade})`
+          for (const [dy, rx, ry] of [[-34, 23, 22], [-12, 22, 26], [30, 18, 21]] as const) {
+            ctx.beginPath()
+            ctx.ellipse(0, -dy, rx, ry, 0, 0, Math.PI * 2)
+            ctx.fill()
+          }
+          // 靴底の溝
+          ctx.fillStyle = 'rgba(242, 241, 234, 0.75)'
+          for (const dy of [-34, -20, -6, 8, 22, 36, 48]) ctx.fillRect(-17, dy, 34, 4)
+          ctx.restore()
         }
+        for (let i = 0; i < 5; i++) print(w / 2 + (i % 2 ? 46 : -46), 282 + i * 96, i % 2 ? -0.13 : 0.13, 0.62 + i * 0.09)
         return
       }
-      // 腰から頭を下げた作業員
+      // ヘルメットを下げて詫びる作業員
+      const shape = (style: string, path: () => void): void => {
+        ctx.fillStyle = style
+        ctx.beginPath()
+        path()
+        ctx.fill()
+      }
+      const x = w / 2
+      for (const s of [-1, 1]) {
+        shape('#1b3f70', () => ctx.roundRect(x + (s > 0 ? 6 : -62), 480, 56, 118, 8))
+        shape('#22262b', () => ctx.roundRect(x + (s > 0 ? 2 : -70), 582, 68, 34, [12, 12, 4, 4]))
+      }
+      shape('#1f5fa8', () => {
+        ctx.moveTo(x - 62, 344)
+        ctx.quadraticCurveTo(x - 104, 352, x - 104, 400)
+        ctx.lineTo(x - 82, 500)
+        ctx.lineTo(x + 82, 500)
+        ctx.lineTo(x + 104, 400)
+        ctx.quadraticCurveTo(x + 104, 352, x + 62, 344)
+      })
+      // 反射の帯が付いたベストと、前で重ねた手
+      shape('#e2782a', () => ctx.roundRect(x - 66, 346, 132, 146, 10))
+      shape('#f0ead2', () => {
+        ctx.rect(x - 66, 436, 132, 18)
+        ctx.rect(x - 46, 346, 18, 146)
+        ctx.rect(x + 28, 346, 18, 146)
+      })
       ctx.lineCap = 'round'
-      ctx.strokeStyle = '#1f5fa8'
-      ctx.lineWidth = 74
+      ctx.lineJoin = 'round'
+      ctx.strokeStyle = '#1a5190'
+      ctx.lineWidth = 36
+      for (const s of [-1, 1]) {
+        ctx.beginPath()
+        ctx.moveTo(x + s * 84, 382)
+        ctx.lineTo(x + s * 80, 456)
+        ctx.lineTo(x + s * 22, 498)
+        ctx.stroke()
+      }
+      shape('#f4f1e8', () => ctx.ellipse(x, 502, 30, 20, 0, 0, Math.PI * 2))
+      shape('#e8b890', () => ctx.ellipse(x, 312, 54, 50, 0, 0, Math.PI * 2))
+      ctx.strokeStyle = '#4a2f22'
+      ctx.lineWidth = 6
+      for (const s of [-1, 1]) {
+        ctx.beginPath()
+        ctx.arc(x + s * 21, 312, 10, Math.PI * 0.1, Math.PI * 0.9)
+        ctx.stroke()
+      }
       ctx.beginPath()
-      ctx.moveTo(300, 590)
-      ctx.lineTo(300, 440)
-      ctx.lineTo(215, 335)
+      ctx.moveTo(x - 9, 342)
+      ctx.lineTo(x + 9, 342)
       ctx.stroke()
-      ctx.lineWidth = 32
-      ctx.beginPath()
-      ctx.moveTo(228, 370)
-      ctx.lineTo(236, 500)
-      ctx.stroke()
-      ctx.fillStyle = '#e8b890'
-      ctx.beginPath()
-      ctx.arc(162, 316, 50, 0, Math.PI * 2)
-      ctx.fill()
-      ctx.fillStyle = '#e0a020'
-      ctx.beginPath()
-      ctx.arc(152, 304, 60, Math.PI * 0.62, Math.PI * 1.72)
-      ctx.fill()
+      shape('#f0b41e', () => {
+        ctx.moveTo(x - 72, 292)
+        ctx.bezierCurveTo(x - 74, 190, x + 74, 190, x + 72, 292)
+      })
+      shape('#d99a12', () => ctx.roundRect(x - 82, 282, 164, 20, 10))
+      shape('#1d8a4c', () => {
+        ctx.rect(x - 8, 226, 16, 44)
+        ctx.rect(x - 22, 240, 44, 16)
+      })
     })
     return new MeshStandardNodeMaterial({ map: picture, color: 0x9a9a9a, roughness: 0.6 })
   }
@@ -825,13 +1000,19 @@ export function createApologySign(library: SurfaceLibrary): PropModel {
   addMesh(target, worldBox(1.04, 1.54, 0.04), steel)
   const setCorrupted = addSwappable(target, new PlaneGeometry(1, 1.5), [paint(false), paint(true)], [0, 0, 0.026])
   mergeStatic(target)
-  object.add(target)
-  for (const x of [-0.42, 0.42]) {
-    addMesh(object, worldBox(0.04, 0.42, 0.04), steel, [x, 0.21, 0])
-    addMesh(object, worldBox(0.05, 0.05, 0.6), steel, [x, 0.03, 0])
+  // 縁の枠と蝶ねじ、後ろへ開く脚
+  for (const s of [-1, 1]) {
+    addRod(target, [s * 0.52, -0.77, 0.012], [s * 0.52, 0.77, 0.012], 0.016, steel, 8)
+    addRod(target, [-0.52, s * 0.77, 0.012], [0.52, s * 0.77, 0.012], 0.016, steel, 8)
+    addMesh(object, new CylinderGeometry(0.03, 0.03, 0.02, 10), steel, [s * 0.42, 0.45, 0.02], [Math.PI / 2, 0, 0])
+    addRod(object, [s * 0.42, 0.5, 0], [s * 0.42, 0.02, 0.24], 0.017, steel, 8)
+    addRod(object, [s * 0.42, 1.2, -0.03], [s * 0.42, 0.02, -0.34], 0.017, steel, 8)
+    addRod(object, [s * 0.42, 0.14, 0.18], [s * 0.42, 0.14, -0.31], 0.01, steel, 6)
   }
+  addMesh(object, roundedBox([0.7, 0.09, 0.2], 0.03), library.material('canvas', 0xb8b09a), [0, 0.05, -0.28])
   mergeStatic(object)
-  return { object, target, setCorrupted }
+  object.add(target)
+  return { object: markDynamic(object), target, setCorrupted }
 }
 
 /** 近づいてくる異変。seconds は現れてからの秒数で、null なら姿を消す。 */
@@ -846,51 +1027,148 @@ export function createStreetVision(library: SurfaceLibrary): PropModel {
   const object = markDynamic(new Group())
   const target = new Group()
   const [width, height] = [14, 8]
-  const advert = createPicture(896, 512, 21, (ctx, w, h) => {
-    ctx.fillStyle = '#0d3f86'
+  // 画面の下端は、手前のビルに隠れる。文字や人は、上から8割の高さまでに収める
+  const advert = createPicture(896, 512, 21, (ctx, w, h, random) => {
+    const dusk = ctx.createLinearGradient(0, 0, 0, h * 0.7)
+    dusk.addColorStop(0, '#0a2c66')
+    dusk.addColorStop(0.7, '#2f63a4')
+    dusk.addColorStop(1, '#7f8fb4')
+    ctx.fillStyle = dusk
     ctx.fillRect(0, 0, w, h)
-    ctx.fillStyle = '#e9b93a'
-    ctx.fillRect(0, h * 0.7, w, h * 0.3)
+    // 雪の山並み。奥ほど淡い
+    for (const [base, rise, tone, snow] of [[0.6, 0.3, '#48689a', '#93a9c8'], [0.7, 0.22, '#23406e', '#b9c8dc']] as const) {
+      const peaks = Array.from({ length: 15 }, (_, i) => [(i / 14) * w, h * (base - (i % 2 ? rise : rise * 0.35) * (0.55 + random() * 0.6))] as const)
+      ctx.fillStyle = tone
+      ctx.beginPath()
+      ctx.moveTo(0, h)
+      for (const [x, y] of peaks) ctx.lineTo(x, y)
+      ctx.lineTo(w, h)
+      ctx.fill()
+      ctx.fillStyle = snow
+      for (const [i, [x, y]] of peaks.entries()) {
+        if (i % 2 === 0) continue
+        ctx.beginPath()
+        ctx.moveTo(x, y)
+        ctx.lineTo(x + 30, y + 42)
+        ctx.lineTo(x + 9, y + 32)
+        ctx.lineTo(x - 5, y + 50)
+        ctx.lineTo(x - 28, y + 40)
+        ctx.fill()
+      }
+    }
+    // 湯けむりの立つ露天の湯
+    ctx.fillStyle = '#3f8f9c'
+    ctx.fillRect(0, h * 0.84, w, h * 0.16)
+    for (let i = 0; i < 26; i++) {
+      const [x, y, r] = [random() * w, h * (0.7 + random() * 0.2), 40 + random() * 60]
+      const steam = ctx.createRadialGradient(x, y, 2, x, y, r)
+      steam.addColorStop(0, 'rgba(214, 226, 236, 0.2)')
+      steam.addColorStop(1, 'rgba(214, 226, 236, 0)')
+      ctx.fillStyle = steam
+      ctx.fillRect(x - r, y - r, r * 2, r * 2)
+    }
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.fillStyle = '#ffffff'
-    ctx.font = `900 190px ${JP_FONT}`
-    ctx.fillText('冬の旅', w / 2, h * 0.36)
+    ctx.fillStyle = '#e8edf2'
+    ctx.font = `900 178px ${JP_FONT}`
+    ctx.fillText('冬の旅', w / 2, h * 0.27)
+    ctx.fillStyle = '#d9a531'
+    ctx.fillRect(w * 0.12, h * 0.535, w * 0.76, h * 0.215)
     ctx.fillStyle = '#17284a'
-    ctx.font = `900 96px ${JP_FONT}`
-    ctx.fillText('温泉へ行こう', w / 2, h * 0.86)
+    ctx.font = `900 92px ${JP_FONT}`
+    ctx.fillText('温泉へ行こう', w / 2, h * 0.65)
   })
-  // 後ろから見た自室: 左に電気スタンド、正面にテレビ、手前に観ている人の頭
+  // 後ろから見た自室: 左にベッドと電気スタンド、正面にニュースの映るテレビ、右に窓、手前に観ている人の頭
   const room = createPicture(896, 512, 22, (ctx, w, h) => {
-    ctx.fillStyle = '#0b0d14'
-    ctx.fillRect(0, 0, w, h)
-    const lamp = ctx.createRadialGradient(130, 190, 10, 130, 190, 250)
-    lamp.addColorStop(0, '#ffca86')
-    lamp.addColorStop(0.25, '#a4602a')
-    lamp.addColorStop(1, 'rgba(60, 30, 10, 0)')
-    ctx.fillStyle = lamp
-    ctx.fillRect(0, 0, w, h)
-    ctx.fillStyle = '#ffe2b0'
-    ctx.fillRect(95, 150, 74, 70)
-    const light = ctx.createRadialGradient(w / 2, 210, 80, w / 2, 210, 420)
-    light.addColorStop(0, 'rgba(130, 170, 235, 0.75)')
-    light.addColorStop(1, 'rgba(30, 50, 90, 0)')
-    ctx.fillStyle = light
-    ctx.fillRect(0, 0, w, h)
-    ctx.fillStyle = '#d4e4ff'
-    ctx.fillRect(w / 2 - 190, 80, 380, 214)
-    ctx.fillStyle = '#1e4ea0'
-    ctx.fillRect(w / 2 - 190, 236, 380, 30)
-    ctx.fillStyle = '#28406e'
-    ctx.fillRect(w / 2 + 40, 118, 130, 100)
-    ctx.fillStyle = '#020203'
+    const halo = (x: number, y: number, r: number, stops: readonly (readonly [number, string])[]): void => {
+      const gradient = ctx.createRadialGradient(x, y, 4, x, y, r)
+      for (const [stop, tone] of stops) gradient.addColorStop(stop, tone)
+      ctx.fillStyle = gradient
+      ctx.fillRect(0, 0, w, h)
+    }
+    const box = (tone: string, x: number, y: number, bw: number, bh: number): void => {
+      ctx.fillStyle = tone
+      ctx.fillRect(x, y, bw, bh)
+    }
+    box('#12141c', 0, 0, w, h)
+    box('#0a0b10', 0, 330, w, h)
+    // 窓とカーテン
+    box('#1a2740', 716, 40, 122, 200)
+    box('#0a0d14', 774, 40, 6, 200)
+    for (const [x, at] of [[726, 150], [748, 120], [800, 165]] as const) box('#26334a', x, at, 18, 240 - at)
+    box('#c79a54', 804, 178, 6, 8)
+    for (let i = 0; i < 5; i++) {
+      box(i % 2 ? '#1d2a4a' : '#141d36', 684 + i * 9, 26, 9, 250)
+      box(i % 2 ? '#1d2a4a' : '#141d36', 834 + i * 9, 26, 9, 250)
+    }
+    halo(132, 176, 270, [[0, 'rgba(255, 196, 120, 0.85)'], [0.25, 'rgba(180, 104, 46, 0.55)'], [1, 'rgba(60, 30, 10, 0)']])
+    halo(w / 2, 180, 400, [[0, 'rgba(120, 160, 228, 0.7)'], [0.5, 'rgba(60, 92, 160, 0.3)'], [1, 'rgba(30, 50, 90, 0)']])
+    // 電気スタンド・ベッド
+    ctx.fillStyle = '#ffdca4'
     ctx.beginPath()
-    ctx.arc(w / 2 - 30, 300, 74, 0, Math.PI * 2)
-    ctx.ellipse(w / 2 - 30, h + 20, 190, 168, 0, 0, Math.PI * 2)
+    ctx.moveTo(108, 132)
+    ctx.lineTo(156, 132)
+    ctx.lineTo(176, 200)
+    ctx.lineTo(88, 200)
     ctx.fill()
+    box('#2a1c10', 129, 200, 6, 150)
+    ctx.fillStyle = '#39476a'
+    ctx.beginPath()
+    ctx.moveTo(0, 312)
+    ctx.quadraticCurveTo(110, 286, 214, 322)
+    ctx.lineTo(250, 420)
+    ctx.lineTo(0, 440)
+    ctx.fill()
+    // スピーカーと、ニュースを映すテレビ
+    for (const x of [212, 640]) {
+      box('#07080b', x, 196, 44, 98)
+      ctx.strokeStyle = '#333a48'
+      ctx.lineWidth = 3
+      ctx.beginPath()
+      ctx.arc(x + 22, 256, 15, 0, Math.PI * 2)
+      ctx.stroke()
+    }
+    box('#050608', 262, 62, 372, 226)
+    box('#33507e', 272, 72, 352, 206)
+    box('#1a2746', 272, 72, 352, 112)
+    for (const [i, tall] of [40, 66, 52, 84, 46, 70].entries()) box('#0e1830', 282 + i * 32, 184 - tall, 24, tall)
+    box('#6f86b4', 492, 92, 118, 92)
+    ctx.fillStyle = '#1a1e2c'
+    ctx.beginPath()
+    ctx.arc(551, 126, 15, 0, Math.PI * 2)
+    ctx.ellipse(551, 184, 36, 42, 0, Math.PI, Math.PI * 2)
+    ctx.fill()
+    box('#1c4aa6', 272, 190, 352, 32)
+    box('#c9d2dc', 286, 199, 190, 13)
+    box('#c4cbd4', 272, 222, 352, 40)
+    box('#59616c', 288, 236, 260, 9)
+    box('#a8202a', 272, 262, 54, 16)
+    box('#0b0c10', 190, 290, 520, 18)
+    // 観ている人。髪と肩の輪郭にだけ、テレビの光が回り込む
+    const person = (grow: number): void => {
+      ctx.beginPath()
+      ctx.ellipse(430, 306, 58 + grow, 70 + grow, 0, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.beginPath()
+      ctx.moveTo(250 - grow, h)
+      ctx.bezierCurveTo(258 - grow, 420 - grow, 330, 398 - grow, 396, 384 - grow)
+      ctx.lineTo(464, 384 - grow)
+      ctx.bezierCurveTo(530, 398 - grow, 602 + grow, 420 - grow, 610 + grow, h)
+      ctx.fill()
+    }
+    ctx.fillStyle = '#5f7fb8'
+    person(3.5)
+    ctx.fillStyle = '#030304'
+    person(0)
   })
-  addMesh(target, worldBox(width + 0.8, height + 0.8, 0.6), library.material('paintedMetal', 0x1d2023, 0.4), [0, 0, -0.35])
+  const rim = library.material('paintedMetal', 0x1d2023, 0.4)
+  addMesh(target, worldBox(width + 0.8, height + 0.8, 0.6), rim, [0, 0, -0.35])
   const setCorrupted = addSwappable(target, new PlaneGeometry(width, height), [glow(0xffffff, 1.1, advert), glow(0xffffff, 1.3, room)])
+  // 表示器の継ぎ目が見える縁と、放熱の溝
+  for (const s of [-1, 1]) {
+    addMesh(target, worldBox(width + 0.8, 0.24, 0.16), rim, [0, s * (height / 2 + 0.2), 0.02])
+    addMesh(target, worldBox(0.24, height + 0.8, 0.16), rim, [s * (width / 2 + 0.2), 0, 0.02])
+  }
   mergeStatic(target)
   object.add(target)
   return { object, target, setCorrupted }
@@ -903,32 +1181,74 @@ export function createOfficeFront(width: number, height: number): PropModel {
   const [columns, floors] = [6, Math.floor(height / 3.6)]
   const paint = (crowded: boolean): MeshStandardNodeMaterial => {
     const picture = createPicture(1024, 1024, 23, (ctx, w, h, random) => {
-      ctx.fillStyle = '#101216'
+      ctx.fillStyle = '#14161a'
       ctx.fillRect(0, 0, w, h)
       const [cw, ch] = [w / columns, h / floors]
       for (let floor = 0; floor < floors; floor++) {
+        // 階ごとの目地
+        ctx.fillStyle = '#0b0c0f'
+        ctx.fillRect(0, floor * ch, w, 4)
         for (let column = 0; column < columns; column++) {
-          const lit = random() < 0.42
-          const warm = random() < 0.6
+          // 灯る部屋・明かりの色・部屋の様子は、正常な絵と異変の絵で同じにする
+          const [lamp, tone, blind, stature] = [random(), random(), random(), random()]
           const [x, y] = [(column + 0.14) * cw, (floor + 0.2) * ch]
           const [ww, wh] = [cw * 0.72, ch * 0.62]
-          ctx.fillStyle = lit || crowded ? (warm ? '#f0c06c' : '#dfe8f4') : '#07080b'
-          ctx.fillRect(x, y, ww, wh)
-          if (crowded) {
-            ctx.fillStyle = '#040405'
-            ctx.beginPath()
-            ctx.ellipse(x + ww / 2, y + wh * 0.34, wh * 0.15, wh * 0.19, 0, 0, Math.PI * 2)
-            ctx.fill()
-            ctx.beginPath()
-            ctx.ellipse(x + ww / 2, y + wh, wh * 0.36, wh * 0.5, 0, Math.PI, Math.PI * 2)
-            ctx.fill()
-          } else if (lit) {
-            // 半分下ろしたブラインドと、窓の桟
-            ctx.fillStyle = 'rgba(20, 20, 24, 0.4)'
-            ctx.fillRect(x, y, ww, wh * random() * 0.6)
+          ctx.fillStyle = '#0b0c0f'
+          ctx.fillRect(column * cw, floor * ch, 3, ch)
+          ctx.fillStyle = '#1e2126'
+          ctx.fillRect(x - 5, y + wh, ww + 10, 6)
+          ctx.save()
+          ctx.beginPath()
+          ctx.rect(x, y, ww, wh)
+          ctx.clip()
+          if (lamp < 0.42 || crowded) {
+            // 天井の灯から下へ暗くなる部屋。奥に棚、手前に机とモニター
+            const [near, far] = tone < 0.6 ? ['#a67f42', '#4a3719'] : ['#8fa0ac', '#3a444c']
+            const light = ctx.createLinearGradient(0, y, 0, y + wh)
+            light.addColorStop(0, near)
+            light.addColorStop(1, far)
+            ctx.fillStyle = light
+            ctx.fillRect(x, y, ww, wh)
+            ctx.fillStyle = tone < 0.6 ? '#dcb876' : '#c6d4dd'
+            for (const at of [0.1, 0.42, 0.78]) ctx.fillRect(x + ww * at, y + 7, ww * 0.17, 5)
+            ctx.fillStyle = 'rgba(16, 15, 16, 0.55)'
+            ctx.fillRect(x + ww * (0.06 + tone * 0.5), y + wh * 0.32, ww * 0.2, wh * 0.4)
+            ctx.fillStyle = '#14130f'
+            ctx.fillRect(x, y + wh * 0.8, ww, wh * 0.2)
+            for (const at of [0.12, 0.52, 0.84]) ctx.fillRect(x + ww * at, y + wh * 0.63, ww * 0.1, wh * 0.13)
+            if (crowded) {
+              // 窓際に立ち、腕を下ろしてこちらを向く人
+              const [cx, top] = [x + ww * 0.36, y + wh * (0.1 + stature * 0.1)]
+              const size = (y + wh - top) / 90
+              ctx.fillStyle = '#050506'
+              ctx.beginPath()
+              ctx.ellipse(cx, top + 14 * size, 10.5 * size, 14 * size, 0, 0, Math.PI * 2)
+              ctx.fill()
+              ctx.beginPath()
+              ctx.moveTo(cx - 5 * size, top + 24 * size)
+              ctx.bezierCurveTo(cx - 8 * size, top + 34 * size, cx - 27 * size, top + 30 * size, cx - 28 * size, top + 46 * size)
+              ctx.lineTo(cx - 31 * size, top + 100 * size)
+              ctx.lineTo(cx + 31 * size, top + 100 * size)
+              ctx.lineTo(cx + 28 * size, top + 46 * size)
+              ctx.bezierCurveTo(cx + 27 * size, top + 30 * size, cx + 8 * size, top + 34 * size, cx + 5 * size, top + 24 * size)
+              ctx.fill()
+            } else {
+              // 半分下ろしたブラインド
+              ctx.fillStyle = 'rgba(24, 23, 24, 0.55)'
+              for (let line = y; line < y + wh * blind * 0.6; line += 6) ctx.fillRect(x, line, ww, 4)
+            }
+          } else {
+            // 消えた部屋のガラスは、上ほど夜空を映す
+            const glass = ctx.createLinearGradient(0, y, 0, y + wh)
+            glass.addColorStop(0, '#141a24')
+            glass.addColorStop(1, '#06080b')
+            ctx.fillStyle = glass
+            ctx.fillRect(x, y, ww, wh)
           }
-          ctx.fillStyle = '#101216'
-          if (!crowded) ctx.fillRect(x + ww / 2 - 3, y, 6, wh)
+          ctx.restore()
+          // 窓の桟
+          ctx.fillStyle = '#0d0e11'
+          ctx.fillRect(x + ww * 0.72, y, 5, wh)
         }
       }
     })
@@ -1006,38 +1326,47 @@ export function createGiant(): ApproachingModel {
 
 /** ホームに立つ縦型の表示板。正面は +Z、原点は足元。ANM-46 では「本日 終了」が「次は あなた」になる。 */
 export function createPlatformDisplay(library: SurfaceLibrary): PropModel {
-  const object = markDynamic(new Group())
+  const object = new Group()
   const target = new Group()
   target.position.y = 1.3
   const paint = (top: string, bottom: string): MeshStandardNodeMaterial => {
     const picture = createPicture(512, 608, 24, (ctx, w, h) => {
       ctx.fillStyle = '#04070c'
       ctx.fillRect(0, 0, w, h)
-      ctx.fillStyle = '#123f6a'
+      // 番線の帯は、滲みに埋もれて白く飛ばないよう暗めにする
+      ctx.fillStyle = '#0b2c50'
       ctx.fillRect(0, 0, w, 84)
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
-      ctx.fillStyle = '#ffffff'
-      ctx.font = `800 58px ${JP_FONT}`
-      ctx.fillText('3番線', w / 2, 44)
-      ctx.fillStyle = '#ffb22e'
+      ctx.fillStyle = '#7f98ae'
+      ctx.font = `900 66px ${JP_FONT}`
+      ctx.fillText('3番線', w / 2, 46)
+      ctx.fillStyle = '#eda02a'
       ctx.font = `900 190px ${JP_FONT}`
       ctx.fillText(top, w / 2, 220, w - 28)
       ctx.fillText(bottom, w / 2, 456, w - 28)
     })
-    const screen = glow(0xffffff, 1.6, picture)
+    const screen = glow(0xffffff, 1.25, picture)
     screen.color.set(0x202020)
     return screen
   }
   const frame = library.material('paintedMetal', 0x23282a, 0.5)
-  addMesh(target, worldBox(1.16, 1.4, 0.16), frame)
+  // 縁の厚い筐体と、画面の上の庇・放熱の溝
+  addMesh(target, roundedBox([1.16, 1.4, 0.14], 0.03), frame, [0, 0, -0.01])
+  for (const s of [-1, 1]) {
+    addMesh(target, worldBox(0.04, 1.38, 0.04), frame, [s * 0.56, 0, 0.08])
+    addMesh(target, worldBox(1.16, 0.045, s > 0 ? 0.1 : 0.04), frame, [0, s * 0.6775, s > 0 ? 0.11 : 0.08])
+  }
   const setCorrupted = addSwappable(target, new PlaneGeometry(1.08, 1.3), [paint('本日', '終了'), paint('次は', 'あなた')], [0, 0, 0.085])
   mergeStatic(target)
-  object.add(target)
-  addMesh(object, worldBox(0.4, 0.62, 0.1), frame, [0, 0.31, 0])
-  addMesh(object, worldBox(1, 0.05, 0.5), frame, [0, 0.025, 0])
+  const steel = library.material('paintedMetal', 0x8d979b, 0.6)
+  addMesh(object, roundedBox([0.4, 0.6, 0.1], 0.02), frame, [0, 0.33, 0])
+  addMesh(object, worldBox(0.3, 0.4, 0.012), frame, [0, 0.33, 0.051])
+  addMesh(object, roundedBox([1, 0.05, 0.5], 0.015), frame, [0, 0.025, 0])
+  for (const x of [-0.42, 0.42]) for (const z of [-0.17, 0.17]) addMesh(object, new CylinderGeometry(0.022, 0.022, 0.02, 8), steel, [x, 0.055, z])
   mergeStatic(object)
-  return { object, target, setCorrupted }
+  object.add(target)
+  return { object: markDynamic(object), target, setCorrupted }
 }
 
 /** ANM-48: 線路の下から伸びて、ホームの縁を掴む腕の列。縁は X=0 で、-X 側がホーム。原点は手前の端。 */
@@ -1077,7 +1406,7 @@ export function createEdgeHands(): ApproachingModel {
 
 /** 橋の欄干に付いた河川情報の表示板。正面は +Z、原点は中央。ANM-49 では水位が「天井」になる。 */
 export function createRiverBoard(library: SurfaceLibrary): PropModel {
-  const object = markDynamic(new Group())
+  const object = new Group()
   const target = new Group()
   const [width, height] = [1.7, 1.5]
   const paint = (level: string): MeshStandardNodeMaterial => {
@@ -1086,21 +1415,31 @@ export function createRiverBoard(library: SurfaceLibrary): PropModel {
       ctx.fillRect(0, 0, w, h)
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
-      ctx.fillStyle = '#ffffff'
-      ctx.font = `900 200px ${JP_FONT}`
+      // 白い字は滲んで潰れるため、緑の字より暗く、細くする
+      ctx.fillStyle = '#8b979e'
+      ctx.font = `800 176px ${JP_FONT}`
       ctx.fillText('水位', w / 2, h * 0.27)
-      ctx.fillStyle = '#5fe08a'
+      ctx.fillStyle = '#233038'
+      ctx.fillRect(28, h * 0.505, w - 56, 6)
+      ctx.fillStyle = '#4fc479'
+      ctx.font = `900 204px ${JP_FONT}`
       ctx.fillText(level, w / 2, h * 0.75)
     })
-    const screen = glow(0xffffff, 1.3, picture)
+    const screen = glow(0xffffff, 1.05, picture)
     screen.color.set(0x202020)
     return screen
   }
-  addMesh(target, worldBox(width + 0.14, height + 0.14, 0.14), library.material('paintedMetal', 0x2b3230, 0.5), [0, 0, -0.08])
+  const casing = library.material('paintedMetal', 0x2b3230, 0.5)
+  addMesh(target, roundedBox([width + 0.14, height + 0.14, 0.14], 0.03), casing, [0, 0, -0.08])
+  for (const s of [-1, 1]) addMesh(target, worldBox(0.05, height + 0.1, 0.05), casing, [s * (width / 2 + 0.045), 0, 0.01])
+  // 雨除けの庇と、欄干へ留める金具
+  addMesh(object, worldBox(width + 0.2, 0.03, 0.26), casing, [0, height / 2 + 0.075, 0.03], [0.12, 0, 0])
+  for (const x of [-0.55, 0.55]) addMesh(object, worldBox(0.07, height + 0.3, 0.05), library.material('paintedMetal', 0x8d979b, 0.6), [x, -0.1, -0.18])
   const setCorrupted = addSwappable(target, new PlaneGeometry(width, height), [paint('平常'), paint('天井')])
   mergeStatic(target)
+  mergeStatic(object)
   object.add(target)
-  return { object, target, setCorrupted }
+  return { object: markDynamic(object), target, setCorrupted }
 }
 
 /** ANM-50: 川の中から、胸の高さまで静かに立ち上がる濡れた人の列。原点は水面。 */
@@ -1240,13 +1579,33 @@ export function createPopulationSign(library: SurfaceLibrary): PropModel {
 
 /** 笑顔のアドバルーンと、歳末セールの垂れ幕。正面は +Z、原点は気球の中心。ANM-53 では目と口が裂けたように開く。 */
 export function createAdBalloon(library: SurfaceLibrary, radius: number): PropModel {
-  const object = markDynamic(new Group())
+  const object = new Group()
   const target = new Group()
   // 球の絵は、左から 1/4 の位置が正面になる
   const paint = (corrupted: boolean): MeshStandardNodeMaterial => {
     const picture = createPicture(2048, 1024, 29, (ctx, w, h) => {
-      ctx.fillStyle = '#f2b21c'
+      // 縫い合わせた布の色むらと、下へ向かう陰り
+      for (let i = 0; i < 16; i++) {
+        ctx.fillStyle = ['#f2b21c', '#eaa816', '#f0ae1e', '#e6a315'][i % 4]
+        ctx.fillRect((i * w) / 16, 0, w / 16 + 1, h)
+        const fold = ctx.createLinearGradient((i * w) / 16, 0, ((i + 1) * w) / 16, 0)
+        fold.addColorStop(0, 'rgba(70, 34, 0, 0.32)')
+        fold.addColorStop(0.09, 'rgba(70, 34, 0, 0.06)')
+        fold.addColorStop(0.5, 'rgba(255, 236, 170, 0.1)')
+        fold.addColorStop(0.91, 'rgba(70, 34, 0, 0.06)')
+        fold.addColorStop(1, 'rgba(70, 34, 0, 0.32)')
+        ctx.fillStyle = fold
+        ctx.fillRect((i * w) / 16, 0, w / 16 + 1, h)
+      }
+      const shade = ctx.createLinearGradient(0, 0, 0, h)
+      shade.addColorStop(0, 'rgba(60, 24, 0, 0.3)')
+      shade.addColorStop(0.3, 'rgba(60, 24, 0, 0)')
+      shade.addColorStop(0.62, 'rgba(60, 24, 0, 0.06)')
+      shade.addColorStop(1, 'rgba(46, 16, 0, 0.7)')
+      ctx.fillStyle = shade
       ctx.fillRect(0, 0, w, h)
+      ctx.fillStyle = 'rgba(90, 44, 4, 0.55)'
+      ctx.fillRect(0, h * 0.8, w, 7)
       ctx.translate(w / 4, h / 2)
       ctx.fillStyle = '#0a0705'
       ctx.strokeStyle = '#0a0705'
@@ -1289,10 +1648,12 @@ export function createAdBalloon(library: SurfaceLibrary, radius: number): PropMo
       }
       ctx.restore()
     })
-    return glow(0xffffff, 0.45, picture)
+    // 縁へ向かって暗くし、平らな円に見えないようにする
+    const skin = glow(0xffffff, 0.5, picture)
+    skin.emissiveNode = materialEmissive.mul(mix(0.22, 1.05, smoothstep(0.05, 0.95, normalView.z)))
+    return skin
   }
   const setCorrupted = addSwappable(target, new SphereGeometry(radius, 48, 32), [paint(false), paint(true)])
-  object.add(target)
   const words = createPicture(192, 1024, 30, (ctx, w, h) => {
     ctx.fillStyle = '#c0201c'
     ctx.fillRect(0, 0, w, h)
@@ -1307,10 +1668,19 @@ export function createAdBalloon(library: SurfaceLibrary, radius: number): PropMo
   banner.side = DoubleSide
   addMesh(object, new PlaneGeometry(2.8, 15), banner, [0, -radius - 9.5, 0])
   const rope = library.material('paintedMetal', 0x5b6466, 0.3)
+  // 腹に回した帯から縄を集め、垂れ幕を吊る
+  addMesh(object, new CylinderGeometry(0.5, 0.34, 0.5, 16), library.material('canvas', 0xc08a18), [0, -radius - 0.12, 0])
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + 0.2
+    addRod(object, [Math.cos(a) * radius * 0.79, -radius * 0.62, Math.sin(a) * radius * 0.79], [0, -radius - 1.5, 0], 0.035, rope, 5)
+  }
   addRod(object, [0, -radius, 0], [0, -radius - 2, 0], 0.07, rope)
+  addRod(object, [-1.4, -radius - 2, 0], [1.4, -radius - 2, 0], 0.08, rope, 8)
+  for (const s of [-1, 1]) addRod(object, [0, -radius - 1.4, 0], [s * 1.35, -radius - 2, 0], 0.035, rope, 5)
   addRod(object, [0, -radius - 17, 0], [0, -radius - 36, 0], 0.07, rope)
   mergeStatic(object)
-  return { object, target, setCorrupted }
+  object.add(target)
+  return { object: markDynamic(object), target, setCorrupted }
 }
 
 // ---- 異変の起きない、現場を埋める小物 ----
@@ -1586,9 +1956,32 @@ export function createBin(library: SurfaceLibrary): Group {
 export function createSandbags(library: SurfaceLibrary): Group {
   const bags = new Group()
   const cloth = library.material('canvas', 0xb8b09a)
-  for (const [y, count] of [[0.09, 4], [0.25, 3], [0.41, 2]] as const) {
+  const cord = library.material('paintedMetal', 0x3a3428)
+  const relief = createRelief(64)
+  const random = createRandom(64)
+  let seed = 0
+  for (const [y, count] of [[0.085, 4], [0.235, 3], [0.38, 2]] as const) {
     for (let i = 0; i < count; i++) {
-      addMesh(bags, new SphereGeometry(1, 16, 10), cloth, [(i - (count - 1) / 2) * 0.42, y, (i % 2) * 0.03], [0, i * 0.2, 0]).scale.set(0.24, 0.1, 0.16)
+      const [bag, id] = [new Group(), seed++]
+      bag.position.set((i - (count - 1) / 2) * 0.43, y, (i % 2) * 0.03 + (random() - 0.5) * 0.03)
+      bag.rotation.set((random() - 0.5) * 0.06, (random() - 0.5) * 0.24 + (random() < 0.4 ? Math.PI : 0), (random() - 0.5) * 0.08)
+      bags.add(bag)
+      // 砂の詰まった四角い袋。口の側へ細くなり、上は重みで窪む
+      const body = new SphereGeometry(1, 20, 12)
+      const position = body.getAttribute('position')
+      const square = (value: number, power: number): number => Math.sign(value) * Math.abs(value) ** power
+      for (let k = 0; k < position.count; k++) {
+        const [px, py, pz] = [position.getX(k), position.getY(k), position.getZ(k)]
+        const neck = smooth(0.55, 1, px)
+        const crease = 0.012 * relief(px * 3.4 + id * 7, Math.atan2(pz, py) * 1.6) + 0.014 * neck * Math.sin(Math.atan2(pz, py) * 7 + id)
+        const sag = 0.018 * Math.max(0, py) * (1 - px * px)
+        position.setXYZ(k, square(px, 0.72) * 0.235, square(py, 0.68) * (0.092 - 0.035 * neck) - sag + crease, square(pz, 0.72) * (0.158 - 0.075 * neck) + crease)
+      }
+      body.computeVertexNormals()
+      addMesh(bag, body, cloth)
+      // 紐で縛った口と、その先の余り布
+      addMesh(bag, new CylinderGeometry(0.03, 0.026, 0.02, 8), cord, [0.236, -0.004, 0], [0, 0, Math.PI / 2])
+      addMesh(bag, new CylinderGeometry(0.05, 0.024, 0.055, 9), cloth, [0.268, -0.008, 0], [0, 0, -Math.PI / 2 - 0.25]).scale.z = 1.3
     }
   }
   return bags
@@ -1599,25 +1992,70 @@ export function createPlatformBench(library: SurfaceLibrary): Group {
   const bench = new Group()
   const steel = library.material('paintedMetal', 0x8d979b, 0.6)
   const seat = library.material('paintedMetal', 0x2f6fb0)
+  // 座面から背もたれへ1枚でつながる、樹脂の椅子。断面を横へ押し出す
+  const curve = new CatmullRomCurve3(([[0.225, 0.395], [0.2, 0.432], [0.1, 0.428], [-0.06, 0.41], [-0.16, 0.425], [-0.205, 0.5], [-0.235, 0.68], [-0.265, 0.86], [-0.275, 0.885]] as const).map(([z, y]) => new Vector3(z, y, 0)))
+  const line = curve.getPoints(16)
+  const back = line.map((point, i) => {
+    const along = line[Math.min(i + 1, line.length - 1)].clone().sub(line[Math.max(i - 1, 0)]).normalize()
+    return new Vector2(point.x + along.y * 0.014, point.y - along.x * -0.014)
+  })
+  const profile = new Shape([...line.map(({ x, y }) => new Vector2(x, y)), ...back.reverse()])
   for (let i = 0; i < 4; i++) {
     const x = (i - 1.5) * 0.5
-    addMesh(bench, worldBox(0.44, 0.05, 0.42), seat, [x, 0.42, 0])
-    addMesh(bench, worldBox(0.44, 0.42, 0.05), seat, [x, 0.68, -0.21], [-0.16, 0, 0])
+    const shell = new ExtrudeGeometry(profile, { depth: 0.41, steps: 1, bevelSize: 0.008, bevelThickness: 0.012, bevelSegments: 1 })
+    addMesh(bench, shell, seat, [x + 0.205, 0, 0], [0, -Math.PI / 2, 0])
+    addMesh(bench, worldBox(0.3, 0.02, 0.26), steel, [x, 0.395, -0.01])
   }
-  addMesh(bench, worldBox(2, 0.06, 0.08), steel, [0, 0.36, 0])
-  for (const x of [-0.8, 0.8]) addMesh(bench, worldBox(0.07, 0.36, 0.34), steel, [x, 0.18, 0])
+  // 椅子を支える梁と、2本の脚・ひじ掛け
+  addMesh(bench, roundedBox([2, 0.07, 0.09], 0.012), steel, [0, 0.355, -0.02])
+  for (const x of [-0.75, 0.75]) {
+    addMesh(bench, new CylinderGeometry(0.032, 0.038, 0.32, 14), steel, [x, 0.17, -0.02])
+    addMesh(bench, roundedBox([0.07, 0.03, 0.46], 0.01), steel, [x, 0.018, -0.02])
+  }
+  for (const x of [-1, 0, 1]) {
+    addRod(bench, [x, 0.36, -0.1], [x, 0.62, -0.12], 0.012, steel, 8)
+    addRod(bench, [x, 0.38, 0.12], [x, 0.62, 0.12], 0.012, steel, 8)
+    addMesh(bench, roundedBox([0.04, 0.022, 0.3], 0.01), steel, [x, 0.63, 0])
+  }
   return bench
 }
 
-/** 川に浮かぶカモ。正面は +Z、原点は水面。 */
-export function createDuck(library: SurfaceLibrary): Group {
+/** 川に浮かぶカモ。正面は +Z、原点は水面。fine は、大きく映る差し込み映像だけに使う細かい形。 */
+export function createDuck(fine: boolean): Group {
   const duck = new Group()
+  // 羽の模様は頂点の色で塗り、1つの材質にまとめる
+  const plumage = new MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.62 })
+  const [grey, pale, chestnut, green, black, white, bill, blue] = [0x8d8983, 0xb9b4aa, 0x3f281b, 0x0f4a30, 0x0c0c0d, 0xe4e1d8, 0xc9982a, 0x24408c].map((tone) => new Color(tone))
+  const relief = createRelief(17)
+  const detail = fine ? 2 : 1
+  const part = (geometry: BufferGeometry, tone: Parameters<typeof tinted>[1], position?: Vec3, rotation?: Vec3): void => {
+    addMesh(duck, tinted(geometry, tone), plumage, position, rotation)
+  }
   const slab = (y: number, z: number, rx: number, rz: number): Ring => ({ center: [0, y, z], rx, rz })
-  const body = library.material('fur', 0x6b5a48)
-  addMesh(duck, loft([slab(0.1, -0.3, 0.02, 0.02), slab(0.07, -0.2, 0.09, 0.06), slab(0.05, 0, 0.13, 0.1), slab(0.06, 0.16, 0.09, 0.08), slab(0.08, 0.22, 0.02, 0.02)], 0.3, 0, 16), body)
-  addMesh(duck, loft([slab(0.08, 0.14, 0.05, 0.05), slab(0.2, 0.17, 0.035, 0.035), slab(0.26, 0.19, 0.03, 0.03)], 0.3, 0, 12), body)
-  addMesh(duck, new SphereGeometry(0.06, 16, 12), library.material('fur', 0x1f4a34), [0, 0.28, 0.2])
-  addMesh(duck, new SphereGeometry(1, 10, 8), library.material('paintedMetal', 0xc99a2e), [0, 0.265, 0.28]).scale.set(0.025, 0.012, 0.05)
+  // 胴: 灰色の脇腹に細かい波模様、胸は栗色、尻は黒く、尾は白い
+  part(loft([slab(0.115, -0.312, 0.001, 0.001), slab(0.114, -0.305, 0.02, 0.008), slab(0.095, -0.25, 0.062, 0.036), slab(0.065, -0.14, 0.115, 0.085), slab(0.05, 0, 0.138, 0.105), slab(0.06, 0.12, 0.118, 0.1), slab(0.085, 0.2, 0.08, 0.078), slab(0.1, 0.232, 0.044, 0.045), slab(0.106, 0.244, 0.001, 0.001)], 0.3, 0, 16 * detail), (x, y, z) => {
+    const wave = 0.5 + 0.5 * Math.sin(z * 260 + 5 * relief(x * 20, y * 20))
+    const side = grey.clone().lerp(pale, wave * 0.6)
+    side.lerp(chestnut, smooth(0.05, 0.085, z + 0.015 * relief(x * 30, y * 30)))
+    return side.lerp(black, smooth(-0.14, -0.175, z)).lerp(white, smooth(-0.235, -0.26, z))
+  })
+  // 畳んだ翼。羽の1枚ずつに暗い縁があり、後ろ寄りに青い帯が入る
+  for (const s of [-1, 1]) {
+    part(new SphereGeometry(1, 14 * detail, 8 * detail).scale(0.034, 0.066, 0.175), (_, y, z) => {
+      const row = Math.floor((y + 0.066) / 0.026)
+      const edge = Math.abs((((z + row * 0.019) / 0.042) % 1 + 1) % 1 - 0.5) * 2
+      const feather = new Color(0x6f675c).lerp(new Color(0x37322d), smooth(0.55, 1, edge) * 0.8)
+      if (y < -0.012 && z > -0.1 && z < -0.03) return z < -0.09 || z > -0.04 ? white.clone() : blue.clone()
+      return feather.lerp(black, smooth(-0.1, -0.16, z))
+    }, [s * 0.098, 0.098, -0.05], [0.06, s * 0.2, s * 0.45])
+    part(new SphereGeometry(1, 8, 6).scale(0.0075, 0.0085, 0.0085), black, [s * 0.045, 0.312, 0.222])
+  }
+  // 尾の上で巻いた黒い羽
+  if (fine) part(new TorusGeometry(0.02, 0.006, 6, 12, Math.PI * 1.3), black, [0, 0.142, -0.262], [0, Math.PI / 2, 0])
+  part(loft([slab(0.09, 0.12, 0.085, 0.085), slab(0.14, 0.16, 0.058, 0.06), slab(0.165, 0.176, 0.049, 0.05), slab(0.17, 0.178, 0.048, 0.049), slab(0.184, 0.182, 0.045, 0.047), slab(0.189, 0.183, 0.0445, 0.046), slab(0.235, 0.19, 0.042, 0.044), slab(0.29, 0.198, 0.042, 0.046)], 0.3, 0, 12 * detail), (_, y) => (y > 0.187 ? green : y > 0.168 ? white : chestnut).clone())
+  part(new SphereGeometry(1, 14 * detail, 9 * detail).scale(0.05, 0.05, 0.062), green, [0, 0.302, 0.205])
+  // 根元が高く、先が平たいくちばし
+  part(loft([slab(0.298, 0.25, 0.02, 0.022), slab(0.29, 0.285, 0.019, 0.013), slab(0.284, 0.32, 0.022, 0.008), slab(0.282, 0.337, 0.012, 0.005)], 0.3, 0, 8 * detail), (_x, _y, z) => (z > 0.332 ? black : bill).clone())
   return duck
 }
 

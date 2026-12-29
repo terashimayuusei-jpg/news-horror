@@ -179,8 +179,8 @@ function squareOff(geometry: BufferGeometry, rings: readonly Ring[], segments: n
   return geometry
 }
 
-/** 面から生えた粗い毛。flow は毛の寝る向き。輪郭が、つるりとした線にならないようにする。 */
-function growFur(source: BufferGeometry, count: number, length: number, flow: (at: Vector3) => Vector3, random: () => number): BufferGeometry {
+/** 面から生えた粗い毛。flow は毛の寝る向き、width は毛の太さの半分（m）。輪郭が、つるりとした線にならないようにする。 */
+export function growFur(source: BufferGeometry, count: number, length: number, flow: (at: Vector3) => Vector3, random: () => number, width = 0.0026): BufferGeometry {
   const blades = new Blades()
   const index = source.getIndex()
   if (!index) throw new Error('毛を生やす形に、頂点の並びがない')
@@ -201,7 +201,7 @@ function growFur(source: BufferGeometry, count: number, length: number, flow: (a
     const heading = flow(at)
     heading.addScaledVector(normal, -heading.dot(normal)).normalize().addScaledVector(normal, 0.04 + random() * 0.1)
     heading.x += (random() - 0.5) * 0.3
-    const side = new Vector3().crossVectors(heading, normal).normalize().multiplyScalar(0.0026)
+    const side = new Vector3().crossVectors(heading, normal).normalize().multiplyScalar(width)
     const tip = at.clone().addScaledVector(heading, length * (0.6 + random() * 0.8))
     at.addScaledVector(normal, -0.002)
     blades.add([at.clone().sub(side), at.clone().add(side), tip], normal, random(), random())
