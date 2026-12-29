@@ -830,10 +830,10 @@ export function createShop(library: SurfaceLibrary, options: ShopOptions): Group
 }
 
 /** 向きを指定した点へ、二点を結ぶ円柱を置く。 */
-export function addRod(parent: Group, from: Vec3, to: Vec3, radius: number, material: MeshStandardNodeMaterial): void {
+export function addRod(parent: Group, from: Vec3, to: Vec3, radius: number, material: MeshStandardNodeMaterial, segments = 12): void {
   const a = new Vector3(...from)
   const b = new Vector3(...to)
-  const rod = addMesh(parent, new CylinderGeometry(radius, radius, a.distanceTo(b), 12), material)
+  const rod = addMesh(parent, new CylinderGeometry(radius, radius, a.distanceTo(b), segments), material)
   rod.position.copy(a).lerp(b, 0.5)
   rod.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), b.sub(a).normalize())
 }

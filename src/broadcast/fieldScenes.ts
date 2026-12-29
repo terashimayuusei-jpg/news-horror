@@ -445,7 +445,7 @@ function createShoppingStreet(library: SurfaceLibrary): FieldScene {
   place(scene, postBox.object, [-3.3, 0, -8.1], 0.5)
   // 店先を埋める小物
   place(scene, createCrates(library), [-3.35, 0, -3.6], 0.1)
-  place(scene, createTanuki(library), [3.3, 0, -7.4], -0.6)
+  place(scene, createTanuki(), [3.3, 0, -7.4], -0.6)
   place(scene, createBicycle(library, 0x2f5a8a), [3.25, 0, -12.6], 0.25)
   for (const z of [-14.6, -16.4]) place(scene, createKadomatsu(library), [3.4, 0, z])
   for (const [x, z, h] of [[-3.4, -4.9, 0.8], [-3.5, -5.4, 0.62], [3.4, -8.6, 0.85]] as const) place(scene, createPlanter(library, h), [x, 0, z])
