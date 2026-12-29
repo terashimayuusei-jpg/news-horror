@@ -10,6 +10,7 @@ import {
   MeshBasicNodeMaterial,
   MeshStandardNodeMaterial,
   PlaneGeometry,
+  type PointLight,
   Shape,
   ShapeGeometry,
   SphereGeometry,
@@ -21,6 +22,7 @@ import { color, mix, normalView, smoothstep } from 'three/tsl'
 import { ANOMALY_TIMING } from '../broadcastConfig.ts'
 import { addMesh, clamp01, glow, loft, markDynamic, mergeStatic, type Ring, smooth, type SurfaceLibrary, type Vec3, worldBox } from '../kit.ts'
 import { createPicture, type Ctx } from '../textures.ts'
+import { createLoadedShade, type ShadeModel } from './characters.ts'
 import { addRod } from './street.ts'
 
 const JP_FONT = '"Noto Sans JP", "BIZ UDPGothic", "Yu Gothic", sans-serif'
@@ -850,9 +852,8 @@ export function createWaders(library: SurfaceLibrary): ApproachingModel {
   }
 }
 
-/** ANM-51: 橋の裏に足をつけ、逆さに立つ黒い影。髪だけが水面へ垂れる。原点は足の裏。 */
-export function createHangingShade(): ApproachingModel {
-  const object = markDynamic(new Group())
+/** 外部モデルが読めないときに使う、逆さの影の仮モデル。 */
+function createPlainShade(): ShadeModel {
   const target = new Group()
   const shade = new MeshBasicNodeMaterial({ color: 0x010102 })
   // 照明に頼らず、顔の丸みだけを陰影で見せる
@@ -876,6 +877,27 @@ export function createHangingShade(): ApproachingModel {
     tube([[x, -1.9, -0.03, 0.045], [x * 1.3, -2.2, -0.02, 0.035], [x * 1.2, -2.6 - (i % 3) * 0.08, 0, 0.01]])
   }
   mergeStatic(target)
+  return {
+    object: target,
+    hang(seconds) {
+      const sway = Math.sin(seconds * 1.1)
+      target.rotation.set(0, sway * 0.35, sway * 0.03)
+    },
+    walk() {},
+    stare() {},
+  }
+}
+
+/** ANM-51 の映像と結末で共有する、逆さの影。light は、目の前に映すときに顔を照らす灯。 */
+export const createShade = (light?: PointLight): ShadeModel => createLoadedShade(light) ?? createPlainShade()
+
+/** ANM-51: 橋の裏に足をつけ、逆さに立つ黒い影。髪だけが水面へ垂れる。原点は足の裏。 */
+export function createHangingShade(): ApproachingModel {
+  const object = markDynamic(new Group())
+  const target = new Group()
+  const shade = createShade()
+  shade.object.scale.setScalar(1.07)
+  target.add(shade.object)
   object.add(target)
   return {
     object,
@@ -883,9 +905,8 @@ export function createHangingShade(): ApproachingModel {
     update(seconds) {
       object.visible = seconds !== null
       if (seconds === null) return
-      const sway = Math.sin(seconds * 1.1)
       target.position.y = 2 * (1 - smooth(0, ANOMALY_TIMING.hangSeconds, seconds))
-      target.rotation.set(0, sway * 0.35, sway * 0.03)
+      shade.hang(seconds)
     },
   }
 }

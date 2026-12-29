@@ -1153,7 +1153,9 @@ function playCeilingShade(graph: Graph): void {
   const { tone, burst } = graph
   const { steps, near, flicker, flip, flipped, blackout } = TIMELINE.ceilingShade
   // 頭の上を、裸足で歩く音。板が軋む
-  for (const [i, delay] of steps.entries()) {
+  // 姿が見えてからは、歩く足に合わせて鳴る（1歩 0.45 秒）
+  const seen = near.slice(0, -1).flatMap((at) => [at, at + 0.45, at + 0.9])
+  for (const [i, delay] of [...steps, ...seen].entries()) {
     tone({ from: 132, to: 66, attack: 0.003, seconds: 0.18, gain: 0.75, delay, pan: i % 2 ? 0.12 : -0.12 })
     burst({ filter: 'lowpass', from: 850, to: 260, attack: 0.004, seconds: 0.13, gain: 0.5, delay })
     if (i % 2) tone({ type: 'sawtooth', from: 210, to: 262, attack: 0.08, seconds: 0.26, gain: 0.05, delay: delay + 0.1, lowpass: 1500 })

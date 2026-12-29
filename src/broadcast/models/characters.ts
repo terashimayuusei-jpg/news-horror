@@ -6,31 +6,29 @@ import {
   BufferGeometry,
   Color,
   CylinderGeometry,
-  DoubleSide,
   Group,
   type Material,
   MathUtils,
   Mesh,
+  MeshBasicMaterial,
   MeshStandardMaterial,
   MeshStandardNodeMaterial,
-  type Node,
   type Object3D,
+  type PointLight,
   Quaternion,
   type Skeleton,
   SkinnedMesh,
-  SphereGeometry,
   SRGBColorSpace,
   type Texture,
   TorusGeometry,
   Vector3,
 } from 'three/webgpu'
-import { attribute, color, float, luminance, mix, normalMap, positionGeometry, smoothstep, step, texture, vec2, vec3, vec4, vertexColor } from 'three/tsl'
+import { attribute, color, float, lights, luminance, mix, normalMap, texture, vec2, vec3, vec4, vertexColor } from 'three/tsl'
 import { type GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import { bake } from '../../core/profiler.ts'
 import { ANOMALY_TIMING } from '../broadcastConfig.ts'
-import { addMesh, glow, smooth, type Vec3 } from '../kit.ts'
-import { createPicture } from '../textures.ts'
+import { addMesh, smooth, type Vec3 } from '../kit.ts'
 import type { AnchorModel, AnchorPose, FacelessModel, PedestrianModel } from './people.ts'
 
 /** 外部モデルの人物。public/ からの相対パス。どれも原点は足元、正面は +Z で、骨の初期姿勢に回転はない。 */
@@ -39,6 +37,8 @@ const FILES = {
   turningMan: 'models/turning_man.glb',
   paleFigure: 'models/pale_figure.glb',
   doorIntruder: 'models/door_intruder.glb',
+  signWorker: 'models/sign_worker.glb',
+  hangingShade: 'models/hanging_shade.glb',
 } as const
 type CharacterId = keyof typeof FILES
 
@@ -62,6 +62,13 @@ export const CHARACTERS = {
   paleAt: [0.2, -0.06, -0.36],
   /** 侵入者が1歩ずつ左右の足を出して進む距離（m） */
   intruderStride: 0.9,
+  /** 作業員が、振りかぶった姿で1度息をする秒数と、振り下ろす動きのうち、反りきるまでの秒数 */
+  workerBreath: 1.5,
+  workerWindup: 0.95,
+  /** 逆さの影が、左右の足を出して進む距離（m） */
+  shadeStride: 0.48,
+  /** 中継に映す逆さの影の、形の細かさ（m） */
+  shadeCell: 0.014,
 } as const
 
 /** キャスターのモデルを作り替えた、解説者の見た目。色は、元の模様の明暗に掛ける。 */
@@ -76,19 +83,6 @@ const COMMENTATOR = {
   jaw: 0.13,
   /** 指し棒の長さ（m） */
   stick: 0.4,
-} as const
-
-/** ANM-42 の結末の作業員の色と、上着の裾の高さ（m） */
-const WORKER = {
-  jacket: 0x33526e,
-  vest: 0xd8541a,
-  tape: 0xd9dcc8,
-  trousers: 0x33485c,
-  shirt: 0x8d8a82,
-  shoes: 0x3a3128,
-  gloves: 0xb5b0a2,
-  mask: 0x070707,
-  hem: 0.88,
 } as const
 
 const loaded = new Map<CharacterId, GLTF>()
@@ -718,110 +712,124 @@ export function createFaceRelief(): FaceRelief | null {
 
 export interface SignWorkerModel {
   object: Group
-  /** 両手首の位置（足元が原点、正面は +Z）と、うつむく角度。lit は胸の点滅灯が点いているか */
-  setPose(left: Vec3, right: Vec3, bow: number, lit: boolean): void
+  /** 重機の腕を付ける所。両手で握る位置に付いて動き、+X が左手の側、+Z が正面 */
+  grip: Object3D
+  /** ヘッドランプの位置 */
+  lamp: Object3D
+  /** seconds は振り下ろし始めてからの秒数（負の間は振りかぶっている）。lit は胸の点滅灯が点いているか */
+  setPose(seconds: number, lit: boolean): void
 }
 
-/** ANM-42 の結末の作業員。振り向く男の服を作業着に染め、軍手・ヘルメット・反射ベストを着けて、顔を黒い布で覆う。 */
-export function createLoadedSignWorker(): SignWorkerModel | null {
-  const character = createCharacter('turningMan')
+/** ANM-42 の結末の、覆面の作業員。読み込めなければ null。 */
+export function createSignWorker(): SignWorkerModel | null {
+  const character = createCharacter('signWorker')
   if (!character) return null
   const object = new Group()
   object.add(character.root)
-  const reach = { Left: createArm(character, 'Left', [1, 0.1, -0.35]), Right: createArm(character, 'Right', [-1, 0.1, -0.35]) }
-  const cloth = (tint: number): MeshStandardNodeMaterial => new MeshStandardNodeMaterial({ color: tint, roughness: 0.95 })
-  const paints: Readonly<Record<string, { tint: number; gain: number }>> = {
-    trousers: { tint: WORKER.trousers, gain: 3.4 },
-    shirt: { tint: WORKER.shirt, gain: 0.8 },
-    shoes: { tint: WORKER.shoes, gain: 2.2 },
-  }
-  for (const mesh of character.meshes) {
-    const [material] = [mesh.material].flat()
-    if (!(material instanceof MeshStandardMaterial)) continue
-    const { name } = material
-    if (name === 'coat') mesh.material = createWorkJacket(material)
-    else if (name in paints) mesh.material = dye(material, paints[name])
-    else if (name === 'skin') mesh.material = cloth(mesh.morphTargetInfluences === undefined ? WORKER.gloves : WORKER.mask)
-    else mesh.visible = false
-  }
-  // 軍手をはめた指で、腕を握り込む
-  const at = (name: string): Vector3 => character.bone(name).getWorldPosition(new Vector3())
-  for (const side of ['Left', 'Right']) {
-    for (const finger of ['Index', 'Middle', 'Ring', 'Pinky']) {
-      const direction = at(`${side}Hand${finger}2`).sub(at(`${side}Hand${finger}1`)).normalize()
-      const axis = direction.cross(new Vector3(0, 0, 1)).normalize()
-      for (let i = 1; i <= 3; i++) character.bone(`${side}Hand${finger}${i}`).quaternion.setFromAxisAngle(axis, 0.75)
-    }
-  }
-
-  // ヘルメットとヘッドランプは、頭の骨の座標に置く
-  const neck = character.pivot('Head')
-  const gear = new Group()
-  gear.position.copy(at('Head')).negate()
-  neck.add(gear)
-  const label = createPicture(1024, 512, 42, (ctx, w, h) => {
-    ctx.fillStyle = '#d9d6cc'
-    ctx.fillRect(0, 0, w, h)
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.fillStyle = '#1c6b3a'
-    ctx.fillRect(w * 0.75 - 11, h * 0.5 - 34, 22, 68)
-    ctx.fillRect(w * 0.75 - 34, h * 0.5 - 11, 68, 22)
-    ctx.font = "800 40px 'Yu Gothic', 'Hiragino Sans', sans-serif"
-    ctx.fillText('安全', w * 0.75 - 82, h * 0.5)
-    ctx.fillText('第一', w * 0.75 + 82, h * 0.5)
-    for (let i = 0; i < 90; i++) {
-      ctx.fillStyle = `rgba(52, 40, 28, ${0.08 + ((i * 37) % 23) / 70})`
-      ctx.fillRect((i * 211) % w, (i * 97) % h, 4 + ((i * 13) % 46), 1 + ((i * 7) % 4))
-    }
-  })
-  const shell = new MeshStandardMaterial({ map: label, roughness: 0.32 })
-  const dome = addMesh(gear, new SphereGeometry(1, 48, 24, 0, Math.PI * 2, 0, Math.PI * 0.53), shell, [0, 1.655, 0])
-  dome.scale.set(0.122, 0.152, 0.152)
-  const brim = addMesh(gear, new TorusGeometry(1, 0.055, 10, 56), shell, [0, 1.642, 0.012], [Math.PI / 2 + 0.06, 0, 0])
-  brim.scale.set(0.126, 0.168, 0.12)
-  const lampBody = new MeshStandardMaterial({ color: 0x17181a, roughness: 0.5 })
-  addMesh(gear, new CylinderGeometry(0.024, 0.028, 0.03, 24), lampBody, [0, 1.71, 0.152], [Math.PI / 2, 0, 0])
-  addMesh(gear, new CylinderGeometry(0.02, 0.02, 0.004, 24), glow(0xeaf2ff, 14), [0, 1.71, 0.169], [Math.PI / 2, 0, 0])
-  for (const s of [-1, 1]) {
-    const strap = addMesh(gear, new CylinderGeometry(0.004, 0.004, 0.2, 6), lampBody, [s * 0.088, 1.545, 0.045], [-0.25, 0, s * -0.22])
-    strap.castShadow = false
-  }
-
-  // 夜間作業のベストに縫い付けた、赤い点滅灯
-  const chest = character.bone('Spine2')
-  const beads = new Group()
-  beads.position.copy(at('Spine2')).negate()
-  chest.add(beads)
-  const bead = glow(0xff1c0c, 9)
-  for (const s of [-1, 1]) for (const y of [1.18, 1.25, 1.32, 1.39]) addMesh(beads, new SphereGeometry(0.0075, 12, 8), bead, [s * (0.085 - (y - 1.18) * 0.07), y, 0.112 - (y - 1.18) * 0.16])
+  const beads = character.meshes.filter(({ material }) => [material].flat()[0].name === 'led')
   return {
     object,
-    setPose(left, right, bow, lit) {
-      const upward = ([x, y, z]: Vec3): Vec3 => [x, y + 0.6, z + 0.35]
-      reach.Left(left, upward(left))
-      reach.Right(right, upward(right))
-      neck.rotation.x = bow
-      beads.visible = lit
+    grip: character.bone('ArmGrip'),
+    lamp: character.bone('HeadLamp'),
+    setPose(seconds, lit) {
+      const { workerBreath, workerWindup } = CHARACTERS
+      const swing = seconds + workerWindup
+      // 振りかぶった動きの終わりの1呼吸を繰り返し、振り下ろす動きの始まりへつなぐ
+      if (swing < 0) character.pose('Raise', 4 - MathUtils.euclideanModulo(-swing, workerBreath), false)
+      else character.pose('Swing', swing, false)
+      for (const bead of beads) bead.visible = lit
     },
   }
 }
 
-/** 作業着の上着。長いコートの裾を切り、反射材の付いたベストを重ね着した色にする。 */
-function createWorkJacket(source: MeshStandardMaterial): MeshStandardNodeMaterial {
-  const material = new MeshStandardNodeMaterial({ roughness: 0.9, normalMap: source.normalMap, normalScale: source.normalScale, side: DoubleSide, alphaTest: 0.5 })
-  if (!source.map) return material
-  const at = positionGeometry
-  const weave = luminance(texture(source.map).rgb)
-  // 肩の付け根より内側だけがベスト
-  const vest = smoothstep(0.172, 0.168, at.x.abs()).mul(step(0.9, at.y))
-  const stripe = (value: Node<'float'>, center: number, half: number): Node<'float'> => smoothstep(half, half - 0.004, value.sub(center).abs())
-  const tape = stripe(at.y, 1.0, 0.03).max(stripe(at.y, 1.13, 0.03)).max(stripe(at.x.abs(), 0.105, 0.026).mul(step(1.13, at.y))).mul(vest)
-  const base = mix(color(WORKER.jacket), color(WORKER.vest), vest).mul(weave.mul(3.6))
-  const painted = mix(base, color(WORKER.tape).mul(weave.mul(1.2).add(0.7)), tape)
-  material.colorNode = vec4(painted, step(WORKER.hem, at.y))
-  material.roughnessNode = mix(float(0.92), float(0.3), tape)
-  // 反射材は、弱い光でも白く返る
-  material.emissiveNode = color(WORKER.tape).mul(tape).mul(0.05)
-  return material
+export interface ShadeModel {
+  /** 原点は足の裏で、体は下（-Y）へ伸びる。顔は +Z を向く */
+  object: Group
+  /** ぶら下がって揺れる */
+  hang(seconds: number): void
+  /** 天井を、+Z へ歩く。walked は歩いた距離（m） */
+  walk(walked: number): void
+  /** 身をかがめて、顔を寄せる。mouth は口の開き（0〜1） */
+  stare(seconds: number, mouth: number): void
+}
+
+/** 逆さの影を描く順番。広く隠す皮膚から先に描き、裏に回る髪の計算を省く */
+const SHADE_ORDER: Readonly<Record<string, number>> = { skin: -5, eye: -5, body: -4, rag: -3, hair: -2 }
+
+/**
+ * 逆さの影の材質を、軽いものへ替える。髪は黒く沈むので、灯を計算しない。light を渡すと、体もその1灯だけを受ける
+ * （目の前に映す間、部屋の灯をすべて計算すると、それだけで1枚の時間を使い切る）
+ */
+function lightenShade(meshes: readonly Mesh[], light?: PointLight): void {
+  const made = new Map<Material, Material>()
+  const only = light ? lights([light]) : null
+  for (const mesh of meshes) {
+    const [source] = [mesh.material].flat()
+    if (!(source instanceof MeshStandardMaterial)) continue
+    const { name, map, normalMap, roughnessMap, alphaTest, side, roughness } = source
+    const shade = (): Material => {
+      if (name === 'hair') return new MeshBasicMaterial({ map, alphaTest, side, color: source.color.clone().multiplyScalar(0.12) })
+      const lit = new MeshStandardNodeMaterial({ map, normalMap, roughnessMap, alphaTest, side, roughness, color: source.color })
+      lit.lightsNode = only
+      return lit
+    }
+    const material = made.get(source) ?? shade()
+    made.set(source, material)
+    mesh.material = material
+    mesh.renderOrder = SHADE_ORDER[name] ?? -4
+  }
+}
+
+/** 遠目に映す形。cell（m）の升目ごとに頂点を1つへまとめ、潰れた三角形を省く。表情は使わない */
+function coarsen(source: BufferGeometry, cell: number): BufferGeometry {
+  const index = source.getIndex()
+  if (!index) return source
+  const position = source.getAttribute('position')
+  const cells = new Map<string, number>()
+  const kept = Array.from({ length: position.count }, (_, i) => {
+    const key = [position.getX(i), position.getY(i), position.getZ(i)].map((value) => Math.round(value / cell)).join()
+    const first = cells.get(key) ?? i
+    cells.set(key, first)
+    return first
+  })
+  const corners: number[] = []
+  for (let i = 0; i < index.count; i += 3) {
+    const [a, b, c] = [kept[index.getX(i)], kept[index.getX(i + 1)], kept[index.getX(i + 2)]]
+    if (a !== b && b !== c && c !== a) corners.push(a, b, c)
+  }
+  const coarse = new BufferGeometry()
+  for (const [name, attribute] of Object.entries(source.attributes)) coarse.setAttribute(name, attribute)
+  coarse.boundingBox = source.boundingBox
+  return coarse.setIndex(corners)
+}
+
+/** ANM-51 の、逆さに立つ黒い影。light を渡すと、画面いっぱいに映せるよう、その灯だけで照らす。読み込めなければ null。 */
+export function createLoadedShade(light?: PointLight): ShadeModel | null {
+  const character = createCharacter('hangingShade')
+  if (!character) return null
+  const object = new Group()
+  // 髪も腕も、逆さに吊るしたときに垂れる形で作られている
+  character.root.rotation.z = Math.PI
+  object.add(character.root)
+  for (const mesh of character.meshes) {
+    mesh.castShadow = false
+    // 垂れた髪は遠目の輪郭になるため、中継にはすべて映す。目の前では、半分でも足りる
+    if (light && !mesh.layers.isEnabled(0)) mesh.visible = false
+    mesh.layers.set(0)
+    // 指摘できる範囲を測るとき、全頂点を骨で動かして数えると一瞬止まるため、元の形の範囲で済ませる
+    if (mesh instanceof SkinnedMesh) mesh.boundingBox = mesh.geometry.boundingBox
+    if (!light) mesh.geometry = coarsen(mesh.geometry, CHARACTERS.shadeCell)
+  }
+  lightenShade(character.meshes, light)
+  const pose = (clip: string, seconds: number, loop: boolean, eyes: number, mouth: number): void => {
+    character.pose(clip, seconds, loop)
+    character.setMorph('eyesWide', eyes)
+    character.setMorph('jawOpen', mouth)
+  }
+  return {
+    object,
+    hang: (seconds) => pose('Idle', seconds, true, 0, 0),
+    walk: (walked) => pose('Walk', (walked / CHARACTERS.shadeStride) * 0.9, true, 0, 0),
+    stare: (seconds, mouth) => pose('Stare', seconds, false, MathUtils.clamp(seconds - 1, 0, 1), mouth),
+  }
 }

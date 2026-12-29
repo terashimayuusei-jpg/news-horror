@@ -787,9 +787,10 @@ function applyEnding(a: Atmosphere, ending: Ending, t: number, time: number): vo
       a.staged = { ending, seconds: t }
       // 頭の上から前へ、足音を目で追う
       const up = smooth(line.look, line.look + 0.6, t) * (1 - smooth(line.down, line.down + 0.5, t))
-      const met = smooth(line.near[0], line.near[0] + 0.3, t)
-      a.view = { yaw: up * 0.05, pitch: up * 0.6 + met * 0.06, freedom: 1 - smooth(0.3, line.look, t), haste: 2 }
       const last = line.near[line.near.length - 1]
+      // 逆さの顔は目の高さより低い所を近づき、目の前で同じ高さまで上がって来る
+      const met = smooth(line.near[0], line.near[1], t) * (1 - smooth(last + 0.3, last + 1.4, t))
+      a.view = { yaw: up * 0.05, pitch: up * 0.6 - met * 0.15 + 0.07 * smooth(last + 1, last + 2, t), freedom: 1 - smooth(0.3, line.look, t), haste: 2 }
       a.eyeOffset = [0, 0, smooth(line.near[1], line.near[1] + 0.3, t) * 0.08]
       a.roll = Math.PI * smooth(line.flip, line.flipped, t)
       const cut = line.near.some((at) => t > at - line.flicker && t < at)

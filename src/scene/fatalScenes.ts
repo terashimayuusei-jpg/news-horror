@@ -1,27 +1,24 @@
 import {
   AdditiveBlending,
   type Camera,
-  Euler,
   Group,
   Mesh,
   MeshBasicNodeMaterial,
   type Object3D,
   PlaneGeometry,
   type PointLight,
-  Quaternion,
   type Scene,
   type Texture,
-  Vector3,
 } from 'three/webgpu'
 import { color, mix, mx_fractal_noise_float, screenUV, sin, smoothstep, uniform, uv, vec2, vec3 } from 'three/tsl'
 import type { StagedEnding } from '../anomaly/anomalies.ts'
 import { type Atmosphere, TIMELINE } from '../anomaly/escalation.ts'
 import { ANOMALY_TIMING } from '../broadcast/broadcastConfig.ts'
-import { addMesh, clamp01, smooth, type SurfaceLibrary, type Vec3 } from '../broadcast/kit.ts'
-import { createLoadedSignWorker } from '../broadcast/models/characters.ts'
+import { addMesh, clamp01, smooth, type SurfaceLibrary } from '../broadcast/kit.ts'
+import { createSignWorker, type SignWorkerModel } from '../broadcast/models/characters.ts'
 import { createExcavatorArm } from '../broadcast/models/excavator.ts'
 import { createPedestrian, TURNING_PEDESTRIAN } from '../broadcast/models/people.ts'
-import { createHangingShade } from '../broadcast/models/props.ts'
+import { createShade } from '../broadcast/models/props.ts'
 import { createGhostTrain, TRAIN } from '../broadcast/models/train.ts'
 import { createFire, type Flame } from './fire.ts'
 import { createHallucination } from './hallucination.ts'
@@ -40,12 +37,7 @@ const STAGE = {
   signWorker: {
     /** 立つ位置（X, Z）と、振り下ろしながら踏み込む距離（m） */
     at: [0.1, 1.3],
-    stride: 0.4,
-    /** 作業員から見た、ショベルの腕の握りの位置と向き。振りかぶった姿勢と、振り下ろした姿勢 */
-    raised: { at: [-0.16, 1.86, 0.02], turn: [0.16, 0.12, 0.09] },
-    struck: { at: [0.06, 1.5, 0.42], turn: [0.35, -1.25, -0.3] },
-    /** 両手の間隔の半分（m） */
-    grip: 0.27,
+    stride: 0.25,
     /** 背後から差す作業灯 */
     lightColor: 0xffd9a0,
     lightIntensity: 3,
@@ -59,9 +51,15 @@ const STAGE = {
     intensity: 7,
   },
   ceilingShade: {
-    scale: 0.74,
-    /** 明かりが戻るたびに立っている位置の Z */
-    steps: [-1.35, -0.62, 0.14],
+    /** 天井を歩く速さ（m/秒）と、明かりが戻るたびに歩き始める位置の Z */
+    speed: 0.53,
+    from: [-1.25, -0.6],
+    /** 目の前で身をかがめる位置の Z と、かがむ速さ（元の動きへの倍率） */
+    close: -0.05,
+    haste: 1.25,
+    color: 0xb9c6d8,
+    /** 顔を照らす光の強さと高さ（m）。歩いて来る間と、顔を寄せた後 */
+    light: { walk: [0.7, 0.85], stare: [0.8, 1.4] },
   },
   roomFire: {
     color: 0xff7a22,
@@ -133,43 +131,40 @@ function createWallEyes(glare: PointLight, noiseAt: NoiseVolume, wallpaper: Text
   }
 }
 
+/** 外部モデルが読めないときの、振りかぶったまま動かない作業員。 */
+function createPlainWorker(library: SurfaceLibrary): SignWorkerModel {
+  const { object } = createPedestrian(library, TURNING_PEDESTRIAN)
+  const [grip, lamp] = [new Group(), new Group()]
+  grip.position.set(-0.05, 1.98, 0.01)
+  lamp.position.set(0, 1.75, 0.15)
+  object.add(grip, lamp)
+  return { object, grip, lamp, setPose: () => {} }
+}
+
 /** ANM-42: 振り向くと真後ろで、ショベルカーの腕を頭上へ振りかぶっている作業員。 */
-function createSignWorker(library: SurfaceLibrary, glare: PointLight): FatalScene {
+function createWorkerScene(library: SurfaceLibrary, glare: PointLight): FatalScene {
   const line = TIMELINE.signWorker
-  const { at, stride, raised, struck, grip, lightColor, lightIntensity } = STAGE.signWorker
+  const { at, stride, lightColor, lightIntensity } = STAGE.signWorker
   const object = new Group()
-  const worker = createLoadedSignWorker() ?? { object: createPedestrian(library, TURNING_PEDESTRIAN).object, setPose: () => {} }
-  const arm = createExcavatorArm(library)
-  const body = new Group()
-  body.rotation.y = Math.PI
-  body.add(worker.object, arm)
+  const worker = createSignWorker() ?? createPlainWorker(library)
+  worker.object.rotation.y = Math.PI
+  worker.grip.add(createExcavatorArm(library))
   // 逆光の中で、こちらへ向けられたヘッドランプ
   const beam = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending, fog: false })
   const fade = uv().sub(0.5).length().mul(2).oneMinus().max(0)
   beam.colorNode = color(0xdfeaff).mul(fade.pow(7).mul(2.2).add(fade.pow(2).mul(0.12)))
   const flare = addMesh(object, new PlaneGeometry(0.62, 0.62), beam)
-  object.add(body)
-  const [from, to] = [new Quaternion().setFromEuler(new Euler(...raised.turn)), new Quaternion().setFromEuler(new Euler(...struck.turn))]
-  const hand = new Vector3()
-  const wrist = (side: number): Vec3 => hand.set(side * grip, -0.085, -0.02).applyQuaternion(arm.quaternion).add(arm.position).toArray()
+  object.add(worker.object)
   return {
     object,
     update(t, time, camera) {
       object.visible = t >= line.silence
       if (!object.visible) return
-      // 静止した一拍の後、息を吸うようにさらに反ってから振り下ろす
-      const windup = smooth(line.swing - 0.9, line.swing, t)
       const swing = clamp01((t - line.swing) / (line.blackout - line.swing)) ** 1.6
-      const heave = Math.sin(time * 1.7) * 0.006 * (1 - swing)
-      body.position.set(at[0], 0, at[1] - stride * swing)
-      arm.quaternion.slerpQuaternions(from, to, swing)
-      arm.position.set(
-        lerp(raised.at[0], struck.at[0], swing),
-        lerp(raised.at[1], struck.at[1], swing) + heave + windup * 0.02 * (1 - swing),
-        lerp(raised.at[2], struck.at[2], swing) - windup * 0.07 * (1 - swing),
-      )
-      worker.setPose(wrist(1), wrist(-1), 0.16 + 0.12 * swing, (time * 1.6) % 1 < 0.5)
-      flare.position.set(at[0], 1.7, body.position.z - 0.22)
+      worker.object.position.set(at[0], 0, at[1] - stride * swing)
+      worker.setPose(t - line.swing, (time * 1.6) % 1 < 0.5)
+      worker.lamp.getWorldPosition(flare.position)
+      flare.position.z -= 0.06
       flare.quaternion.copy(camera.quaternion)
       glare.color.set(lightColor)
       glare.intensity = lightIntensity * smooth(line.silence, line.turn, t)
@@ -214,32 +209,34 @@ function createLastTrain(library: SurfaceLibrary, glare: PointLight, wallpaper: 
   }
 }
 
-/** ANM-51: 天井に立ち、明かりが途切れるたびに近づく逆さの影。ANM-51 の映像と同じ姿。 */
-function createCeilingShade(): FatalScene {
+/** ANM-51: 明かりが途切れるたびに天井を歩いて近づき、目の前で身をかがめて顔を寄せる逆さの影。ANM-51 の映像と同じ姿。 */
+function createCeilingShade(glare: PointLight): FatalScene {
   const line = TIMELINE.ceilingShade
-  const { scale, steps } = STAGE.ceilingShade
+  const { speed, from, close, haste, color: tint, light } = STAGE.ceilingShade
   const object = new Group()
-  const shade = createHangingShade()
-  shade.object.scale.setScalar(scale)
+  const shade = createShade(glare)
   object.add(shade.object)
   return {
     object,
     update(t, time, camera) {
       const reached = line.near.filter((at) => t >= at).length
       object.visible = reached > 0 && !line.near.some((at) => t > at - line.flicker && t < at)
-      if (reached === 0) return
-      const last = reached === steps.length
-      // 目の前に来ると、揺れが止まる
-      shade.update(ANOMALY_TIMING.hangSeconds + 5 + (last ? 0 : t * 0.8))
-      if (last) shade.target.rotation.set(0, 0, 0)
-      const flipping = smooth(line.flip, line.blackout, t)
-      const shiver = last ? 0.003 : 0
-      shade.object.position.set(
-        camera.position.x + Math.sin(time * 41) * shiver,
-        // 顔が目の高さに来るように、天井から下がる
-        lerp(ROOM.height, camera.position.y + 1.81 * scale, last ? 1 : 0.6),
-        steps[reached - 1] + flipping * 0.1,
-      )
+      glare.intensity = 0
+      if (!object.visible) return
+      const since = t - line.near[reached - 1]
+      const start = from.at(reached - 1)
+      if (start === undefined) {
+        shade.stare(since * haste, smooth(line.flipped, line.blackout, t))
+        shade.object.position.set(camera.position.x + Math.sin(time * 41) * 0.003, ROOM.height, close + smooth(line.flip, line.blackout, t) * 0.1)
+      } else {
+        shade.walk(since * speed)
+        shade.object.position.set(camera.position.x, ROOM.height, start + since * speed)
+      }
+      // テレビを背にした顔を、手前からわずかに照らす
+      glare.color.set(tint)
+      const [intensity, height] = start === undefined ? light.stare : light.walk
+      glare.intensity = intensity
+      glare.position.set(camera.position.x + 0.35, height, shade.object.position.z + 0.75)
     },
   }
 }
@@ -333,9 +330,9 @@ export function createFatalScenes(scene: Scene, library: SurfaceLibrary, glare: 
   const noiseAt = createNoiseVolume()
   const scenes: Record<StagedEnding, FatalScene> = {
     wallEyes: createWallEyes(glare, noiseAt, wallpaper),
-    signWorker: createSignWorker(library, glare),
+    signWorker: createWorkerScene(library, glare),
     lastTrain: createLastTrain(library, glare, wallpaper),
-    ceilingShade: createCeilingShade(),
+    ceilingShade: createCeilingShade(glare),
     roomFire: createRoomFire(glare, noiseAt),
     sealedFace: createSealedFace(noiseAt),
   }
