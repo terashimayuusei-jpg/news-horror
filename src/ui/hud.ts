@@ -2,7 +2,7 @@ import { type Atmosphere, type Ending, TIMELINE } from '../anomaly/escalation.ts
 import { ANOMALIES } from '../anomaly/anomalies.ts'
 import { COMMENTARIES } from '../broadcast/commentary.ts'
 import { CAMERA_INDEXES } from '../broadcast/kit.ts'
-import { NEWS } from '../broadcast/newsFeed.ts'
+import { LIGHT_NEWS, NEWS } from '../broadcast/newsFeed.ts'
 import type { DebugCamera } from '../broadcast/tvCanvas.ts'
 import { type Game, GAME, isScripted, type Phase } from '../core/gameState.ts'
 import type { BenchmarkGroup } from '../core/benchmark.ts'
@@ -47,7 +47,7 @@ function setText(element: HTMLElement, text: string): void {
   if (element.textContent !== text) element.textContent = text
 }
 
-function createElement(tag: 'div' | 'h1' | 'h2' | 'p' | 'li' | 'ul', className: string, text = ''): HTMLElement {
+function createElement(tag: 'div' | 'h1' | 'h2' | 'p' | 'li' | 'ul' | 'summary', className: string, text = ''): HTMLElement {
   const element = document.createElement(tag)
   element.className = className
   element.textContent = text
@@ -237,9 +237,16 @@ export function createDebugPanel(
     }
     return element
   }
+  /** 数の多い行は、畳んでおく */
+  const folded = (label: string, entries: Parameters<typeof row>[1]): HTMLElement => {
+    const element = document.createElement('details')
+    element.append(createElement('summary', '', label), row('', entries))
+    return element
+  }
   panel.append(
     info,
-    row('正常', [...NEWS, ...COMMENTARIES].map(({ id }) => [id, () => game.debugPlay(id)] as const)),
+    folded('正常', [...NEWS, ...COMMENTARIES].map(({ id }) => [id, () => game.debugPlay(id)] as const)),
+    folded('ダミー', LIGHT_NEWS.map(({ id }) => [id, () => game.debugPlay(id)] as const)),
     row('異変', ANOMALIES.map(({ id }) => [id, () => game.debugPlay(id)] as const)),
     row('連続', [1, 2, 3].map((count) => [`最大${count}回`, () => game.debugPlayMany(count)] as const)),
     row('放置', ANOMALIES.map(({ id, outcome }) => [`${outcome.kind} ${id}`, () => game.debugMiss(id)] as const)),

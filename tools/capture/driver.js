@@ -4,7 +4,7 @@
 import { ANOMALIES } from '/src/anomaly/anomalies.ts'
 import { computeAtmosphere, TIMELINE } from '/src/anomaly/escalation.ts'
 import { COMMENTARIES } from '/src/broadcast/commentary.ts'
-import { NEWS } from '/src/broadcast/newsFeed.ts'
+import { LIGHT_NEWS, NEWS } from '/src/broadcast/newsFeed.ts'
 
 const FRAME_SECONDS = 1 / 60
 const START_CLOCK = 20
@@ -166,7 +166,7 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
           await shoot(`footage/${name}_${camera + 1}`, viewOf(newsSlot(news, null, false), 14), TV_ONLY)
         }
       }
-      for (const [id, { news, order }] of new Map(NEWS.flatMap((news) => news.inserts.map((id, order) => [id, { news, order }])))) {
+      for (const [id, { news, order }] of new Map([...NEWS, ...LIGHT_NEWS].flatMap((news) => news.inserts.map((id, order) => [id, { news, order }])))) {
         for (const variant of [0, 1]) {
           setCut(0, { seconds: 2, insert: order + variant * news.inserts.length })
           await shoot(`footage/insert-${id}_${variant + 1}`, viewOf(newsSlot(news, null, false), 14), TV_ONLY)
@@ -185,7 +185,7 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
     /** 差し込み映像 × 2画角 */
     async insert() {
       const done = new Set()
-      for (const news of NEWS) {
+      for (const news of [...NEWS, ...LIGHT_NEWS]) {
         for (const [order, id] of news.inserts.entries()) {
           if (done.has(id)) continue
           done.add(id)

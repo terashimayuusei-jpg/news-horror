@@ -445,8 +445,8 @@ export function createBroadcastProgram(
   }
 
   /** DEV でカメラを固定していれば、そのカメラに差し替えたカット割り。 */
-  const directedCut = (newsId: string, slotSeconds: number, presented: boolean): Cut => {
-    const cut = cutAt(newsId, slotSeconds, presented)
+  const directedCut = (news: NewsContent, slotSeconds: number, presented: boolean): Cut => {
+    const cut = cutAt(news, slotSeconds, presented)
     const { camera } = ui.debug
     if (camera === null) return cut
     if (camera === 'studio') return { ...cut, studio: true, insert: null }
@@ -488,9 +488,9 @@ export function createBroadcastProgram(
   // 放送中以外と、タイトルが覆っている間は、UI 側が画面全体を塗るため撮影を省く
   const renderNews = (time: number, frame: NewsFrame): void => {
     const { news, slotSeconds, presented } = frame
-    const cut = directedCut(news.id, slotSeconds, presented)
+    const cut = directedCut(news, slotSeconds, presented)
     ui.layout = newsLayout(cut, presented)
-    if (import.meta.env.DEV) ui.debug.layout = newsLayout(cutAt(news.id, slotSeconds, presented), presented)
+    if (import.meta.env.DEV) ui.debug.layout = newsLayout(cutAt(news, slotSeconds, presented), presented)
     const shown: NewsFrame = cut.insert === null ? frame : { ...frame, news: { ...news, caption: { kind: 'file', place: onSet().footage.place(insertOf(news, cut.insert)) } } }
     drawUi(time, shown, `${news.id}/${ui.layout}/${cut.insert}`)
     if (frame.signal !== 'on') return

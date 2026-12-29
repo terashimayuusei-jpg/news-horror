@@ -3,7 +3,7 @@ import { ANOMALIES, type Anomaly } from '../anomaly/anomalies.ts'
 import { type Ending, TIMELINE } from '../anomaly/escalation.ts'
 import { COMMENTARIES, type CommentaryContent } from '../broadcast/commentary.ts'
 import { CAMERA_INDEXES, cutAt } from '../broadcast/kit.ts'
-import { NEWS, type NewsContent } from '../broadcast/newsFeed.ts'
+import { LIGHT_NEWS, NEWS, type NewsContent } from '../broadcast/newsFeed.ts'
 import type { DebugCamera } from '../broadcast/tvCanvas.ts'
 import type { Game, GameState, ScriptSlot, Slot } from './gameState.ts'
 import { PASS_KINDS, PassInspector, type PassKind, toTable } from './profiler.ts'
@@ -108,11 +108,11 @@ function createScenarios(group: BenchmarkGroup, base: Readonly<GameState>): Scen
       ]
     }
     case 'insert': {
-      const footage = new Map(NEWS.flatMap((news) => news.inserts.map((id, order) => [id, { news, order }] as const)))
+      const footage = new Map([...NEWS, ...LIGHT_NEWS].flatMap((news) => news.inserts.map((id, order) => [id, { news, order }] as const)))
       return [...footage].map(([id, { news, order }]) => {
         // カット割りの中で、その映像が流れ始める時刻を探す
         let start = 0
-        while (cutAt(news.id, start, true).insert !== order) start += 0.25
+        while (cutAt(news, start, true).insert !== order) start += 0.25
         return steady(`差し込み ${id}`, null, newsSlot(news), start + 0.25)
       })
     }

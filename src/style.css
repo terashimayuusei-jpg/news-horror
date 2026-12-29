@@ -46,6 +46,11 @@ body {
   font: inherit;
 }
 
+.debug-panel summary {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
 .debug-panel button {
   margin-right: 4px;
   font: inherit;

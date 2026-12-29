@@ -1,4 +1,5 @@
 import {
+  AdditiveBlending,
   AmbientLight,
   type BufferGeometry,
   CapsuleGeometry,
@@ -17,6 +18,7 @@ import {
   MeshStandardNodeMaterial,
   PlaneGeometry,
   PointLight,
+  RingGeometry,
   Scene,
   Shape,
   SphereGeometry,
@@ -26,9 +28,9 @@ import {
   TubeGeometry,
   Vector3,
 } from 'three/webgpu'
-import { addMesh, createSpot, type Cut, FieldCamera, freezeShadows, glow, loft, markDynamic, mergeStatic, type Ring, type SurfaceLibrary, type Vec3, worldBox } from './kit.ts'
+import { addMesh, createSpot, type Cut, FieldCamera, freezeShadows, glow, loft, markDynamic, mergeStatic, type Ring, smooth, type SurfaceLibrary, type Vec3, worldBox } from './kit.ts'
 import { createPlatform, createRiverWater } from './models/infrastructure.ts'
-import { createBareTree, growFur } from './models/park.ts'
+import { createBareTree, createGrassTufts, growFur } from './models/park.ts'
 import { type Brush, brush, createBookbinder, createDuck, createPlatformBench, tinted } from './models/props.ts'
 import { addRod, createTrafficCone } from './models/street.ts'
 import type { InsertId } from './newsFeed.ts'
@@ -3558,6 +3560,705 @@ function createFlowers(library: SurfaceLibrary): InsertSet {
   return { place: '供えられた花', object, views: tableViews(0.9, [0, 0.38, 0], 0), lighting: tableLight(9, 0xf0f0ff) }
 }
 
+/** 氷を敷いた鮮魚店の台に並ぶ、サケの切り身。 */
+function createSalmon(library: SurfaceLibrary): InsertSet {
+  const object = createTable(library, library.material('paintedMetal', 0x8a9296, 0.4), 0x9aa8ac)
+  const random = createRandom(61)
+  const relief = createRelief(61)
+  const wet = brush(0.3)
+  const steel = brush(0.35, 0.7)
+  // 砕いた氷と、それを受ける浅い箱
+  wet(object, sheet(96, 56, [1, 1], 1, (u, v) => {
+    const [x, z] = [(u - 0.5) * 1.5, (0.5 - v) * 0.86]
+    const edge = Math.min(1, (0.5 - Math.abs(u - 0.5)) * 16, (0.5 - Math.abs(v - 0.5)) * 10)
+    return [x, 0.012 + edge * (0.034 + 0.014 * relief(x * 34, z * 34) + 0.01 * relief(x * 80 + 3, z * 80)), z]
+  }), (x, _, z) => new Color(0xb9c8d0).multiplyScalar(0.84 + 0.2 * relief(x * 70, z * 70)))
+  for (const s of [-1, 1]) {
+    steel(object, roundedBox([1.56, 0.07, 0.02], 0.006), 0xb4babc, [0, 0.035, s * 0.44])
+    steel(object, roundedBox([0.02, 0.07, 0.9], 0.006), 0xb4babc, [s * 0.77, 0.035, 0])
+  }
+  // 身の筋。手前の縁に、銀色の皮が付く
+  const flesh = new MeshStandardNodeMaterial({ roughness: 0.42, map: createPicture(768, 384, 61, (ctx, w, h, roll) => {
+    ctx.fillStyle = '#d9602f'
+    ctx.fillRect(0, 0, w, h)
+    for (let i = 0; i < 260; i++) {
+      ctx.fillStyle = roll() < 0.5 ? 'rgba(238, 130, 78, 0.12)' : 'rgba(176, 60, 24, 0.1)'
+      ctx.beginPath()
+      ctx.ellipse(roll() * w, roll() * h, 20 + roll() * 60, 6 + roll() * 16, roll() * 3, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.lineCap = 'round'
+    for (let x = -120; x < w + 60; x += 40 + roll() * 12) {
+      ctx.strokeStyle = `rgba(250, 206, 172, ${0.55 + roll() * 0.3})`
+      ctx.lineWidth = 4 + roll() * 4
+      ctx.beginPath()
+      ctx.moveTo(x, h)
+      ctx.quadraticCurveTo(x + 90 + roll() * 14, h * 0.62, x + 66, h * 0.44)
+      ctx.quadraticCurveTo(x + 96, h * 0.2, x + 40 + roll() * 16, 0)
+      ctx.stroke()
+    }
+    const skin = ctx.createLinearGradient(0, h * 0.84, 0, h)
+    skin.addColorStop(0, 'rgba(240, 214, 196, 0)')
+    skin.addColorStop(0.25, '#cfc4bc')
+    skin.addColorStop(0.45, '#a3abb0')
+    skin.addColorStop(1, '#3f494f')
+    ctx.fillStyle = skin
+    ctx.fillRect(0, h * 0.84, w, h * 0.16)
+  }) })
+  const fillet = (long: number, wide: number): BufferGeometry => sheet(28, 18, [1, 1], 1, (u, v) => {
+    const taper = (1 - 0.5 * u ** 1.8) * Math.sqrt(Math.max(0, 1 - Math.abs(2 * u - 1) ** 7))
+    const across = v * 2 - 1
+    const rise = Math.max(0, 1 - Math.abs(across) ** 5) ** 0.5 * Math.max(0, 1 - Math.abs(2 * u - 1) ** 9) ** 0.5
+    return [(u - 0.5) * long, rise * 0.03 + 0.003 * Math.sin(u * 60) * rise, -across * wide * 0.5 * taper + 0.05 * (u - 0.4) ** 2]
+  })
+  for (let row = 0; row < 3; row++) {
+    for (let i = 0; i < 6; i++) {
+      const at: Vec3 = [-0.57 + i * 0.226 + (row % 2) * 0.03, 0.066 + (random() - 0.5) * 0.006, -0.27 + row * 0.255]
+      addMesh(object, fillet(0.205 + random() * 0.014, 0.135 + random() * 0.012), flesh, at, [0.34, (random() - 0.5) * 0.16, (random() - 0.5) * 0.06])
+    }
+    // 切り身の列を仕切る、緑の飾り葉
+    wet(object, sheet(150, 1, [1, 1], 1, (u, v) => [(u - 0.5) * 1.44, 0.03 + v * (0.062 + 0.02 * Math.abs(((u * 37) % 1) * 2 - 1)), -0.37 + row * 0.255 - v * 0.02]), (_, y) => new Color(0x2c7a34).multiplyScalar(0.7 + y * 5))
+  }
+  addCard(object, [0.2, 0.135, 0.42], [0.3, 0.13], ['サケ切り身', '1切れ 280円'], '#fffdf2', '#1c3c7a')
+  return { place: '市内の鮮魚店', object, views: tableViews(0.95, [-0.34, 0.07, 0.02], 0.08), lighting: tableLight(15, 0xf4f6ff) }
+}
+
+/** 薄く雪の積もった、高原の朝。 */
+function createSnowfall(library: SurfaceLibrary): InsertSet {
+  const object = new Group()
+  const random = createRandom(62)
+  const relief = createRelief(62)
+  const matte = brush(0.92)
+  const ground = (x: number, z: number): number => 0.16 * relief(x * 0.22, z * 0.22) + 0.03 * relief(x * 1.3, z * 1.3)
+  matte(object, sheet(110, 90, [1, 1], 1, (u, v) => {
+    const [x, z] = [(u - 0.5) * 34, 7 - v * 30]
+    return [x, ground(x, z), z]
+  }), (x, _, z) => new Color(0xd3dce6).lerp(new Color(0x7a7458), Math.max(0, relief(x * 1.9 + 5, z * 1.9) - 0.42) * 1.1))
+  // 奥の山並み
+  for (const [z, high, tone, seed] of [[-60, 13, 0x8b9bb0, 3], [-40, 6, 0x63748a, 9]] as const) {
+    matte(object, sheet(70, 5, [1, 1], 1, (u, v) => [(u - 0.5) * 110, v * (high * (0.62 + 0.3 * relief(u * 7 + seed, 1) + 0.12 * relief(u * 23, seed))) - 1, z - v * 6]), (x, y) => new Color(tone).lerp(new Color(0xdbe4ee), Math.max(0, Math.min(1, (y - high * 0.42) * 0.3 + relief(x * 0.6, y) * 0.35)))).castShadow = false
+  }
+  const wood = library.material('wood', 0x8a6a4c)
+  const cap = (parent: Group, w: number, d: number, at: Vec3): Mesh => matte(parent, roundedBox([w, 0.05, d], 0.024), 0xe6edf4, at)
+  // 丸太の柵
+  for (let i = 0; i < 9; i++) {
+    const [x, z] = [-7.4 + i * 1.6, -1.6 + 0.25 * Math.sin(i)]
+    const y = ground(x, z)
+    addMesh(object, new CylinderGeometry(0.075, 0.085, 1.1, 14), wood, [x, y + 0.5, z])
+    matte(object, new SphereGeometry(0.088, 14, 8).scale(1, 0.55, 1), 0xe6edf4, [x, y + 1.06, z])
+    if (i === 8) continue
+    const nextZ = -1.6 + 0.25 * Math.sin(i + 1)
+    const turn = -Math.atan2(nextZ - z, 1.6)
+    for (const high of [0.42, 0.84]) {
+      const rail = new Group()
+      addMesh(rail, roundedBox([1.66, 0.09, 0.07], 0.02, 0.6), wood)
+      cap(rail, 1.62, 0.07, [0, 0.055, 0])
+      rail.position.set(x + 0.8, y + high, (z + nextZ) / 2 + 0.08)
+      rail.rotation.y = turn
+      object.add(rail)
+    }
+  }
+  // 案内板
+  for (const s of [-1, 1]) addMesh(object, roundedBox([0.1, 1.9, 0.1], 0.015, 0.6, true), wood, [-1.3 + s * 0.72, 0.95, 0])
+  addMesh(object, roundedBox([1.7, 0.72, 0.06], 0.015, 0.9), wood, [-1.3, 1.45, 0.06])
+  addMesh(object, new PlaneGeometry(1.58, 0.6), printed(lettering(1024, 389, '#5c4028', '#f6f0dc', ['高原 展望広場'])), [-1.3, 1.45, 0.093])
+  cap(object, 1.76, 0.13, [-1.3, 1.84, 0.05])
+  // 雪から覗く枯れ草
+  const places = Array.from({ length: 120 }, (): Vec3 => {
+    const [x, z] = [(random() - 0.5) * 14, 3.4 - random() * 9]
+    return [x, ground(x, z) - 0.01, z]
+  })
+  matte(object, createGrassTufts(places, 7, 0.26, 62), 0x9a8658).material = new MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.92, side: DoubleSide })
+  for (const [x, z, h, seed] of [[-6.4, -6, 6, 71], [3.4, -8, 7, 72], [7, -5, 6.4, 73], [-2, -13, 7.4, 74]] as const) {
+    const tree = createBareTree(library, seed, h)
+    tree.position.set(x, ground(x, z) - 0.05, z)
+    object.add(tree)
+  }
+  // 舞う雪。上下に2つ重ねて、途切れずに降らせる
+  const HEIGHT = 7
+  const flakes = new Group()
+  const white = new MeshBasicNodeMaterial({ color: 0xdfe7f0, fog: false })
+  for (let i = 0; i < 260; i++) {
+    const [x, y, z, r] = [(random() - 0.5) * 13, random() * HEIGHT, 6.5 - random() * 11, 0.009 + random() * 0.012]
+    for (const lift of [0, HEIGHT]) {
+      const flake = addMesh(flakes, new SphereGeometry(r, 5, 4), white, [x, y + lift, z])
+      flake.castShadow = false
+      flake.receiveShadow = false
+    }
+  }
+  mergeStatic(flakes)
+  object.add(markDynamic(flakes))
+  return {
+    place: '隣県の高原（けさ）',
+    object,
+    views: [new FieldCamera(38, [1.2, 1.6, 7.4], [-0.6, 1.3, 0], 0.5), new FieldCamera(28, [-3.4, 1.5, 6], [-1.1, 1.35, 0], 0.4)],
+    lighting: { key: { at: [-9, 9, 10], to: [0, 0.5, -2], intensity: 240, tint: 0xffe9d2, angle: 0.8 }, fill: { at: [3, 3, 6], intensity: 5, tint: 0xc4d6f0 }, sky: 1.5, backdrop: 0x5e6f86, fog: 0.012 },
+    update(time) {
+      flakes.position.set(0.25 * Math.sin(time * 0.6), -((time * 0.75) % HEIGHT), 0)
+    },
+  }
+}
+
+/** 開演を待つライブ会場。楽器だけが並ぶ舞台と、客席の灯り。 */
+function createConcert(): InsertSet {
+  const object = new Group()
+  const random = createRandom(63)
+  const matte = brush(0.75)
+  const metal = brush(0.32, 0.7)
+  // 舞台と、奥の大きな画面
+  matte(object, worldBox(13, 1.1, 6.4), 0x1c1d24, [0, 0.55, -3.2])
+  for (let i = 0; i < 13; i++) matte(object, roundedBox([0.96, 0.9, 0.04], 0.01), 0x262832, [-6 + i, 0.52, 0.03])
+  matte(object, worldBox(16, 8, 0.2), 0x101118, [0, 4, -6.6])
+  const backdrop = createPicture(1280, 512, 63, (ctx, w, h, roll) => {
+    const wash = ctx.createLinearGradient(0, 0, w, h)
+    wash.addColorStop(0, '#1b1a6a')
+    wash.addColorStop(0.5, '#7a1f86')
+    wash.addColorStop(1, '#134a86')
+    ctx.fillStyle = wash
+    ctx.fillRect(0, 0, w, h)
+    for (let i = 0; i < 90; i++) {
+      ctx.fillStyle = `rgba(255, 225, 250, ${0.1 + roll() * 0.4})`
+      ctx.beginPath()
+      ctx.arc(roll() * w, roll() * h, 2 + roll() * 12, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.fillStyle = '#d8cfe0'
+    center(ctx, 170)
+    ctx.fillText('LIVE', w / 2, h * 0.46, w * 0.84)
+    center(ctx, 60, 700)
+    ctx.fillText('まもなく開演', w / 2, h * 0.76)
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.4)'
+    for (let x = 0; x < w; x += 8) ctx.fillRect(x, 0, 2, h)
+    for (let y = 0; y < h; y += 8) ctx.fillRect(0, y, w, 2)
+  })
+  addMesh(object, new PlaneGeometry(8, 3.2), screen(backdrop, 0.7), [0, 3.5, -6.45])
+  // 照明を吊る骨組みと、降りてくる光の筋
+  const beam = new MeshBasicNodeMaterial({ vertexColors: true, transparent: true, blending: AdditiveBlending, depthWrite: false, fog: false, side: DoubleSide })
+  const lamp = new Map<number, Material>()
+  for (const z of [-1, -4.6]) {
+    for (const [y, dz] of [[5.9, 0], [6.25, -0.2], [6.25, 0.2]] as const) metal(object, new CylinderGeometry(0.035, 0.035, 13, 10), 0x7c8086, [0, y, z + dz], [0, 0, Math.PI / 2])
+    for (let i = 0; i < 26; i++) metal(object, new CylinderGeometry(0.018, 0.018, 0.5, 6), 0x7c8086, [-6.25 + i * 0.5, 6.07, z + (i % 2 ? 0.1 : -0.1)], [0, 0, i % 2 ? 0.75 : -0.75])
+    for (let i = 0; i < 6; i++) {
+      const x = -5 + i * 2
+      const tint = [0xff4fa0, 0x4f8cff, 0xffb84a][(i + (z < -2 ? 1 : 0)) % 3]
+      const lean: Vec3 = [z < -2 ? -0.18 : 0.12, 0, (x > 0 ? -1 : 1) * 0.16]
+      matte(object, turned([[0, 0.34], [0.1, 0.32], [0.14, 0.1], [0.17, 0], [0.155, 0]], 18), 0x16171a, [x, 5.5, z], lean)
+      const bulb = lamp.get(tint) ?? glow(tint, 3)
+      lamp.set(tint, bulb)
+      addMesh(object, new CircleGeometry(0.14, 20), bulb, [x, 5.51, z], [Math.PI / 2 + lean[0], 0, lean[2]])
+      const shaft = tinted(new CylinderGeometry(0.14, 0.95, 4.6, 28, 6, true).translate(0, -2.3, 0), (_, y) => new Color(tint).multiplyScalar(0.075 * (1 + y / 4.6) ** 1.4))
+      const light = addMesh(object, shaft, beam, [x, 5.5, z], lean)
+      light.castShadow = false
+      light.receiveShadow = false
+    }
+  }
+  // 太鼓とシンバル
+  const drum = (r: number, h: number, at: Vec3, turn: Vec3): void => {
+    matte(object, new CylinderGeometry(r, r, h, 32, 1, true), 0x8e1c28, at, turn)
+    matte(object, new CylinderGeometry(r * 0.985, r * 0.985, h * 0.98, 32), 0xd9d6cc, at, turn)
+    for (const s of [-1, 1]) {
+      const hoop = new TorusGeometry(r, 0.012, 8, 32).rotateX(Math.PI / 2).translate(0, (s * h) / 2, 0)
+      metal(object, hoop, 0xc4c8cc, at, turn)
+    }
+  }
+  matte(object, roundedBox([2.6, 0.3, 2], 0.02), 0x24252c, [0, 1.25, -4.6])
+  drum(0.33, 0.42, [0, 1.75, -4.2], [Math.PI / 2, 0, 0])
+  for (const s of [-1, 1]) drum(0.17, 0.22, [s * 0.22, 2.24, -4.35], [0.3, 0, s * 0.12])
+  drum(0.23, 0.4, [-0.68, 1.75, -4.4], [0, 0, 0])
+  drum(0.2, 0.16, [0.62, 1.98, -4.3], [0.1, 0, 0])
+  for (const [x, y, z, r, tilt] of [[-0.95, 2.62, -4.5, 0.27, 0.22], [0.9, 2.7, -4.6, 0.3, -0.2], [0.98, 2.2, -4.1, 0.2, 0]] as const) {
+    metal(object, turned([[0, 0.03], [r * 0.18, 0.024], [r * 0.24, 0.01], [r, -0.006], [r, -0.01], [0, 0]], 36), 0xd2a444, [x, y, z], [0.12, 0, tilt])
+    metal(object, new CylinderGeometry(0.013, 0.013, y - 1.4, 8), 0xa8acb0, [x, 1.4 + (y - 1.4) / 2, z])
+  }
+  // 音響装置と、客席へ向いた低いスピーカー
+  for (const x of [-2.6, 2.6]) {
+    matte(object, roundedBox([1.1, 0.95, 0.5], 0.03), 0x23242a, [x, 1.6, -4.4])
+    matte(object, worldBox(1, 0.66, 0.01), 0x4c4a4c, [x, 1.5, -4.145])
+    matte(object, worldBox(1, 0.13, 0.01), 0xb09a5c, [x, 1.95, -4.145])
+    for (let k = 0; k < 6; k++) metal(object, new CylinderGeometry(0.02, 0.022, 0.03, 12), 0x18181a, [x - 0.38 + k * 0.15, 1.95, -4.13], [Math.PI / 2, 0, 0])
+  }
+  for (const x of [-3.2, -1, 1, 3.2]) {
+    matte(object, roundedBox([0.7, 0.36, 0.42], 0.03), 0x191a1f, [x, 1.26, -0.5], [-0.5, 0, 0])
+    for (const s of [-1, 1]) metal(object, turned([[0.13, 0], [0.12, 0.01], [0.05, -0.02], [0, -0.012]], 24), 0x35363c, [x + s * 0.17, 1.2, -0.7], [-Math.PI / 2 - 0.5, 0, 0])
+  }
+  for (const s of [-1, 1]) for (let k = 0; k < 5; k++) matte(object, roundedBox([1.1, 0.42, 0.6], 0.03), 0x17181d, [s * 5.7, 5.2 - k * 0.45, 0.1 + k * k * 0.012], [k * 0.06, 0, 0])
+  // マイクと、台に立てたギター
+  for (const x of [-1.7, 0, 1.7]) {
+    metal(object, new CylinderGeometry(0.16, 0.17, 0.03, 28), 0x2a2b2f, [x, 1.115, -1.3])
+    metal(object, new CylinderGeometry(0.012, 0.012, 1.4, 10), 0xb4b8bc, [x, 1.8, -1.3])
+    metal(object, new CylinderGeometry(0.016, 0.02, 0.16, 12), 0x1c1d20, [x, 2.55, -1.26], [1.1, 0, 0])
+    metal(object, new SphereGeometry(0.036, 16, 12), 0x8c9094, [x, 2.59, -1.18])
+  }
+  for (const [x, tone] of [[-1.6, 0xb0341c], [1.75, 0x2a5a8c]] as const) {
+    const guitar = new Group()
+    const outline = new Shape()
+    outline.moveTo(0, -0.25)
+    outline.bezierCurveTo(0.24, -0.27, 0.22, -0.02, 0.12, 0.02)
+    outline.bezierCurveTo(0.1, 0.09, 0.19, 0.14, 0.15, 0.22)
+    outline.bezierCurveTo(0.1, 0.2, 0.05, 0.15, 0, 0.16)
+    outline.bezierCurveTo(-0.05, 0.15, -0.12, 0.25, -0.17, 0.22)
+    outline.bezierCurveTo(-0.19, 0.12, -0.1, 0.09, -0.12, 0.02)
+    outline.bezierCurveTo(-0.22, -0.02, -0.24, -0.27, 0, -0.25)
+    metal(guitar, new ExtrudeGeometry(outline, { depth: 0.04, bevelSize: 0.008, bevelThickness: 0.008, bevelSegments: 2, curveSegments: 14 }), tone)
+    matte(guitar, roundedBox([0.055, 0.72, 0.025], 0.006), 0x5c3a22, [0, 0.42, 0.055])
+    matte(guitar, roundedBox([0.09, 0.17, 0.02], 0.01), 0x2a1a10, [0.012, 0.85, 0.05])
+    for (const y of [-0.09, 0.0]) matte(guitar, roundedBox([0.09, 0.03, 0.012], 0.004), 0xe4e0d4, [0, y, 0.053])
+    guitar.position.set(x, 1.42, -2.8)
+    guitar.rotation.set(-0.16, 0, 0)
+    object.add(guitar)
+    for (const s of [-1, 1]) metal(object, new CylinderGeometry(0.012, 0.012, 0.5, 8), 0x3a3c40, [x + s * 0.13, 1.28, -2.85], [0.4, 0, s * -0.2])
+  }
+  // 客席。後ろ姿の列と、手にした灯り
+  const rows: Group[] = []
+  const sticks = [0x57b8ff, 0xff70b4, 0xffd45a].map((tint) => glow(tint, 2.2))
+  for (let row = 0; row < 4; row++) {
+    const people = new Group()
+    for (let i = 0; i < 15; i++) {
+      const x = -5.6 + i * 0.8 + (row % 2) * 0.4 + (random() - 0.5) * 0.2
+      const [y, z] = [0.86 + (random() - 0.5) * 0.16, 2.6 + row * 1.05 + (random() - 0.5) * 0.2]
+      const tone = [0x1a1c26, 0x241c22, 0x1c2422][i % 3]
+      matte(people, new SphereGeometry(0.115, 16, 12).scale(0.92, 1.12, 1), 0x14100f, [x, y + 0.42, z])
+      matte(people, loft([[0.05, 0.05, 0.3], [0.09, 0.07, 0.24], [0.22, 0.11, 0.16], [0.25, 0.13, 0], [0.23, 0.13, -0.5]].map(([rx, rz, h]): Ring => ({ center: [x, y + h, z], rx, rz })), 0.4, 0.004, 16), tone)
+      if (random() < 0.3) continue
+      const [side, reach] = [random() < 0.5 ? -1 : 1, 0.62 + random() * 0.2]
+      const lean = (random() - 0.5) * 0.4
+      matte(people, pipe([[x + side * 0.22, y + 0.12, z], [x + side * 0.3, y + 0.32, z - 0.1], [x + side * 0.27, y + reach, z - 0.12]], 0.04, 12, 8), tone)
+      matte(people, new SphereGeometry(0.045, 10, 8), 0x8a6450, [x + side * 0.27, y + reach + 0.02, z - 0.12])
+      const stick = addMesh(people, new CapsuleGeometry(0.016, 0.2, 4, 10), sticks[Math.floor(random() * 3)], [x + side * 0.27 + lean * -0.1, y + reach + 0.17, z - 0.12], [0, 0, lean])
+      stick.castShadow = false
+    }
+    mergeStatic(people)
+    rows.push(markDynamic(people))
+    object.add(people)
+  }
+  return {
+    place: 'ライブ会場（開演前）',
+    object,
+    views: [new FieldCamera(40, [0.8, 2.5, 9.6], [0, 2.9, -2], 0.5), new FieldCamera(28, [-2.4, 2.3, 8], [0.2, 2.6, -3], 0.4)],
+    lighting: { key: { at: [0, 8.5, 5], to: [0, 1.4, -3], intensity: 210, tint: 0xe4d4ff, angle: 0.62 }, fill: { at: [0, 4, -1.4], intensity: 9, tint: 0xd070ff }, sky: 0.35, backdrop: 0x07070c, fog: 0.012 },
+    update(time) {
+      for (const [i, people] of rows.entries()) people.position.x = 0.05 * Math.sin(time * 1.6 + i * 0.9)
+    },
+  }
+}
+
+/** 額に入った表彰状と、記念の盾。 */
+function createCertificate(library: SurfaceLibrary): InsertSet {
+  const object = createTable(library, library.material('cloth', 0x2a3c66), 0xb8aa92)
+  const wood = library.material('wood', 0x9c6a40)
+  const gold = brush(0.34, 0.75)
+  const matte = brush(0.7)
+  const sheetPaper = printed(createPicture(1024, 724, 64, (ctx, w, h) => {
+    ctx.fillStyle = '#f3ecd6'
+    ctx.fillRect(0, 0, w, h)
+    // 唐草の縁取り
+    ctx.strokeStyle = '#a8802e'
+    ctx.lineWidth = 7
+    ctx.strokeRect(34, 34, w - 68, h - 68)
+    ctx.lineWidth = 2.5
+    ctx.strokeRect(74, 74, w - 148, h - 148)
+    const curl = (x: number, y: number, turn: number): void => {
+      ctx.beginPath()
+      for (let k = 0; k <= 26; k++) {
+        const [a, r] = [turn + k * 0.3, 15 - k * 0.5]
+        ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r)
+      }
+      ctx.stroke()
+    }
+    ctx.lineWidth = 3.5
+    for (let x = 62; x < w - 40; x += 30) for (const [y, turn] of [[54, 0], [h - 54, Math.PI]] as const) curl(x, y, turn + (x % 60 ? 0 : 1.6))
+    for (let y = 84; y < h - 60; y += 30) for (const [x, turn] of [[54, 1.5], [w - 54, 4.6]] as const) curl(x, y, turn + (y % 60 ? 0 : 1.6))
+    ctx.fillStyle = '#241c14'
+    const serif = '"Yu Mincho", "Noto Serif JP", serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    // 縦書き。右端に題、左へ本文と日付
+    const column = (text: string, x: number, top: number, size: number, pitch: number): void => {
+      ctx.font = `800 ${size}px ${serif}`
+      ;[...text].forEach((letter, i) => ctx.fillText(letter, x, top + i * pitch))
+    }
+    column('表彰状', w - 170, 200, 88, 162)
+    for (const [i, line] of ['あなたの行いは', '多くの人の手本と', 'なるものです', 'ここにその功績を', 'たたえ表彰します'].entries()) column(line, w - 316 - i * 78, 176, 42, 48)
+    column('十二月', 214, 176, 36, 44)
+    ctx.fillStyle = '#b8261c'
+    ctx.fillRect(152, 470, 96, 96)
+    ctx.fillStyle = '#f3ecd6'
+    center(ctx, 40)
+    ctx.fillText('表', 178, 497)
+    ctx.fillText('彰', 222, 497)
+    ctx.fillText('之', 178, 541)
+    ctx.fillText('印', 222, 541)
+  }))
+  // 額。後ろの脚で、少し寝かせて立てる
+  const frame = new Group()
+  const [w, h] = [0.72, 0.51]
+  addMesh(frame, worldBox(w + 0.04, h + 0.04, 0.012), wood, [0, 0, -0.012])
+  addMesh(frame, new PlaneGeometry(w, h), sheetPaper)
+  for (const s of [-1, 1]) {
+    addMesh(frame, roundedBox([w + 0.11, 0.055, 0.034], 0.012, 0.5), wood, [0, s * (h / 2 + 0.026), 0.008])
+    addMesh(frame, roundedBox([0.055, h + 0.11, 0.034], 0.012, 0.5, true), wood, [s * (w / 2 + 0.026), 0, 0.008])
+    gold(frame, worldBox(w + 0.004, 0.007, 0.012), 0xc9a24c, [0, s * (h / 2 - 0.002), 0.008])
+    gold(frame, worldBox(0.007, h, 0.012), 0xc9a24c, [s * (w / 2 - 0.002), 0, 0.008])
+  }
+  frame.position.set(-0.24, 0.315, -0.16)
+  frame.rotation.set(-0.16, 0.1, 0)
+  object.add(frame)
+  // 盾。木の台に、金の板と月桂樹
+  const shield = new Group()
+  const outline = new Shape()
+  outline.moveTo(-0.13, 0.17)
+  outline.quadraticCurveTo(0, 0.215, 0.13, 0.17)
+  outline.quadraticCurveTo(0.15, -0.06, 0, -0.17)
+  outline.quadraticCurveTo(-0.15, -0.06, -0.13, 0.17)
+  matte(shield, new ExtrudeGeometry(outline, { depth: 0.02, bevelSize: 0.008, bevelThickness: 0.008, bevelSegments: 3, curveSegments: 24 }), 0x4a2416)
+  gold(shield, new ExtrudeGeometry(outline, { depth: 0.004, bevelSize: 0.002, bevelThickness: 0.002, bevelSegments: 1, curveSegments: 24 }).scale(0.8, 0.8, 1), 0xc99f45, [0, 0.004, 0.03])
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 9; i++) {
+      const a = -Math.PI / 2 + s * (0.25 + i * 0.27)
+      gold(shield, new SphereGeometry(1, 8, 6).scale(0.02, 0.0075, 0.004), 0xf0d488, [Math.cos(a) * 0.066, 0.035 + Math.sin(a) * 0.066, 0.04], [0, 0, a + s * 1.15])
+    }
+  }
+  addMesh(shield, new PlaneGeometry(0.1, 0.05), printed(lettering(256, 128, '#e4c878', '#3a2410', ['表彰'])), [0, 0.035, 0.042])
+  shield.position.set(0.46, 0.225, -0.02)
+  shield.rotation.set(-0.14, -0.22, 0)
+  object.add(shield)
+  addMesh(object, roundedBox([0.24, 0.035, 0.13], 0.008, 0.4), wood, [0.46, 0.018, 0], [0, -0.22, 0])
+  // 賞状を入れる筒と、紅白の胸章
+  const tube: Vec3 = [0.02, 0.036, 0.34]
+  matte(object, new CylinderGeometry(0.034, 0.034, 0.44, 28), (_, y) => new Color(Math.abs(y) > 0.2 ? 0xb8923c : 0x16203a), tube, [0, 0.14, Math.PI / 2])
+  for (const s of [-1, 1]) gold(object, new CylinderGeometry(0.0355, 0.0355, 0.012, 28), 0xd0a850, [tube[0] + s * 0.07 * Math.cos(0.14), tube[1], tube[2] - s * 0.07 * Math.sin(0.14)], [0, 0.14, Math.PI / 2])
+  for (const [r, count, tone, y] of [[0.068, 26, 0xc2242c, 0.006], [0.05, 20, 0xf0ece2, 0.013], [0.032, 1, 0xd0a850, 0.017]] as const) {
+    if (count === 1) gold(object, new CylinderGeometry(r, r, 0.008, 28), tone, [-0.42, y, 0.36])
+    else for (let i = 0; i < count; i++) matte(object, roundedBox([0.024, 0.008, 0.02], 0.003), tone, [-0.42 + Math.cos((i / count) * Math.PI * 2) * r, y, 0.36 - Math.sin((i / count) * Math.PI * 2) * r], [0.35, (i / count) * Math.PI * 2, 0])
+  }
+  for (const [s, tone] of [[-1, 0xc2242c], [1, 0xf0ece2]] as const) matte(object, sheet(3, 10, [1, 1], 1, (u, v) => [-0.42 + s * 0.022 + (u - 0.5) * 0.034 + s * v * 0.03, 0.006 + 0.004 * Math.sin(v * 9), 0.56 - v * 0.17]), tone)
+  return { place: '表彰状と記念の盾', object, views: tableViews(0.86, [-0.16, 0.26, 0], 0.05), lighting: tableLight(14, 0xfff0d8) }
+}
+
+/** 期間限定の店に並ぶ、丸いクマのぬいぐるみ。 */
+function createPopupShop(library: SurfaceLibrary): InsertSet {
+  const object = createTable(library, library.material('cloth', 0xe6c3cc), 0xe2c4b8)
+  const fluffy = brush(0.95)
+  const gloss = brush(0.2)
+  const relief = createRelief(65)
+  // 段になった白い棚
+  const shelf = plain(0xe8e2d8, 0.8)
+  addMesh(object, roundedBox([2, 0.2, 0.34], 0.012), shelf, [0, 0.1, -0.42])
+  addMesh(object, roundedBox([2, 0.42, 0.3], 0.012), shelf, [0, 0.21, -0.74])
+  const furry = (radius: number, scale: Vec3): BufferGeometry => {
+    const ball = new SphereGeometry(radius, 26, 18)
+    const position = ball.getAttribute('position')
+    for (let i = 0; i < position.count; i++) {
+      const [x, y, z] = [position.getX(i), position.getY(i), position.getZ(i)]
+      const swell = 1 + 0.018 * relief(x * 120 + 7, y * 120 + z * 90)
+      position.setXYZ(i, x * swell * scale[0], y * swell * scale[1], z * swell * scale[2])
+    }
+    ball.computeVertexNormals()
+    return ball
+  }
+  const addBear = (at: Vec3, size: number, tone: number, scarf: number, turn: number): void => {
+    const bear = new Group()
+    const fur = (x: number, y: number, z: number): Color => new Color(tone).multiplyScalar(0.92 + 0.1 * relief(x * 150, y * 150 + z * 110))
+    const pale = new Color(tone).lerp(new Color(0xfff8ec), 0.7)
+    fluffy(bear, furry(0.088, [1.02, 0.96, 0.92]), fur, [0, 0.082, 0])
+    fluffy(bear, furry(0.058, [1, 1, 0.5]), pale, [0, 0.078, 0.06])
+    fluffy(bear, furry(0.086, [1.12, 0.94, 0.96]), fur, [0, 0.212, 0.004])
+    for (const s of [-1, 1]) {
+      fluffy(bear, furry(0.03, [1, 1, 0.6]), fur, [s * 0.067, 0.283, 0])
+      fluffy(bear, new SphereGeometry(0.018, 14, 10).scale(1, 1, 0.5), pale, [s * 0.067, 0.283, 0.013])
+      fluffy(bear, furry(0.03, [0.85, 1.4, 0.9]), fur, [s * 0.09, 0.105, 0.034], [-0.5, 0, s * 0.55])
+      fluffy(bear, furry(0.037, [0.95, 0.95, 1.25]), fur, [s * 0.056, 0.032, 0.078], [0, s * 0.25, 0])
+      fluffy(bear, new SphereGeometry(0.022, 14, 10).scale(1, 1, 0.35), pale, [s * 0.066, 0.034, 0.121], [0, s * 0.25, 0])
+      gloss(bear, new SphereGeometry(0.0095, 14, 10), 0x1a1210, [s * 0.038, 0.222, 0.081])
+      gloss(bear, new SphereGeometry(0.0028, 8, 6), 0xffffff, [s * 0.038 - 0.003, 0.2265, 0.0892])
+      fluffy(bear, new SphereGeometry(0.014, 12, 8).scale(1, 0.7, 0.3), 0xe89a90, [s * 0.062, 0.198, 0.0735], [0, s * 0.6, 0])
+    }
+    fluffy(bear, furry(0.03, [1.15, 0.85, 0.7]), pale, [0, 0.196, 0.079])
+    gloss(bear, new SphereGeometry(0.0085, 14, 10).scale(1.3, 0.85, 0.8), 0x3a2018, [0, 0.206, 0.099])
+    gloss(bear, pipe([[-0.013, 0.19, 0.0985], [-0.007, 0.1855, 0.1], [0, 0.184, 0.1005], [0.007, 0.1855, 0.1], [0.013, 0.19, 0.0985]], 0.0014, 14, 5), 0x3a2018)
+    // 首に巻いた、色違いの布
+    fluffy(bear, new TorusGeometry(0.06, 0.014, 10, 30).rotateX(Math.PI / 2), scarf, [0, 0.146, 0.008])
+    fluffy(bear, roundedBox([0.024, 0.055, 0.01], 0.004), scarf, [0.034, 0.118, 0.078], [-0.12, 0, 0.2])
+    bear.position.set(...at)
+    bear.rotation.y = turn
+    bear.scale.setScalar(size)
+    object.add(bear)
+  }
+  const tones = [0xc89662, 0xf0dcc0, 0xe6a8b0, 0xa8c8b4]
+  const scarves = [0xc0303a, 0x2f5f9c, 0xe8b83a, 0x3f8a58]
+  for (let i = 0; i < 6; i++) addBear([-0.76 + i * 0.3, 0, 0.1 + (i % 2) * 0.05], 0.98, tones[i % 4], scarves[(i + 1) % 4], (i % 3) * 0.12 - 0.12)
+  for (let i = 0; i < 6; i++) addBear([-0.86 + i * 0.31, 0.2, -0.4], 0.92, tones[(i + 2) % 4], scarves[i % 4], 0.12 - (i % 2) * 0.2)
+  for (let i = 0; i < 5; i++) addBear([-0.7 + i * 0.33, 0.42, -0.72], 0.86, tones[(i + 1) % 4], scarves[(i + 3) % 4], (i % 2) * 0.2 - 0.1)
+  addMesh(object, new PlaneGeometry(1.3, 0.24), printed(createPicture(1040, 192, 65, (ctx, w, h) => {
+    ctx.fillStyle = '#d8506a'
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.22)'
+    for (let i = 0; i < 34; i++) {
+      ctx.beginPath()
+      ctx.arc((i * 61) % w, (i % 2) * h, 26, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.fillStyle = '#fff8ea'
+    center(ctx, 104)
+    ctx.fillText('まるくまストア', w / 2, h * 0.54, w * 0.86)
+  })), [-0.02, 0.92, -1.23])
+  addCard(object, [-0.1, 0.07, 0.36], [0.34, 0.13], ['ぬいぐるみ', '1,980円'], '#fff8ea', '#c03a56')
+  return { place: '駅前ビル 期間限定店', object, views: tableViews(1.02, [-0.3, 0.17, 0.05], 0.06), lighting: tableLight(16, 0xfff2e4) }
+}
+
+/** 木の盆に並ぶ、焼きたてのパン。 */
+function createBakery(library: SurfaceLibrary): InsertSet {
+  const object = createTable(library, library.material('wood', 0xb98a5c), 0xc8a67c)
+  const random = createRandom(66)
+  const relief = createRelief(66)
+  const crust = brush(0.5)
+  const matte = brush(0.8)
+  const soft = brush(0.35)
+  const wood = library.material('wood', 0xe0b888)
+  /** 焼き色。level が高いほど濃い */
+  const baked = (level: number, x: number, y: number, z: number): Color =>
+    new Color(0xe6bd7c).lerp(new Color(0x96501c), Math.max(0, Math.min(1, level + 0.16 * relief(x * 40, z * 40 + y * 30))))
+  const tray = (x: number, z: number, w: number, d: number): void => {
+    addMesh(object, roundedBox([w, 0.018, d], 0.006, 0.6), wood, [x, 0.009, z])
+    for (const s of [-1, 1]) {
+      addMesh(object, roundedBox([w, 0.036, 0.014], 0.005, 0.6), wood, [x, 0.022, z + (s * d) / 2])
+      addMesh(object, roundedBox([0.014, 0.036, d], 0.005, 0.6), wood, [x + (s * w) / 2, 0.022, z])
+    }
+  }
+  // 山形の食パン
+  tray(-0.02, -0.42, 1.5, 0.36)
+  for (let i = 0; i < 5; i++) {
+    const x = -0.6 + i * 0.29
+    const loaf = new Group()
+    crust(loaf, roundedBox([0.2, 0.13, 0.28], 0.018), (px, y, z) => baked(0.35 + y * 2.2, px, y, z), [0, 0.065, 0])
+    for (const s of [-1, 1]) crust(loaf, new SphereGeometry(1, 26, 18).scale(0.106, 0.075, 0.078), (px, y, z) => baked(0.42 + y * 7, px + i, y, z), [0, 0.128, s * 0.068])
+    loaf.position.set(x, 0.018, -0.42)
+    loaf.rotation.y = Math.PI / 2 + (random() - 0.5) * 0.14
+    loaf.scale.setScalar(0.92)
+    object.add(loaf)
+  }
+  // つぶあんとバターを挟んだパン
+  tray(-0.36, 0.12, 0.84, 0.5)
+  for (let i = 0; i < 8; i++) {
+    const [x, z] = [-0.66 + (i % 4) * 0.2, 0.01 + Math.floor(i / 4) * 0.23]
+    const bun = new Group()
+    const half = (lift: number, high: number, tilt: number, level: number): void => {
+      crust(bun, new SphereGeometry(1, 28, 16, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.09, high, 0.066), (px, y, pz) => baked(level + (y / high) * 0.5, px + i, y, pz), [0, lift, -0.006], [tilt, 0, 0])
+    }
+    crust(bun, new SphereGeometry(1, 28, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).scale(0.088, 0.03, 0.064), (px, y, pz) => baked(0.3, px, y, pz), [0, 0.03, 0])
+    matte(bun, new CylinderGeometry(1, 1, 1, 28).scale(0.079, 0.004, 0.056), 0xe8d3a8, [0, 0.032, 0])
+    const paste = new SphereGeometry(1, 30, 14).scale(0.082, 0.013, 0.063)
+    const position = paste.getAttribute('position')
+    for (let k = 0; k < position.count; k++) position.setY(k, position.getY(k) * (1 + 0.35 * relief(position.getX(k) * 130 + i, position.getZ(k) * 130)))
+    paste.computeVertexNormals()
+    soft(bun, paste, (px, _, pz) => new Color(0x4a1c1c).multiplyScalar(0.8 + 0.5 * relief(px * 160, pz * 160)), [0, 0.042, 0.007])
+    soft(bun, roundedBox([0.11, 0.014, 0.075], 0.003), 0xf4dc84, [0, 0.058, 0.012], [-0.14, 0, 0])
+    half(0.064, 0.042, -0.14, 0.35)
+    bun.position.set(x, 0.018, z)
+    bun.rotation.y = (random() - 0.5) * 0.3
+    object.add(bun)
+  }
+  // 格子の筋を付けたメロンパン
+  tray(0.44, 0.12, 0.62, 0.5)
+  for (let i = 0; i < 6; i++) {
+    const dome = new SphereGeometry(1, 48, 24, 0, Math.PI * 2, 0, Math.PI * 0.56).scale(0.082, 0.056, 0.082)
+    const position = dome.getAttribute('position')
+    const groove = (x: number, z: number): number => {
+      const cut = (value: number): number => Math.max(0, 1 - Math.abs(((value / 0.03) % 1 + 1.5) % 1 - 0.5) * 9)
+      return Math.min(1, cut(x + z * 0.35) + cut(z - x * 0.35))
+    }
+    for (let k = 0; k < position.count; k++) position.setY(k, position.getY(k) - 0.005 * groove(position.getX(k), position.getZ(k)))
+    dome.computeVertexNormals()
+    matte(object, dome, (px, y, pz) => new Color(0xf0cf7e).lerp(new Color(0xc98f3a), Math.min(1, groove(px, pz) * 0.75 + Math.max(0, 0.2 - y * 6) + 0.12 * relief(px * 90 + i, pz * 90))), [0.25 + (i % 3) * 0.19, 0.03, 0.01 + Math.floor(i / 3) * 0.23], [0, random() * 3, 0])
+  }
+  addCard(object, [-0.36, 0.065, 0.42], [0.36, 0.12], ['あんバター', '240円'], '#fffaf0', '#6a3418')
+  addCard(object, [0.44, 0.065, 0.42], [0.36, 0.12], ['メロンパン', '180円'], '#fffaf0', '#6a3418')
+  return { place: '市内のパン店', object, views: tableViews(0.98, [-0.36, 0.06, 0.1], 0.08), lighting: tableLight(15, 0xffe0b4) }
+}
+
+/** 青果店の店先に積んだ、白菜と大根。 */
+function createVegetables(library: SurfaceLibrary): InsertSet {
+  const object = createTable(library, library.material('wood', 0x9a7450), 0xa89c80)
+  const random = createRandom(67)
+  const relief = createRelief(67)
+  const leaf = new MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.55, side: DoubleSide })
+  const firm = brush(0.42)
+  const wood = library.material('wood', 0xd8b080)
+  // 外の葉が、芯を包むように重なる白菜
+  const addCabbage = (at: Vec3, size: number, turn: number, tilt: number): void => {
+    const cabbage = new Group()
+    // 根元から胴で膨らみ、先は内へ閉じる
+    const belly = (v: number): number => 0.022 + 0.082 * Math.sin(Math.PI * (0.16 + v * 0.74))
+    firm(cabbage, turned([[0, 0.004], [0.045, 0], [0.078, 0.05], [0.092, 0.13], [0.076, 0.23], [0.04, 0.285], [0, 0.295]], 24), (_, y) => new Color(0xe4e6c4).lerp(new Color(0xc4cc70), y * 3))
+    for (let k = 0; k < 13; k++) {
+      const outer = k / 12
+      const a = k * 2.4
+      const [high, spread] = [0.3 + 0.03 * random() - outer * 0.03, 1.1 + outer * 0.5]
+      const blade = sheet(18, 16, [1, 1], 1, (u, v) => {
+        const across = u * 2 - 1
+        // 縁だけが波打つ。葉どうしが突き抜けないよう、外の葉ほど外側を通す
+        const edge = Math.max(Math.abs(across) ** 6, v ** 8)
+        const r = belly(v) + outer * 0.02 + edge * (0.004 + 0.007 * Math.sin(u * 29 + v * 17 + k))
+        const theta = a + across * spread * (0.42 + 0.58 * Math.min(1, v * 2.2)) * (1 - 0.35 * v ** 4)
+        return [Math.sin(theta) * r, high * v * (1 - 0.1 * across * across), Math.cos(theta) * r]
+      })
+      // 太く白い軸から、縁へ向かって緑になる
+      const green = new Color(0x7f9f38).lerp(new Color(0x4c7a2c), outer)
+      const colors = tinted(blade, new Color(0xffffff))
+      const color = colors.getAttribute('color')
+      const uv = colors.getAttribute('uv')
+      for (let i = 0; i < color.count; i++) {
+        const [u, v] = [Math.abs(uv.getX(i) * 2 - 1), uv.getY(i)]
+        const rib = smooth(0.12, 0.5, u + (v - 0.35) * 0.75)
+        const vein = 0.14 * Math.max(0, Math.sin(v * 46 + u * 14)) * rib
+        const tone = new Color(0xeceedc).lerp(green, rib).lerp(new Color(0xdfe6b8), vein)
+        color.setXYZ(i, tone.r, tone.g, tone.b)
+      }
+      addMesh(cabbage, colors, leaf)
+    }
+    cabbage.position.set(...at)
+    cabbage.rotation.set(tilt, turn, 0)
+    cabbage.scale.setScalar(size)
+    object.add(cabbage)
+  }
+  for (let i = 0; i < 6; i++) addCabbage([-0.92 + i * 0.27, 0.02, -0.3 + (i % 2) * 0.04], 1, i * 1.7, -0.12)
+  for (let i = 0; i < 4; i++) addCabbage([-0.76 + i * 0.27, 0.02, -0.02 + (i % 2) * 0.03], 0.96, i * 2.3 + 1, -0.1)
+  // 大根。首の青みと、切りそろえた葉の軸
+  const addRadish = (at: Vec3, roll: number, turn: number): void => {
+    const radish = new Group()
+    firm(radish, turned([[0, -0.235], [0.004, -0.225], [0.012, -0.2], [0.028, -0.14], [0.038, -0.05], [0.0405, 0.05], [0.039, 0.12], [0.031, 0.15], [0.016, 0.158], [0, 0.158]], 26), (x, y, z) =>
+      new Color(0xd6d5c6).lerp(new Color(0xa2b96a), smooth(0.03, 0.15, y) * 0.85).multiplyScalar(0.95 + 0.08 * relief(Math.atan2(x, z) * 2, y * 60)))
+    for (let k = 0; k < 9; k++) {
+      const [a, r] = [k * 2.4, 0.004 + (k / 9) * 0.013]
+      const [x, z] = [Math.cos(a) * r, Math.sin(a) * r]
+      const long = 0.12 + random() * 0.05
+      firm(radish, pipe([[x, 0.15, z], [x * 2, 0.15 + long * 0.5, z * 2], [x * 4.4, 0.15 + long, z * 4.4]], 0.0042, 8, 6), 0x9dbb58)
+      for (const s of [-1, 1]) for (let j = 0; j < 4; j++) {
+        const t = 0.4 + j * 0.17
+        firm(radish, new SphereGeometry(1, 7, 5).scale(0.018, 0.011, 0.003), 0x3f7a30, [x * (1 + 3.4 * t) + s * 0.013, 0.15 + long * t, z * (1 + 3.4 * t)], [0.3 * s, a, s * 0.7])
+      }
+    }
+    radish.position.set(...at)
+    radish.rotation.set(0, turn, Math.PI / 2 + roll, 'YXZ')
+    object.add(radish)
+  }
+  for (let i = 0; i < 5; i++) addRadish([0.56 + (random() - 0.5) * 0.03, 0.062, -0.24 + i * 0.088], 0, (random() - 0.5) * 0.08)
+  for (let i = 0; i < 4; i++) addRadish([0.55 + (random() - 0.5) * 0.03, 0.132, -0.196 + i * 0.088], 0, (random() - 0.5) * 0.08)
+  // 手前の縁と、積んだ野菜を受ける板
+  addMesh(object, roundedBox([2.1, 0.05, 0.03], 0.008, 0.6), wood, [-0.1, 0.025, 0.24])
+  addCard(object, [-0.45, 0.085, 0.3], [0.38, 0.15], ['白菜 1玉', '150円'], '#ffe14a')
+  addCard(object, [0.5, 0.085, 0.3], [0.38, 0.15], ['大根 1本', '120円'], '#ffe14a')
+  return { place: '市内の青果店', object, views: tableViews(1.02, [-0.3, 0.13, -0.05], 0.02), lighting: tableLight(15, 0xfff2dc) }
+}
+
+/** 催しの会場で出す、しょうゆラーメン。 */
+function createRamen(library: SurfaceLibrary): InsertSet {
+  const object = createTable(library, library.material('wood', 0xa87850), 0x8c5a3c)
+  const random = createRandom(68)
+  const relief = createRelief(68)
+  const glaze = brush(0.18)
+  const wet = brush(0.32)
+  const matte = brush(0.75)
+  const soup = new MeshStandardNodeMaterial({ roughness: 0.12, map: createPicture(512, 512, 68, (ctx, w, h, roll) => {
+    ctx.fillStyle = '#6a3410'
+    ctx.fillRect(0, 0, w, h)
+    for (let i = 0; i < 150; i++) {
+      const [x, y, r] = [roll() * w, roll() * h, 3 + roll() ** 3 * 26]
+      ctx.fillStyle = 'rgba(206, 132, 40, 0.34)'
+      ctx.strokeStyle = 'rgba(246, 190, 96, 0.5)'
+      ctx.lineWidth = 1.6
+      ctx.beginPath()
+      ctx.arc(x, y, r, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.stroke()
+    }
+  }) })
+  const swirl = printed(createPicture(256, 256, 1, (ctx, w, h) => {
+    ctx.fillStyle = '#f6f2ea'
+    ctx.fillRect(0, 0, w, h)
+    ctx.strokeStyle = '#e0607c'
+    ctx.lineWidth = 17
+    ctx.lineCap = 'round'
+    ctx.beginPath()
+    for (let k = 0; k <= 60; k++) {
+      const [a, r] = [k * 0.17, 10 + k * 1.15]
+      ctx.lineTo(w / 2 + Math.cos(a) * r, h / 2 + Math.sin(a) * r)
+    }
+    ctx.stroke()
+  }))
+  const addBowl = (x: number, z: number, turn: number): void => {
+    const bowl = new Group()
+    glaze(bowl, turned([[0, 0.012], [0.056, 0.012], [0.058, 0], [0.066, 0], [0.066, 0.016], [0.1, 0.034], [0.138, 0.07], [0.158, 0.112], [0.162, 0.124], [0.157, 0.125], [0.15, 0.108], [0.13, 0.07], [0, 0.05]], 56), (px, y, pz) => {
+      const r = Math.hypot(px, pz)
+      return new Color(y > 0.108 && r > 0.15 ? 0xa8221c : y < 0.02 && r > 0.05 ? 0xa8221c : 0xece6d8)
+    })
+    addMesh(bowl, new CircleGeometry(0.147, 48), soup, [0, 0.1, 0], [-Math.PI / 2, 0, 0])
+    // 縮れた麺。手前の半分で、汁から盛り上がる
+    for (let i = 0; i < 46; i++) {
+      const [a, off] = [-0.5 + random() * 1, (random() - 0.5) * 0.19]
+      const [nx, nz] = [Math.cos(a), Math.sin(a)]
+      const reach = Math.sqrt(Math.max(0.001, 0.0185 - off * off)) * 0.94
+      const phase = random() * 6
+      const points = Array.from({ length: 13 }, (_, k): Vec3 => {
+        const t = (k / 12) * 2 - 1
+        const along = t * reach
+        const wave = 0.0045 * Math.sin(k * 1.9 + phase)
+        const [px, pz] = [nx * along - nz * (off + wave), nz * along + nx * (off + wave)]
+        return [px, 0.1 + 0.014 * (1 - t ** 6) * (0.4 + 0.6 * random()) - 0.003, pz + 0.004]
+      })
+      wet(bowl, pipe(points, 0.0027, 34, 6), new Color(0xe9c574).multiplyScalar(0.86 + random() * 0.2))
+    }
+    // チャーシュー。脂の層が渦を巻く
+    for (const [cx, cz, tilt, lift] of [[-0.062, -0.05, 0.34, 0.124], [-0.092, 0.012, 0.3, 0.121]] as const) {
+      wet(bowl, new CylinderGeometry(0.047, 0.045, 0.009, 40, 1).translate(0, 0, 0), 0x9a5a34, [cx, lift, cz], [tilt, 0, -0.16])
+      const face = new RingGeometry(0.001, 0.0465, 48, 12).rotateX(-Math.PI / 2)
+      wet(bowl, face, (px, _, pz) => {
+        const [r, angle] = [Math.hypot(px, pz) / 0.0465, Math.atan2(pz, px)]
+        const layer = Math.sin(r * 13 - angle + relief(px * 60, pz * 60) * 1.2)
+        return r > 0.93 ? new Color(0x5c2a14) : new Color(0xb87650).lerp(new Color(0xf0d2b0), layer > 0.5 ? 0.85 : 0.06 + 0.14 * relief(px * 140, pz * 140))
+      }, [cx, lift + 0.0051, cz], [tilt, 0, -0.16])
+    }
+    // 半熟の卵
+    for (const [ex, ez, spin] of [[0.05, -0.066, 0.4], [0.088, -0.022, 0.9]] as const) {
+      const egg = new Group()
+      glaze(egg, new SphereGeometry(1, 26, 14, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).scale(0.034, 0.024, 0.026), 0xc99a6a)
+      glaze(egg, new CircleGeometry(1, 32).rotateX(-Math.PI / 2).scale(0.034, 1, 0.026), 0xf2ead8, [0, 0.0002, 0])
+      glaze(egg, new SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.017, 0.004, 0.0165), 0xf09a1c, [0.002, 0.0004, 0])
+      egg.position.set(ex, 0.124, ez)
+      egg.rotation.set(0.42, spin, 0)
+      bowl.add(egg)
+    }
+    // 縁に立てた海苔・なると・メンマ・刻みねぎ
+    for (const [nx, lean] of [[-0.03, -0.24], [0.026, -0.3]] as const) matte(bowl, sheet(5, 6, [1, 1], 1, (u, v) => [nx + (u - 0.5) * 0.085, 0.09 + v * 0.105, -0.118 + lean * v * 0.12 + 0.004 * Math.sin(u * 5)]), (px, y) => new Color(0x16241a).multiplyScalar(0.8 + 0.5 * relief(px * 120, y * 120)))
+    addMesh(bowl, new CylinderGeometry(0.025, 0.025, 0.007, 28), swirl, [0.045, 0.125, 0.052], [0.2, 0.4, -0.08])
+    for (let i = 0; i < 6; i++) wet(bowl, roundedBox([0.062, 0.008, 0.013], 0.003), new Color(0xb98a42).multiplyScalar(0.85 + random() * 0.25), [0.096 + (random() - 0.5) * 0.014, 0.122 + i * 0.0022, 0.018 + i * 0.008], [0, 1.1 + random() * 0.4, (random() - 0.5) * 0.2])
+    for (let i = 0; i < 34; i++) {
+      const [a, r] = [random() * Math.PI * 2, Math.sqrt(random()) * 0.042]
+      wet(bowl, new TorusGeometry(0.0052, 0.0019, 5, 10), random() < 0.6 ? 0x74a83c : 0xc8dc9c, [-0.02 + Math.cos(a) * r, 0.121 + random() * 0.01, 0.062 + Math.sin(a) * r * 0.7], [Math.PI / 2 + (random() - 0.5) * 1.2, (random() - 0.5) * 0.9, 0])
+    }
+    bowl.position.set(x, 0, z)
+    bowl.rotation.y = turn
+    object.add(bowl)
+  }
+  addBowl(-0.2, 0.06, 0)
+  addBowl(0.34, -0.3, 0.5)
+  addBowl(-0.62, -0.42, -0.4)
+  // 箸
+  for (const s of [-1, 1]) matte(object, new CylinderGeometry(0.0026, 0.0042, 0.24, 8), 0x6a2018, [0.13, 0.012, 0.2 + s * 0.007], [0, 0.1, Math.PI / 2 + 0.02])
+  for (const [i, text] of ['しょうゆ', 'みそ', '塩', 'とんこつ'].entries()) {
+    const letters = [...text]
+    const strip = createPicture(150, 420, 1, (ctx, w, h) => {
+      ctx.fillStyle = '#b8261c'
+      ctx.fillRect(0, 0, w, h)
+      ctx.fillStyle = '#fff4dc'
+      center(ctx, 88)
+      letters.forEach((letter, k) => ctx.fillText(letter === 'ー' ? '｜' : letter, w / 2, h / 2 + (k - (letters.length - 1) / 2) * 96))
+    })
+    addMesh(object, new PlaneGeometry(0.1, 0.28), printed(strip), [-0.62 + i * 0.26, 0.24, -1.235])
+  }
+  return { place: 'ラーメン祭りの会場', object, views: tableViews(0.62, [-0.2, 0.1, 0.04], -0.04), lighting: tableLight(15, 0xffe4bc) }
+}
+
 const FACTORIES: Readonly<Record<InsertId, (library: SurfaceLibrary) => InsertSet>> = {
   goods: createGoods,
   sale: createSale,
@@ -3612,6 +4313,14 @@ const FACTORIES: Readonly<Record<InsertId, (library: SurfaceLibrary) => InsertSe
   zooGate: createZooGate,
   roadBoard: createRoadBoard,
   flowers: createFlowers,
+  salmon: createSalmon,
+  snowfall: createSnowfall,
+  concert: createConcert,
+  certificate: createCertificate,
+  popupShop: createPopupShop,
+  bakery: createBakery,
+  vegetables: createVegetables,
+  ramen: createRamen,
 }
 
 export function createInsertFootage(library: SurfaceLibrary, ids: Iterable<InsertId>): InsertFootage {

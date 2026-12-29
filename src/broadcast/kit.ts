@@ -23,6 +23,7 @@ import {
 } from 'three/webgpu'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { CAMERA, QUALITY } from './broadcastConfig.ts'
+import type { NewsContent } from './newsFeed.ts'
 import { type Surface, type SurfaceId, SURFACES } from './textures.ts'
 
 export type Vec3 = readonly [number, number, number]
@@ -396,8 +397,8 @@ export interface Cut {
   insert: number | null
 }
 
-/** どのニュースも、用意した差し込み映像（2種）を必ず1度ずつ見せる。 */
-const INSERTS_PER_NEWS = 2
+/** カット割りを決めるのに使う、ニュースの内容 */
+export type CutSource = Pick<NewsContent, 'id' | 'inserts'>
 
 /** ニュースごとに決まった並びの、カットの長さと乱数。 */
 function createCutDice(newsId: string): { random: () => number; lengthIn: (range: readonly [number, number]) => number } {
@@ -411,28 +412,30 @@ function createCutDice(newsId: string): { random: () => number; lengthIn: (range
 }
 
 /** 枠の冒頭にスタジオを全画面で映す秒数。過ぎると中継へ切り替わる。キャスターの出ないニュースでは 0。 */
-export function leadSecondsOf(newsId: string, presented: boolean): number {
-  return presented ? createCutDice(newsId).lengthIn(CAMERA.leadSeconds) : 0
+export function leadSecondsOf({ id }: CutSource, presented: boolean): number {
+  return presented ? createCutDice(id).lengthIn(CAMERA.leadSeconds) : 0
 }
 
 /**
  * 枠の経過時間から決まるカット割り。スタジオの全画面で始まり、中継へ切り替わる。
  * presented が false（キャスターの出ないニュース）なら、初めから中継で始まる。
- * ニュースごとに決まった並びで、同じカメラも差し込み映像も続かない。
+ * ニュースごとに決まった並びで、同じカメラも差し込み映像も続かない。用意した差し込み映像は、必ず1度ずつ見せる。
+ * 差し込み映像が1種なら短いニュースなので、カットを短くし、差し込みは1度きりにする。
  * 異変の手がかりにならないよう、異変の有無や時刻は渡さない。
  */
-export function cutAt(newsId: string, slotSeconds: number, presented: boolean): Cut {
-  const { random, lengthIn } = createCutDice(newsId)
+export function cutAt({ id, inserts: footage }: CutSource, slotSeconds: number, presented: boolean): Cut {
+  const { random, lengthIn } = createCutDice(id)
+  const short = footage.length === 1
   let camera: CameraIndex = 0
   const lead = lengthIn(CAMERA.leadSeconds)
   let start = presented ? lead : 0
   if (slotSeconds < start) return { studio: true, camera, seconds: slotSeconds, insert: null }
   let inserts = 0
   for (;;) {
-    const length = lengthIn(CAMERA.cutSeconds)
+    const length = lengthIn(short ? CAMERA.shortCutSeconds : CAMERA.cutSeconds)
     if (slotSeconds < start + length) return { studio: false, camera, seconds: slotSeconds - start, insert: null }
     start += length
-    if (inserts < INSERTS_PER_NEWS || random() < CAMERA.insertChance) {
+    if (inserts < footage.length || (!short && random() < CAMERA.insertChance)) {
       const insertLength = lengthIn(CAMERA.insertSeconds)
       if (slotSeconds < start + insertLength) return { studio: false, camera, seconds: slotSeconds - start, insert: inserts }
       start += insertLength

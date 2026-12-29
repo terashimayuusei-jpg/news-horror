@@ -84,7 +84,7 @@ const capture = {
         )
       }
       if (id.endsWith('/src/broadcast/program.ts')) {
-        return patch(code, 'const cut = cutAt(newsId, slotSeconds, presented)', 'const cut = globalThis.__captureCut ?? cutAt(newsId, slotSeconds, presented)')
+        return patch(code, 'const cut = cutAt(news, slotSeconds, presented)', 'const cut = globalThis.__captureCut ?? cutAt(news, slotSeconds, presented)')
       }
       // 固定した影は、先に撮った場面の姿が残る。撮る順番で絵が変わらないよう、毎回描き直す
       if (id.endsWith('/src/broadcast/kit.ts')) return patch(code, 'object.shadow.autoUpdate = false', 'object.shadow.autoUpdate = true')

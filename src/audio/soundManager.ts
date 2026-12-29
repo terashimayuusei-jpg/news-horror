@@ -1306,7 +1306,7 @@ export function createSoundManager(): SoundManager {
     }
 
     // スタジオだけが映っている間は、現場の空気の音を切る
-    if (frame.interlude || frame.commentary || cutAt(frame.news.id, frame.slotSeconds, frame.presented).studio) {
+    if (frame.interlude || frame.commentary || cutAt(frame.news, frame.slotSeconds, frame.presented).studio) {
       glide(g, g.field.gain, 0, 0.05)
       return
     }
