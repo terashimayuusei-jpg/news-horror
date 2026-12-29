@@ -16,11 +16,13 @@ import {
   Mesh,
   MeshBasicNodeMaterial,
   MeshStandardNodeMaterial,
+  type Object3D,
   PlaneGeometry,
   type PointLight,
   Shape,
   ShapeGeometry,
   SphereGeometry,
+  SRGBColorSpace,
   type Texture,
   TorusGeometry,
   TubeGeometry,
@@ -75,6 +77,94 @@ export function tinted(geometry: BufferGeometry, pick: ColorRepresentation | ((x
   }
   geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
   return geometry
+}
+
+type Tone = Parameters<typeof tinted>[1]
+export type Brush = (parent: Object3D, geometry: BufferGeometry, tone: Tone, at?: Vec3, rotation?: Vec3) => Mesh
+
+/** 塗り分けを頂点の色で行う材質。何色で作っても、描画は1回にまとまる。 */
+export function brush(roughness: number, metalness = 0): Brush {
+  const material = new MeshStandardNodeMaterial({ vertexColors: true, roughness, metalness })
+  return (parent, geometry, tone, at, rotation) => addMesh(parent, tinted(geometry, tone), material, at, rotation)
+}
+
+const BOOK_TITLES = ['海の地図', '冬の庭', '町の歴史', '星の図鑑', '小さな駅', '旅の手帖', '川と暮らし', '料理の基本', '山の便り', '昔ばなし', '植物の世界', '日本の祭り', '朝の散歩', '古い時計', '森の音', '鉄道の旅', '手紙', '季節の花', '鳥の観察', '短編集', '港町', '工作入門', '天気の話', '詩集']
+
+export interface Bookbinder {
+  /** 本を1冊作る。size は幅・高さ・奥行き、原点は背の下の中央から奥行きの半分だけ奥 */
+  bind(parent: Object3D, [w, h, depth]: Vec3, lean: number): Group
+}
+
+/** 本棚の本。背表紙24種を1枚の絵に並べ、どの本も同じ材質で描く。labels は図書館の請求記号、detail は絵の細かさ、shade は全体の明るさ。 */
+export function createBookbinder(seed: number, covers: readonly string[], random: () => number, { labels = false, detail = 1, shade = 0xffffff } = {}): Bookbinder {
+  const columns = BOOK_TITLES.length + 1
+  const map = createPicture(1600 * detail, 512 * detail, seed, (ctx, width, height, roll) => {
+    const [w, h] = [width / detail, height / detail]
+    if (detail !== 1) ctx.scale(detail, detail)
+    const cw = w / columns
+    BOOK_TITLES.forEach((title, i) => {
+      const tone = covers[(i * 5) % covers.length]
+      const pale = new Color(tone).getHSL({ h: 0, s: 0, l: 0 }, SRGBColorSpace).l > 0.55
+      const x = i * cw
+      ctx.fillStyle = tone
+      ctx.fillRect(x, 0, cw, h)
+      ctx.fillStyle = pale ? 'rgba(80, 40, 20, 0.7)' : 'rgba(214, 182, 110, 0.85)'
+      for (const y of [22, 32, h - 118]) ctx.fillRect(x, y, cw, 3 + (i % 3) * 2)
+      if (i % 4 === 1) {
+        ctx.fillStyle = '#e8e0c8'
+        ctx.fillRect(x + 8, 60, cw - 16, 270)
+      }
+      ctx.fillStyle = i % 4 === 1 || pale ? '#2a211a' : '#efe6cc'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.font = `700 38px ${JP_FONT}`
+      const letters = [...title]
+      const pitch = Math.min(46, 270 / letters.length)
+      letters.forEach((letter, k) => ctx.fillText(letter, x + cw / 2, 88 + k * pitch))
+      if (!labels) return
+      ctx.fillStyle = '#f2efe4'
+      ctx.fillRect(x + 6, h - 92, cw - 12, 58)
+      ctx.strokeStyle = '#2f6a4c'
+      ctx.lineWidth = 3
+      ctx.strokeRect(x + 6, h - 92, cw - 12, 58)
+      ctx.fillStyle = '#28302c'
+      ctx.font = `700 20px ${JP_FONT}`
+      ctx.fillText(String(200 + Math.floor(roll() * 700)), x + cw / 2, h - 63)
+    })
+    // 最後の列は、小口の紙
+    ctx.fillStyle = '#ddd2b6'
+    ctx.fillRect(w - cw, 0, cw, h)
+    ctx.fillStyle = 'rgba(120, 100, 70, 0.35)'
+    for (let x = w - cw; x < w; x += 4) ctx.fillRect(x, 0, 1.4, h)
+  })
+  const spines = new MeshStandardNodeMaterial({ roughness: 0.7, map, color: shade })
+  const useColumn = (geometry: BufferGeometry, column: number): BufferGeometry => {
+    const uv = geometry.getAttribute('uv')
+    for (let i = 0; i < uv.count; i++) uv.setX(i, (column + uv.getX(i)) / columns)
+    return geometry
+  }
+  return {
+    // 何百冊も並ぶので、見える面だけを作る。背・左右の表紙・少し沈んだ頁の天
+    bind(parent, [w, h, depth], lean) {
+      const pick = Math.floor(random() * BOOK_TITLES.length)
+      const book = new Group()
+      // 背の丸みは、陰影の向きだけで付ける。数px の細い面に割ると、描画が重くなる
+      const spine = useColumn(new PlaneGeometry(w, h), pick)
+      const normal = spine.getAttribute('normal')
+      for (let i = 0; i < normal.count; i++) normal.setXYZ(i, i % 2 ? 0.6 : -0.6, 0, 0.8)
+      addMesh(book, spine, spines, [0, h / 2, depth / 2])
+      for (const s of [-1, 1]) {
+        const cover = new PlaneGeometry(depth, h)
+        const uv = cover.getAttribute('uv')
+        for (let i = 0; i < uv.count; i++) uv.setXY(i, (pick + 0.5) / columns, 0.985)
+        addMesh(book, cover, spines, [(s * w) / 2, h / 2, 0], [0, (s * Math.PI) / 2, 0])
+      }
+      addMesh(book, useColumn(new PlaneGeometry(w, depth), columns - 1), spines, [0, h - 0.005, 0], [-Math.PI / 2, 0, 0])
+      book.rotation.z = lean
+      parent.add(book)
+      return book
+    },
+  }
 }
 
 /** のぼり旗。正面は +Z で、text は縦書きの3文字。原点は足元。ANM-31 では文字が corrupted に変わる。 */

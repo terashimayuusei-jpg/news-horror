@@ -1,11 +1,14 @@
 import {
   CanvasTexture,
   CapsuleGeometry,
+  CatmullRomCurve3,
   Color,
   CylinderGeometry,
   DoubleSide,
+  ExtrudeGeometry,
   Group,
   HemisphereLight,
+  LatheGeometry,
   MeshBasicNodeMaterial,
   MeshPhysicalNodeMaterial,
   MeshStandardNodeMaterial,
@@ -13,8 +16,13 @@ import {
   PlaneGeometry,
   PointLight,
   Scene,
+  Shape,
   SphereGeometry,
   SRGBColorSpace,
+  type Texture,
+  TubeGeometry,
+  Vector2,
+  Vector3,
 } from 'three/webgpu'
 import { ANCHOR_MOTION, ANOMALY_TIMING, COMMENTATOR_MOTION, QUALITY } from './broadcastConfig.ts'
 import { type Chart, CHART_SIZE, drawChart } from './commentary.ts'
@@ -22,6 +30,8 @@ import { addMesh, clamp01, createSpot, freezeShadows, glow, mergeStatic, smooth,
 import { type CommentatorModel, createLoadedCommentator, DETAIL_LAYER } from './models/characters.ts'
 import { type AnchorModel, type AnchorPose, createAnchorModel, createFacelessFigure } from './models/people.ts'
 import { createDrips } from './models/phenomena.ts'
+import { brush, createBookbinder } from './models/props.ts'
+import { createRelief, roundedBox, sheet as bend, turned } from '../scene/shapes.ts'
 import { createPicture, createRandom } from './textures.ts'
 import { type CanvasPoint, speechLevel, TV_CANVAS_SIZE, type TvEffect } from './tvCanvas.ts'
 
@@ -49,78 +59,199 @@ const TWIN_OFFSET = 0.31
 /** 人影が最初に立つ、壁際の位置（肩に手を置く位置からのずれ） */
 const GHOST_FAR = [0.12, 0, -1.15] as const
 
+/** 大型モニターに映す、都心の夜景。遠いビルほど淡く霞む。 */
+function paintSkyline(): Texture {
+  return createPicture(1536, 768, 71, (ctx, w, h, random) => {
+    const sky = ctx.createLinearGradient(0, 0, 0, h)
+    sky.addColorStop(0, '#050f2a')
+    sky.addColorStop(0.45, '#12336c')
+    sky.addColorStop(0.72, '#3a5f94')
+    sky.addColorStop(1, '#1a3258')
+    ctx.fillStyle = sky
+    ctx.fillRect(0, 0, w, h)
+    // 遠景・中景・近景の順に、窓の並びを揃えたビルを重ねる
+    const layers = [
+      { count: 46, low: 0.2, high: 0.44, wide: [26, 52], tone: [34, 62, 108], pitch: 6, lit: 0.34, glow: 0.4 },
+      { count: 30, low: 0.2, high: 0.6, wide: [44, 84], tone: [17, 36, 72], pitch: 8, lit: 0.42, glow: 0.62 },
+      { count: 17, low: 0.12, high: 0.42, wide: [84, 150], tone: [7, 17, 38], pitch: 11, lit: 0.4, glow: 0.85 },
+    ] as const
+    for (const { count, low, high, wide, tone, pitch, lit, glow: strength } of layers) {
+      for (let i = 0; i < count; i++) {
+        const bw = wide[0] + random() * (wide[1] - wide[0])
+        const bh = h * (low + random() ** 1.6 * (high - low))
+        const x = ((i + random() * 0.8) / count) * (w + 60) - 60
+        const top = h - bh
+        const side = ctx.createLinearGradient(x, 0, x + bw, 0)
+        side.addColorStop(0, `rgb(${tone.map((v) => Math.round(v * 1.25)).join()})`)
+        side.addColorStop(0.7, `rgb(${tone.join()})`)
+        side.addColorStop(1, `rgb(${tone.map((v) => Math.round(v * 0.6)).join()})`)
+        ctx.fillStyle = side
+        ctx.fillRect(x, top, bw, bh)
+        // 屋上の段と、航空障害灯
+        ctx.fillRect(x + bw * 0.25, top - 9, bw * 0.4, 9)
+        if (random() < 0.3) {
+          ctx.fillRect(x + bw * 0.44, top - 34, 2, 28)
+          ctx.fillStyle = 'rgba(255, 78, 60, 0.9)'
+          ctx.fillRect(x + bw * 0.44 - 1, top - 37, 4, 4)
+        }
+        // 階ごとに灯り方が揃う（残業の階は横に続く）
+        const warm = random() < 0.6
+        for (let y = top + pitch; y < h; y += pitch * 1.5) {
+          const floor = random() < 0.16 ? 0.95 : lit * random()
+          for (let k = x + pitch * 0.6; k < x + bw - pitch * 0.7; k += pitch) {
+            if (random() > floor) continue
+            ctx.fillStyle = `rgba(${warm ? '255, 212, 148' : '196, 222, 255'}, ${strength * (0.45 + random() * 0.55)})`
+            ctx.fillRect(k, y, pitch * 0.62, pitch * 0.66)
+          }
+        }
+      }
+      // 層のあいだに溜まる、街明かりの霞
+      const haze = ctx.createLinearGradient(0, h * 0.5, 0, h)
+      haze.addColorStop(0, 'rgba(70, 112, 172, 0)')
+      haze.addColorStop(1, 'rgba(110, 138, 176, 0.3)')
+      ctx.fillStyle = haze
+      ctx.fillRect(0, 0, w, h)
+    }
+    // 背景のピントが外れた見え方
+    ctx.filter = 'blur(2px)'
+    ctx.drawImage(ctx.canvas, 0, 0)
+    ctx.filter = 'none'
+    for (let i = 0; i < 44; i++) {
+      const [x, y, r] = [random() * w, h * (0.78 + random() * 0.2), 7 + random() * 15]
+      const tint = random() < 0.7 ? '255, 206, 142' : random() < 0.5 ? '255, 122, 96' : '190, 222, 255'
+      const g = ctx.createRadialGradient(x, y, r * 0.6, x, y, r)
+      g.addColorStop(0, `rgba(${tint}, 0.2)`)
+      g.addColorStop(0.85, `rgba(${tint}, 0.23)`)
+      g.addColorStop(1, `rgba(${tint}, 0)`)
+      ctx.fillStyle = g
+      ctx.fillRect(x - r, y - r, r * 2, r * 2)
+    }
+    // 4×2面を並べたモニターの継ぎ目
+    ctx.fillStyle = 'rgba(2, 5, 12, 0.75)'
+    for (const x of [1, 2, 3]) ctx.fillRect((w * x) / 4 - 1, 0, 2, h)
+    ctx.fillRect(0, h / 2 - 1, w, 2)
+  })
+}
+
+/** 机の寸法（m）。中心から見て、左右に 0.85rad ずつ広がる扇形。中心は、キャスターの後ろの z */
+const DESK = { z: -0.72, half: 0.85, top: 0.7825 } as const
+
+/** 扇形の机。艶を抑えた天板・光る縁・金属の帯・裏から光るパネル。 */
+function createDesk(): Group {
+  const desk = new Group()
+  const satin = brush(0.5, 0.1)
+  const alloy = brush(0.42, 0.55)
+  const { half, top } = DESK
+  /** 半径 r の弧から、キャスターの背中側の直線までを切り出した板 */
+  const slab = (r: number, thick: number): ExtrudeGeometry => {
+    const points = Array.from({ length: 49 }, (_, i) => {
+      const a = (i / 48 - 0.5) * 2 * half * (1 - 0.02 / r)
+      return new Vector2(Math.sin(a) * r, -Math.cos(a) * r)
+    })
+    points.push(new Vector2(0.4, -0.36), new Vector2(-0.4, -0.36))
+    const bevel = Math.min(0.008, thick / 3)
+    return new ExtrudeGeometry(new Shape(points), { depth: thick - bevel * 2, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 3, curveSegments: 1 })
+  }
+  const lay = (geometry: ExtrudeGeometry, y: number): ExtrudeGeometry => geometry.rotateX(-Math.PI / 2).translate(0, y, 0) as ExtrudeGeometry
+  /** 断面（半径, 高さ）を、机の弧に沿って回した面 */
+  const band = (profile: readonly (readonly [number, number])[], from = -half, length = half * 2, segments = 72): LatheGeometry =>
+    new LatheGeometry(profile.map(([r, y]) => new Vector2(r, y)), segments, from, length)
+
+  // 天板: 紺の板に、縁から8cm内側へ細い金属を埋める
+  satin(desk, lay(slab(1.49, 0.034), top - 0.026), 0x222d47)
+  alloy(desk, band([[1.415, top + 0.0006], [1.409, top + 0.0006]]), 0x9fabc0)
+  // 天板の下の、奥まった隙間が青く光る
+  const edge = glow(0x3f86ff, 3.4)
+  addMesh(desk, band([[1.478, 0.718], [1.478, 0.744]]), edge).castShadow = false
+  alloy(desk, band([[1.43, 0.612], [1.468, 0.612], [1.476, 0.62], [1.476, 0.71], [1.468, 0.718], [1.4, 0.718]]), 0x8d98ac)
+  // 裏から照らすパネル。上ほど明るい磨りガラスを、縦の枠で区切る
+  const frosted = createPicture(256, 256, 73, (ctx, w, h) => {
+    const light = ctx.createLinearGradient(0, 0, 0, h)
+    light.addColorStop(0, '#5c8ad8')
+    light.addColorStop(0.2, '#2c589f')
+    light.addColorStop(0.7, '#132c5e')
+    light.addColorStop(1, '#0a1836')
+    ctx.fillStyle = light
+    ctx.fillRect(0, 0, w, h)
+    const across = ctx.createLinearGradient(0, 0, w, 0)
+    across.addColorStop(0, 'rgba(2, 8, 24, 0.55)')
+    across.addColorStop(0.16, 'rgba(2, 8, 24, 0)')
+    across.addColorStop(0.84, 'rgba(2, 8, 24, 0)')
+    across.addColorStop(1, 'rgba(2, 8, 24, 0.55)')
+    ctx.fillStyle = across
+    ctx.fillRect(0, 0, w, h)
+  })
+  const lit = glow(0xffffff, 0.42, frosted)
+  lit.roughness = 0.6
+  const count = 9
+  for (let i = 0; i < count; i++) {
+    const [from, length] = [-half + (i / count) * half * 2, (half * 2) / count]
+    addMesh(desk, band([[1.335, 0.1], [1.425, 0.604]], from + 0.012, length - 0.024, 8), lit)
+    // 枠: 少し前へ出た縦の材
+    if (i > 0) {
+      const post = alloy(desk, worldBox(0.022, 0.53, 0.03), 0x7f8ba0, [Math.sin(from) * 1.383, 0.355, Math.cos(from) * 1.383])
+      post.rotation.set(0.177, from, 0, 'YXZ')
+    }
+  }
+  satin(desk, band([[1.33, 0.606], [1.44, 0.606]]), 0x0b1122)
+  alloy(desk, band([[1.28, 0.106], [1.34, 0.106], [1.348, 0.098], [1.344, 0.066], [1.3, 0.062]]), 0x7f8ba0)
+  satin(desk, band([[1.27, 0], [1.27, 0.07]]), 0x070b16)
+  // 両端をふさぐ袖板
+  for (const s of [-1, 1]) {
+    const [inner, outer] = [new Vector3(s * 0.4, 0, 0.36), new Vector3(s * Math.sin(half) * 1.46, 0, Math.cos(half) * 1.46)]
+    const panel = satin(desk, roundedBox([inner.distanceTo(outer), 0.735, 0.035], 0.006), 0x1a2439)
+    panel.position.copy(inner).lerp(outer, 0.5).setY(0.37)
+    panel.rotation.y = Math.atan2(-(outer.z - inner.z), outer.x - inner.x)
+  }
+  desk.position.z = DESK.z
+  return desk
+}
+
 /** 番組セット。背面の大型モニター・発光パネル・机。 */
 function createSet(library: SurfaceLibrary): Group {
   const set = new Group()
   // 全画面のカメラから見て、右端のパネルが主光源の照り返しで白く飛ばないよう、鏡面反射を弱める
-  const panel = new MeshPhysicalNodeMaterial({ ...library.get('paintedMetal'), color: 0x1b2b52, metalness: 0.25, specularIntensity: 0.15 })
-  const dark = library.material('paintedMetal', 0x0d1426, 0.4)
+  const ribbed = new MeshPhysicalNodeMaterial({ ...library.get('paintedMetal'), color: 0x34508f, metalness: 0.25, specularIntensity: 0.15 })
+  const satin = brush(0.6, 0.1)
+  const alloy = brush(0.45, 0.5)
+  const black = brush(0.5)
 
-  // 湾曲した背面壁
+  // 手前の机を先に作る。先に描かれ、裏に隠れる壁の陰影を計算せずに済む
+  set.add(createDesk())
+
+  // 湾曲した背面壁。丸みのある縦のひだを並べたパネルのあいだに、奥まった灯が入る。
+  // ひだは3面だけで作り、丸みは法線で見せる（細かく割ると、全景で重い）
   const count = 13
   for (let i = 0; i < count; i++) {
     const a = ((i - (count - 1) / 2) / count) * 1.9
-    const x = Math.sin(a) * 4.2
-    const z = 1.6 - Math.cos(a) * 4.2
-    addMesh(set, worldBox(0.6, 3.4, 0.08, 1.4), panel, [x, 1.7, z], [0, -a, 0])
-    const strip = addMesh(set, worldBox(0.035, 3.4, 0.03), glow(i % 3 === 0 ? 0xffffff : 0x4f8cff, 1.4), [
-      Math.sin(a + 0.073) * 4.12,
-      1.7,
-      1.6 - Math.cos(a + 0.073) * 4.12,
-    ])
-    strip.castShadow = false
+    const wall = new Group()
+    for (let k = 0; k < 5; k++) addMesh(wall, new CylinderGeometry(0.058, 0.058, 3.3, 3, 1, true, -Math.PI / 2, Math.PI).scale(1, 1, 0.6), ribbed, [(k - 2) * 0.116, 1.77, 0.01])
+    alloy(wall, roundedBox([0.585, 0.022, 0.05], 0.004), 0x5a6884, [0, 0.128, 0.03])
+    satin(wall, worldBox(0.585, 0.115, 0.03), 0x0e1629, [0, 0.0575, 0.022])
+    wall.position.set(Math.sin(a) * 4.2, 0, 1.6 - Math.cos(a) * 4.2)
+    wall.rotation.y = -a
+    set.add(wall)
+    const seam = a + 0.073
+    const lamp = new Group()
+    addMesh(lamp, worldBox(0.035, 3.4, 0.03), glow(i % 3 === 0 ? 0xffffff : 0x4f8cff, 1.4), [0, 1.7, 0]).castShadow = false
+    // 灯の両脇を挟む、金属の溝
+    for (const s of [-1, 1]) alloy(lamp, worldBox(0.007, 3.4, 0.055), 0x3c4860, [s * 0.0215, 1.7, 0.002])
+    lamp.position.set(Math.sin(seam) * 4.12, 0, 1.6 - Math.cos(seam) * 4.12)
+    lamp.rotation.y = -seam
+    set.add(lamp)
   }
 
-  // 夜景を映す大型モニター
-  const picture = createPicture(1536, 768, 71, (ctx, w, h, random) => {
-    const sky = ctx.createLinearGradient(0, 0, 0, h)
-    sky.addColorStop(0, '#071433')
-    sky.addColorStop(0.6, '#1c4486')
-    sky.addColorStop(1, '#0a1c44')
-    ctx.fillStyle = sky
-    ctx.fillRect(0, 0, w, h)
-    for (let i = 0; i < 70; i++) {
-      const bw = 30 + random() * 70
-      const bh = h * (0.15 + random() * 0.42)
-      const x = random() * w
-      ctx.fillStyle = `rgba(${8 + random() * 14}, ${20 + random() * 22}, ${52 + random() * 34}, 0.92)`
-      ctx.fillRect(x, h - bh, bw, bh)
-      for (let k = 0; k < bh / 3; k++) {
-        ctx.fillStyle = `rgba(${random() < 0.7 ? '255, 214, 150' : '180, 214, 255'}, ${random() * 0.75})`
-        ctx.fillRect(x + 4 + Math.floor((random() * (bw - 8)) / 7) * 7, h - bh + 6 + Math.floor((random() * bh) / 10) * 10, 4, 5)
-      }
-    }
-    // 背景のピントが外れた見え方
-    ctx.filter = 'blur(2.5px)'
-    ctx.drawImage(ctx.canvas, 0, 0)
-    ctx.filter = 'none'
-    for (let i = 0; i < 26; i++) {
-      const x = random() * w
-      const y = h * (0.6 + random() * 0.4)
-      const r = 16 + random() * 40
-      const g = ctx.createRadialGradient(x, y, 0, x, y, r)
-      g.addColorStop(0, 'rgba(255, 210, 150, 0.35)')
-      g.addColorStop(1, 'rgba(255, 210, 150, 0)')
-      ctx.fillStyle = g
-      ctx.fillRect(x - r, y - r, r * 2, r * 2)
-    }
-  })
-  addMesh(set, worldBox(3.5, 1.86, 0.1), dark, [-0.35, 1.72, -1.95])
-  addMesh(set, new PlaneGeometry(3.36, 1.7), glow(0xffffff, 0.6, picture), [-0.35, 1.72, -1.895])
+  // 夜景を映す大型モニター。細い縁と、壁から浮かせる台
+  black(set, roundedBox([3.5, 1.86, 0.075], 0.014), 0x0a0e18, [-0.35, 1.72, -1.9625])
+  for (const s of [-1, 1]) {
+    alloy(set, worldBox(3.5, 0.007, 0.01), 0x46536c, [-0.35, 1.72 + s * 0.9265, -1.928])
+    alloy(set, worldBox(0.007, 1.86, 0.01), 0x46536c, [-0.35 + s * 1.7465, 1.72, -1.928])
+  }
+  const video = glow(0xffffff, 0.6, paintSkyline())
+  video.roughness = 0.7
+  addMesh(set, new PlaneGeometry(3.42, 1.78), video, [-0.35, 1.72, -1.9245]).renderOrder = -1
 
-  // 机: 艶のある天板と、青く光る縁
-  const top = library.material('paintedMetal', 0x2a3246, 0.2).clone()
-  top.roughness = 0.6
-  addMesh(set, new CylinderGeometry(1.5, 1.5, 0.045, 96, 1, false, -0.85, 1.7), top, [0, 0.76, -0.72])
-  const front = library.material('paintedMetal', 0xc4cede, 0.15).clone()
-  front.side = DoubleSide
-  addMesh(set, new CylinderGeometry(1.42, 1.3, 0.74, 96, 1, true, -0.85, 1.7), front, [0, 0.37, -0.72])
-  const edge = glow(0x3f86ff, 5)
-  edge.side = DoubleSide
-  const led = addMesh(set, new CylinderGeometry(1.505, 1.505, 0.016, 96, 1, true, -0.85, 1.7), edge, [0, 0.727, -0.72])
-  led.castShadow = false
-
-  // 原稿・マイク・卓上の小物
+  // 原稿・マイク
   const script = createPicture(256, 360, 72, (ctx, w, h, random) => {
     ctx.fillStyle = '#a9a8a2'
     ctx.fillRect(0, 0, w, h)
@@ -131,39 +262,40 @@ function createSet(library: SurfaceLibrary): Group {
   for (let i = 0; i < 3; i++) {
     addMesh(set, new PlaneGeometry(0.21, 0.297), paper, [0.01 * i, 0.785 + i * 0.0015, 0.37], [-Math.PI / 2, 0, 0.05 - i * 0.045])
   }
-  const black = new MeshStandardNodeMaterial({ color: 0x101113, roughness: 0.5 })
   for (const x of [-0.3, 0.3]) {
-    addMesh(set, new CylinderGeometry(0.045, 0.05, 0.02, 28), black, [x, 0.793, 0.43])
-    addMesh(set, new CylinderGeometry(0.005, 0.005, 0.2, 10), black, [x, 0.89, 0.43])
-    addMesh(set, new CylinderGeometry(0.011, 0.011, 0.05, 14), black, [x, 0.99, 0.42], [-0.4, 0, 0])
+    black(set, new CylinderGeometry(0.045, 0.05, 0.02, 28), 0x101113, [x, 0.793, 0.43])
+    black(set, new CylinderGeometry(0.005, 0.005, 0.2, 10), 0x101113, [x, 0.89, 0.43])
+    black(set, new CylinderGeometry(0.011, 0.011, 0.05, 14), 0x101113, [x, 0.99, 0.42], [-0.4, 0, 0])
   }
 
+  // 艶のある床と、机を載せる丸い台。台の縁に細い灯が回る
   const floor = library.material('paintedMetal', 0x1a2338, 0.3)
-  addMesh(set, worldBox(12, 0.1, 12, 2.5), floor, [0, -0.05, 0])
+  addMesh(set, worldBox(12, 0.1, 12, 2.5), floor, [0, -0.11, 0])
+  const riser = new Group()
+  satin(riser, turned([[2.02, -0.06], [2.05, -0.055], [2.05, -0.012], [2.04, -0.002], [2.03, 0], [0, 0]], 96), (x, _, z) => new Color(Math.hypot(x, z) > 1.94 ? 0x35435f : 0x18213a))
+  addMesh(riser, turned([[2.052, -0.045], [2.052, -0.03]], 96), glow(0x3f86ff, 1.6)).castShadow = false
+  riser.position.z = DESK.z + 0.1
+  set.add(riser)
   return set
 }
 
-/** 全景でだけ見える、天井の照明と両脇の壁。ワイプと全画面には映らない位置に置く。 */
+/** 全景でだけ見える、両脇の壁。ワイプと全画面には映らない位置に置く。天井と吊り照明は、どのカメラにも映らないので作らない。 */
 function createSurroundings(library: SurfaceLibrary): Group {
   const group = new Group()
   const dark = library.material('paintedMetal', 0x0d1426, 0.4)
-  const steel = library.material('paintedMetal', 0x2c3442, 0.5)
-  const lamp = glow(0xdfe9ff, 2.2)
-  addMesh(group, worldBox(12, 0.1, 9, 2.5), dark, [0, 4.1, 0])
+  const alloy = brush(0.45, 0.5)
   for (const side of [-1, 1]) {
     addMesh(group, worldBox(0.12, 4.2, 6, 2.5), dark, [side * 4.6, 2, 0.6])
-    addMesh(group, worldBox(1.6, 4.2, 0.12, 2.5), dark, [side * 3.95, 2, -1.3], [0, side * -0.75, 0])
-    // 壁際で縦に光る柱
+    // 縦のひだのある吸音の壁
+    const wing = new Group()
+    for (let i = 0; i < 10; i++) addMesh(wing, new CylinderGeometry(0.08, 0.08, 4.2, 3, 1, true, -Math.PI / 2, Math.PI).scale(1, 1, 0.6), dark, [(i - 4.5) * 0.16, 0, 0.06])
+    wing.position.set(side * 3.95, 2, -1.3)
+    wing.rotation.y = side * -0.75
+    group.add(wing)
+    // 壁際で縦に光る柱。金属の枠に収める
     addMesh(group, worldBox(0.07, 3, 0.07), glow(0x4f8cff, 1.6), [side * 3.45, 1.6, -0.72]).castShadow = false
-  }
-  // 照明を吊る2本の梁
-  for (const z of [-1.5, 0.4]) {
-    for (const y of [3.42, 3.62]) addMesh(group, new CylinderGeometry(0.025, 0.025, 8.4, 10), steel, [0, y, z], [0, 0, Math.PI / 2])
-    for (let i = 0; i < 7; i++) {
-      const x = (i - 3) * 1.15
-      addMesh(group, new CylinderGeometry(0.075, 0.1, 0.24, 18), dark, [x, 3.25, z], [0.45, 0, 0])
-      addMesh(group, new CylinderGeometry(0.07, 0.07, 0.012, 18), lamp, [x, 3.135, z - 0.055], [0.45, 0, 0]).castShadow = false
-    }
+    for (const s of [-1, 1]) alloy(group, worldBox(0.02, 3.04, 0.1), 0x3c4860, [side * 3.45 + s * 0.047, 1.6, -0.72])
+    for (const y of [0.05, 3.13]) alloy(group, roundedBox([0.15, 0.1, 0.13], 0.011), 0x3c4860, [side * 3.45, y, -0.72])
   }
   return group
 }
@@ -349,6 +481,105 @@ const POINTING: Readonly<Record<'rest' | 'chart' | 'viewer', { hand: Vec3; aim: 
   viewer: { hand: [0.16, 1.17, 0.42], aim: [0.56, 1.36, 1.3] },
 }
 
+/** 本棚。段ごとに、題名の入った本と小物を並べる。 */
+function createBookcase(library: SurfaceLibrary, random: () => number): Group {
+  const bookcase = new Group()
+  const deep = library.material('wood', 0x7d5a3c)
+  const [width, depth] = [1.9, 0.3]
+  addMesh(bookcase, roundedBox([width + 0.04, 2.34, 0.012], 0.002, 1.2, true), library.material('wood', 0xa07c56), [0, 1.17, -depth / 2 - 0.004])
+  for (const x of [-width / 2, 0, width / 2]) addMesh(bookcase, roundedBox([0.036, 2.34, depth], 0.004, 1.2, true), deep, [x, 1.17, 0])
+  addMesh(bookcase, roundedBox([width + 0.09, 0.04, depth + 0.04], 0.008, 1.2), deep, [0, 2.36, 0.01])
+  addMesh(bookcase, roundedBox([width, 0.1, 0.02], 0.004, 1.2), deep, [0, 0.05, 0.125])
+
+  const covers = ['#5c2a26', '#2c4048', '#8c7a5c', '#3c4a30', '#6a4628', '#34303a', '#a49a82', '#4a2f38']
+  const books = createBookbinder(55, covers, random, { detail: 0.6, shade: 0xc4baa8 })
+  const matte = brush(0.8)
+  const gloss = brush(0.35)
+  const relief = createRelief(55)
+  /** 段の空いた所に置く小物。原点は棚板の上 */
+  const ornaments: readonly ((parent: Group) => void)[] = [
+    // 書類箱
+    (parent) => {
+      for (let i = 0; i < 2; i++) {
+        matte(parent, roundedBox([0.078, 0.27, 0.2], 0.004), i ? 0x6d6250 : 0x4e5a54, [-0.042 + i * 0.084, 0.136, 0])
+        matte(parent, worldBox(0.05, 0.07, 0.002), 0xb7ad94, [-0.042 + i * 0.084, 0.18, 0.101])
+        matte(parent, turned([[0.013, 0], [0.013, 0.003], [0.008, 0.003]], 16), 0x8d7a4c, [-0.042 + i * 0.084, 0.06, 0.1], [Math.PI / 2, 0, 0])
+      }
+    },
+    // 地球儀
+    (parent) => {
+      const at = 0.155
+      gloss(parent, turned([[0, 0.002], [0.055, 0.002], [0.056, 0.01], [0.02, 0.022], [0.009, 0.045]], 24), 0x3a281a)
+      gloss(parent, new SphereGeometry(0.088, 32, 22), (x, y, z) => new Color(relief(x * 21 + 3, y * 21 + z * 25) > 0.12 && Math.abs(y) < 0.074 ? 0x8d8256 : 0x3f5f6c), [0, at, 0], [0, 0, -0.41])
+      gloss(parent, new TubeGeometry(new CatmullRomCurve3(Array.from({ length: 13 }, (_, i) => new Vector3(Math.sin(0.41 + (i / 12) * Math.PI) * 0.1, at + Math.cos(0.41 + (i / 12) * Math.PI) * 0.1, 0))), 24, 0.004, 6), 0x9a7c42)
+    },
+    // 横に積んだ本
+    (parent) => {
+      let y = 0
+      for (let i = 0; i < 4; i++) {
+        const thick = 0.024 + random() * 0.014
+        const long = 0.23 - i * 0.012
+        books.bind(parent, [thick, long, 0.17], Math.PI / 2).position.set(long / 2 + (random() - 0.5) * 0.016, y + thick / 2, 0)
+        y += thick
+      }
+    },
+    // 釉のかかった壺
+    (parent) => gloss(parent, turned([[0, 0.002], [0.036, 0.002], [0.044, 0.012], [0.074, 0.075], [0.072, 0.115], [0.044, 0.152], [0.03, 0.166], [0.032, 0.184], [0.038, 0.19], [0.031, 0.188], [0.024, 0.165]], 32), (x, y, z) => new Color(0x4e6660).lerp(new Color(0x2b2a24), clamp01((y - 0.118 - 0.018 * relief(Math.atan2(z, x) * 2.2, 1)) * 60))),
+  ]
+  // 下の段から [左, 右]。解説者の頭と首の周りに丸い物を置かない（もう1つの頭や、体の一部に見える）
+  const [files, globe, stack, jar] = ornaments
+  const plan = [[stack, jar], [files, stack], [jar, files], [stack, files], [files, globe]]
+  for (let row = 0; row < 6; row++) {
+    const y = 0.12 + row * 0.42
+    if (row < 5) addMesh(bookcase, roundedBox([width, 0.028, depth], 0.005, 1.2), deep, [0, y, 0])
+    if (row === 5) break
+    for (const [k, side] of [-1, 1].entries()) {
+      const left = (side < 0 ? -width / 2 : 0) + 0.024
+      const right = left + width / 2 - 0.048
+      // 本の列は、左から始まる段と、右へ寄せた段がある
+      const room = 0.2 + random() * 0.16
+      const start = random() < 0.4 ? left + room : left
+      let x = start
+      while (x < start + (right - left) - room) {
+        const [w, h] = [0.022 + random() * 0.026, 0.22 + random() * 0.11]
+        books.bind(bookcase, [w, h, 0.19], (random() - 0.5) * 0.012).position.set(x + w / 2, y + 0.0145, 0.03 + random() * 0.02)
+        x += w + 0.002
+      }
+      const shelf = new Group()
+      plan[row][k](shelf)
+      shelf.position.set(start > left ? left + room * 0.47 : x + (right - x) * 0.5, y + 0.0145, 0.04)
+      bookcase.add(shelf)
+    }
+  }
+  return bookcase
+}
+
+/** 右奥の鉢植え。中央の葉脈で折れ、先へ垂れる細長い葉を、幹の周りに段々に付ける。 */
+function createPottedPlant(random: () => number): Group {
+  const plant = new Group()
+  const matte = brush(0.7)
+  const leaf = brush(0.5)
+  matte(plant, turned([[0, 0.002], [0.125, 0.002], [0.132, 0.012], [0.168, 0.3], [0.178, 0.305], [0.18, 0.338], [0.17, 0.342], [0.16, 0.336], [0.156, 0.306], [0, 0.302]], 36), (x, y, z) => new Color(y > 0.29 && Math.hypot(x, z) < 0.158 ? 0x2a1e14 : 0xc2b8a6))
+  matte(plant, new TubeGeometry(new CatmullRomCurve3([new Vector3(0, 0.28, 0), new Vector3(0.025, 0.7, 0.01), new Vector3(-0.015, 1.2, -0.01), new Vector3(0.01, 1.72, 0)]), 20, 0.017, 8), (_, y) => new Color(0x7a5f40).multiplyScalar(0.8 + 0.25 * Math.sin(y * 90)))
+  const [tip, base] = [new Color(0x6a9650), new Color(0x3a6236)]
+  for (let i = 0; i < 40; i++) {
+    const height = 0.72 + (i / 40) * 1.02
+    const [length, wide, rise, droop] = [0.42 + random() * 0.26, 0.04 + random() * 0.014, 0.5 + (i / 40) * 0.75 + random() * 0.25, 0.5 + random() * 0.5]
+    const shade = 0.75 + random() * 0.45
+    // 葉は両面とも見えるので、裏は向きを逆にして重ねる
+    for (const face of [1, -1]) {
+      const blade = bend(2, 7, [1, 1], 1, (u, v) => {
+        const across = (u - 0.5) * 2 * face
+        const width = wide * Math.sin(Math.PI * Math.min(1, 0.12 + v * 0.88)) ** 0.7
+        const t = v * length
+        return [across * width, t * Math.sin(rise) - droop * t * t * 1.5 + Math.abs(across) * width * 0.4, t * Math.cos(rise) * (1 + 0.25 * v)]
+      })
+      leaf(plant, blade, (x, _, z) => base.clone().lerp(tip, clamp01(z / length)).multiplyScalar(shade * (Math.abs(x) < 0.004 ? 1.25 : 1)), [0, height, 0], [0, i * 2.4 + random() * 0.4, 0])
+    }
+  }
+  return plant
+}
+
 /** 解説スタジオ。報道のセットと違い、木の壁と本棚、鉢植えのある落ち着いた部屋にする。 */
 function createCommentaryRoom(library: SurfaceLibrary, boardWidth: number, boardHeight: number): Group {
   const set = new Group()
@@ -356,53 +587,32 @@ function createCommentaryRoom(library: SurfaceLibrary, boardWidth: number, board
   const slat = library.material('wood', 0xb98a5c)
   const deep = library.material('wood', 0x6b4a30)
   const top = library.material('wood', 0xd8b288)
-  const plaster = new MeshStandardNodeMaterial({ color: 0x8d7c66, roughness: 0.95 })
   const dark = library.material('paintedMetal', 0x2a2420, 0.4)
   const random = createRandom(55)
 
-  // 壁: 漆喰の面と、間隔を空けた縦の木格子。上から間接照明で照らす
-  addMesh(set, worldBox(8, 3.4, 0.08, 2.4), plaster, [0, 1.7, -1.95])
-  for (let i = 0; i < 26; i++) addMesh(set, worldBox(0.055, 3.4, 0.07, 1.2), slat, [0.05 + i * 0.13, 1.7, -1.85])
+  // 壁: 漆喰の面と、角を丸めた縦の木格子。上から間接照明で照らす
+  addMesh(set, worldBox(8, 3.4, 0.08, 2.4), library.material('interior', 0x9c8a72), [0, 1.7, -1.95])
+  for (let i = 0; i < 26; i++) addMesh(set, roundedBox([0.055, 3.4, 0.07], 0.007, 1.2, true), slat, [0.05 + i * 0.13, 1.7, -1.85])
   addMesh(set, worldBox(8, 0.05, 0.05), glow(0xffcf96, 1.6), [0, 2.62, -1.78]).castShadow = false
-  addMesh(set, worldBox(8, 0.8, 0.3, 1.6), deep, [0, 3.04, -1.74])
+  addMesh(set, roundedBox([8, 0.8, 0.3], 0.01, 1.6), deep, [0, 3.04, -1.74])
   addMesh(set, worldBox(9, 0.1, 7, 1.6), deep, [0, -0.05, 0])
 
-  // 解説者の後ろの本棚。段ごとに本と小物を並べる
-  const [shelfX, shelfWidth] = [-1.16, 1.9]
-  for (const x of [-shelfWidth / 2, 0, shelfWidth / 2]) addMesh(set, worldBox(0.04, 2.3, 0.3, 1.2), deep, [shelfX + x, 1.15, -1.72])
-  const covers = [0x4a2723, 0x27363b, 0x786a52, 0x353f2c, 0x5a3d24, 0x2b282d].map((color) => new MeshStandardNodeMaterial({ color, roughness: 0.75 }))
-  for (let row = 0; row < 6; row++) {
-    const y = 0.12 + row * 0.42
-    addMesh(set, worldBox(shelfWidth, 0.03, 0.3, 1.2), deep, [shelfX, y, -1.72])
-    if (row === 5) break
-    for (const side of [-1, 1]) {
-      let x = shelfX + (side < 0 ? -shelfWidth / 2 : 0) + 0.04
-      const end = x + shelfWidth / 2 - (0.12 + random() * 0.3)
-      while (x < end) {
-        const [w, h] = [0.022 + random() * 0.03, 0.22 + random() * 0.12]
-        addMesh(set, worldBox(w, h, 0.19), covers[Math.floor(random() * covers.length)], [x + w / 2, y + 0.015 + h / 2, -1.68])
-        x += w + 0.002
-      }
-    }
-  }
+  const bookcase = createBookcase(library, random)
+  bookcase.position.set(-1.16, 0, -1.72)
+  set.add(bookcase)
+  const plant = createPottedPlant(random)
+  plant.position.set(1.62, 0, -1.1)
+  set.add(plant)
 
-  // 右奥の鉢植えと、床置きの明かり
-  const leaf = new MeshStandardNodeMaterial({ color: 0x3f6238, roughness: 0.6, side: DoubleSide })
-  const pot = new MeshStandardNodeMaterial({ color: 0xd8d0c2, roughness: 0.7 })
-  addMesh(set, new CylinderGeometry(0.17, 0.13, 0.34, 28), pot, [1.62, 0.17, -1.1])
-  for (let i = 0; i < 34; i++) {
-    const angle = i * 2.4
-    const lean = 0.25 + random() * 0.75
-    const length = 0.4 + random() * 0.35
-    const blade = addMesh(set, new SphereGeometry(1, 10, 6), leaf, [1.62 + Math.sin(angle) * lean * 0.3, 0.75 + (i / 34) * 1.25, -1.1 + Math.cos(angle) * lean * 0.3], [0, angle, 0])
-    blade.rotation.set(lean, angle, 0, 'YXZ')
-    blade.scale.set(0.055, length * 0.42, 0.006)
-  }
-  addMesh(set, new CylinderGeometry(0.012, 0.02, 1.4, 12), library.material('wood', 0x7a5a3c), [1.62, 0.95, -1.1])
-
-  // 解説者とフリップが共有する木の机
-  addMesh(set, worldBox(3.1, 0.045, 0.72, 1.3), top, [0.08, 0.76, 0.24])
-  addMesh(set, worldBox(2.94, 0.7, 0.05, 1.3), slat, [0.08, 0.385, 0.5])
+  // 解説者とフリップが共有する木の机。前面は、金属の線で区切った縦の羽目板
+  const brass = brush(0.4, 0.55)
+  addMesh(set, roundedBox([3.1, 0.045, 0.72], 0.012, 1.3), top, [0.08, 0.76, 0.24])
+  brass(set, worldBox(3.04, 0.006, 0.004), 0x9a7c46, [0.08, 0.734, 0.585])
+  addMesh(set, roundedBox([3, 0.05, 0.64], 0.006, 1.3), deep, [0.08, 0.712, 0.24])
+  addMesh(set, worldBox(2.94, 0.7, 0.03, 1.3), deep, [0.08, 0.35, 0.49])
+  for (let i = 0; i < 36; i++) addMesh(set, roundedBox([0.072, 0.6, 0.024], 0.006, 1.2, true), slat, [0.08 + (i - 17.5) * 0.081, 0.385, 0.513])
+  addMesh(set, roundedBox([2.96, 0.08, 0.05], 0.006, 1.3), deep, [0.08, 0.04, 0.505])
+  for (const s of [-1, 1]) addMesh(set, roundedBox([0.04, 0.7, 0.62], 0.006, 1.2, true), deep, [0.08 + s * 1.47, 0.35, 0.24])
 
   // 手元の原稿・湯呑み・卓上マイク
   const paper = new MeshStandardNodeMaterial({ color: 0xb9b5aa, roughness: 0.9 })
@@ -454,7 +664,10 @@ export function createCommentarySet(library: SurfaceLibrary): CommentarySet {
   sheet.anisotropy = QUALITY.anisotropy
   // 照明で白く飛んで読めなくならないよう、明るさを固定する
   const face = new MeshBasicNodeMaterial({ map: sheet, color: 0xc4c4c4 })
-  addMesh(scene, new PlaneGeometry(boardWidth, boardHeight), face, [boardX, boardY, boardZ]).castShadow = false
+  const sheetMesh = addMesh(scene, new PlaneGeometry(boardWidth, boardHeight), face, [boardX, boardY, boardZ])
+  sheetMesh.castShadow = false
+  // 先に描き、裏に隠れる壁の陰影を計算しない
+  sheetMesh.renderOrder = -1
 
   const guest = createLoadedCommentator() ?? createSubstituteCommentator(library)
   guest.object.position.x = guestX

@@ -29,7 +29,7 @@ import {
 import { addMesh, createSpot, type Cut, FieldCamera, freezeShadows, glow, loft, markDynamic, mergeStatic, type Ring, type SurfaceLibrary, type Vec3, worldBox } from './kit.ts'
 import { createPlatform, createRiverWater } from './models/infrastructure.ts'
 import { createBareTree, growFur } from './models/park.ts'
-import { createDuck, createPlatformBench, tinted } from './models/props.ts'
+import { type Brush, brush, createBookbinder, createDuck, createPlatformBench, tinted } from './models/props.ts'
 import { addRod, createTrafficCone } from './models/street.ts'
 import type { InsertId } from './newsFeed.ts'
 import { createRelief, roundedBox, sheet, turned } from '../scene/shapes.ts'
@@ -72,15 +72,6 @@ export interface InsertFootage {
 
 const plain = (color: number, roughness = 0.6, metalness = 0): MeshStandardNodeMaterial =>
   new MeshStandardNodeMaterial({ color, roughness, metalness })
-
-type Tone = Parameters<typeof tinted>[1]
-type Brush = (parent: Group, geometry: BufferGeometry, tone: Tone, at?: Vec3, rotation?: Vec3) => Mesh
-
-/** 塗り分けを頂点の色で行う材質。何色で作っても、描画は1回にまとまる。 */
-function brush(roughness: number, metalness = 0): Brush {
-  const material = new MeshStandardNodeMaterial({ vertexColors: true, roughness, metalness })
-  return (parent, geometry, tone, at, rotation) => addMesh(parent, tinted(geometry, tone), material, at, rotation)
-}
 
 /** 点をなめらかに結ぶ管。取っ手・ホース・紐に使う。 */
 const pipe = (points: readonly Vec3[], radius: number, steps = 20, sides = 8, closed = false): BufferGeometry =>
@@ -538,65 +529,9 @@ function createBookshelf(library: SurfaceLibrary): InsertSet {
   const object = new Group()
   const random = createRandom(52)
   const wood = library.material('wood', 0xe0b888)
-  // 背表紙24種を1枚に並べ、どの本も同じ材質で描く。最後の列は、小口の紙
-  const titles = ['海の地図', '冬の庭', '町の歴史', '星の図鑑', '小さな駅', '旅の手帖', '川と暮らし', '料理の基本', '山の便り', '昔ばなし', '植物の世界', '日本の祭り', '朝の散歩', '古い時計', '森の音', '鉄道の旅', '手紙', '季節の花', '鳥の観察', '短編集', '港町', '工作入門', '天気の話', '詩集']
   const covers = ['#6e2422', '#27435f', '#33583e', '#b7a784', '#4b3a5c', '#a8682c', '#30363c', '#cfc8b4', '#7c5340', '#4d6b70', '#8a7a3c', '#5a2f3c']
-  const columns = titles.length + 1
-  const spines = new MeshStandardNodeMaterial({ roughness: 0.7, map: createPicture(1600, 512, 52, (ctx, w, h, roll) => {
-    const cw = w / columns
-    titles.forEach((title, i) => {
-      const tone = covers[(i * 5) % covers.length]
-      const pale = tone === '#b7a784' || tone === '#cfc8b4'
-      const x = i * cw
-      ctx.fillStyle = tone
-      ctx.fillRect(x, 0, cw, h)
-      ctx.fillStyle = pale ? 'rgba(80, 40, 20, 0.7)' : 'rgba(214, 182, 110, 0.85)'
-      for (const y of [22, 32, h - 118]) ctx.fillRect(x, y, cw, 3 + (i % 3) * 2)
-      if (i % 4 === 1) {
-        ctx.fillStyle = '#e8e0c8'
-        ctx.fillRect(x + 8, 60, cw - 16, 270)
-      }
-      ctx.fillStyle = i % 4 === 1 || pale ? '#2a211a' : '#efe6cc'
-      center(ctx, 38, 700)
-      const letters = [...title]
-      const pitch = Math.min(46, 270 / letters.length)
-      letters.forEach((letter, k) => ctx.fillText(letter, x + cw / 2, 88 + k * pitch))
-      // 図書館の請求記号のラベル
-      ctx.fillStyle = '#f2efe4'
-      ctx.fillRect(x + 6, h - 92, cw - 12, 58)
-      ctx.strokeStyle = '#2f6a4c'
-      ctx.lineWidth = 3
-      ctx.strokeRect(x + 6, h - 92, cw - 12, 58)
-      ctx.fillStyle = '#28302c'
-      center(ctx, 20, 700)
-      ctx.fillText(String(200 + Math.floor(roll() * 700)), x + cw / 2, h - 63)
-    })
-    ctx.fillStyle = '#ddd2b6'
-    ctx.fillRect(w - cw, 0, cw, h)
-    ctx.fillStyle = 'rgba(120, 100, 70, 0.35)'
-    for (let x = w - cw; x < w; x += 4) ctx.fillRect(x, 0, 1.4, h)
-  }) })
+  const books = createBookbinder(52, covers, random, { labels: true })
   const depth = 0.19
-  const addBook = (x: number, y: number, w: number, h: number, lean: number, back: number): void => {
-    const pick = Math.floor(random() * titles.length)
-    const book = new Group()
-    // 背の丸みは、陰影の向きだけで付ける。数px の細い面に割ると、描画が重くなる
-    const spine = useCell(new PlaneGeometry(w, h), pick, 0, columns, 1)
-    const normal = spine.getAttribute('normal')
-    for (let i = 0; i < normal.count; i++) normal.setXYZ(i, i % 2 ? 0.6 : -0.6, 0, 0.8)
-    addMesh(book, spine, spines, [0, h / 2, depth / 2])
-    // 何百冊も並ぶので、見える面だけを作る。左右の表紙と、少し沈んだ頁の天
-    for (const s of [-1, 1]) {
-      const cover = new PlaneGeometry(depth, h)
-      const uv = cover.getAttribute('uv')
-      for (let i = 0; i < uv.count; i++) uv.setXY(i, (pick + 0.5) / columns, 0.985)
-      addMesh(book, cover, spines, [(s * w) / 2, h / 2, 0], [0, (s * Math.PI) / 2, 0])
-    }
-    addMesh(book, useCell(new PlaneGeometry(w, depth), columns - 1, 0, columns, 1), spines, [0, h - 0.005, 0], [-Math.PI / 2, 0, 0])
-    book.position.set(x, y, -0.13 - back)
-    book.rotation.z = lean
-    object.add(book)
-  }
   for (let row = 0; row < 6; row++) {
     const y = 0.12 + row * 0.4
     addMesh(object, roundedBox([9, 0.032, 0.34], 0.004, 1), wood, [0, y, -0.18])
@@ -605,7 +540,9 @@ function createBookshelf(library: SurfaceLibrary): InsertSet {
       // 抜けた所では、隣の本が斜めに寄りかかる
       const gap = random() < 0.05
       if (gap) x += 0.03
-      addBook(x + w / 2 + (gap ? h * 0.13 : 0), y + 0.017, w, h, gap ? 0.2 : (random() - 0.5) * 0.012, random() * 0.018)
+      const lean = gap ? 0.2 : (random() - 0.5) * 0.012
+      const back = random() * 0.018
+      books.bind(object, [w, h, depth], lean).position.set(x + w / 2 + (gap ? h * 0.13 : 0), y + 0.017, -0.13 - back)
       x += w + (gap ? h * 0.2 + 0.05 : 0.0025)
     }
   }
