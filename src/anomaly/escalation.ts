@@ -185,6 +185,8 @@ export const TIMELINE = {
   },
   mistakes: { blackout: 2.6, end: 4 },
   erosion: { blackout: 4, end: 5.4 },
+  /** 「○日目」の表示が消え、部屋が見えてくる */
+  daybreak: { appear: 3.2, end: 4.6 },
   sleep: { tvOff: 0.6, lampOff: 1.8, lieDown: 2.1, eyesClosed: 6.2, end: 7.4 },
 } as const
 
@@ -461,6 +463,12 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
     case 'title':
       a.signal = 'standby'
       break
+    case 'daybreak': {
+      const { appear, end } = TIMELINE.daybreak
+      a.signal = 'standby'
+      a.blackout = 1 - smooth(appear, end, t)
+      break
+    }
     case 'airing':
     case 'resolved':
       break

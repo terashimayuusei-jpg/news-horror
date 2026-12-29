@@ -8,18 +8,20 @@ import type { InterludeKind } from '../broadcast/titleCards.ts'
 import { type CanvasPoint, containsPoint, hitTest, REPORTER_RECT, type RegionId, TICKER_RECT } from '../broadcast/tvCanvas.ts'
 
 export const GAME = {
-  /** 1回の番組のニュースの枠数 */
-  programSlots: 11,
+  /** 放送を見届ける日数 */
+  days: 3,
+  /** 1日の番組のニュースの枠数 */
+  programSlots: 8,
   /** 何本目のニュースの後にアイキャッチを挟むか */
-  eyecatchAfter: [4, 8],
+  eyecatchAfter: [4],
   /** 何本目のニュースの後に解説を挟むか。アイキャッチと重なるときは、その前に入る */
-  commentaryAfter: 8,
+  commentaryAfter: 6,
   /** 解説に、異変が最大0回・1回・2回現れる比率。必ず異変があると読まれないよう、正常な解説も混ぜる */
   commentaryCountWeights: [3, 4, 3],
   /** アイキャッチで予告する、この後のニュースの本数 */
   upcomingHeadlines: 2,
-  /** そのうち、異変が1つもない枠の数（最小・最大。必ず正常な最初の枠を含む） */
-  normalSlots: [2, 4],
+  /** 1日のニュースのうち、異変が1つもない枠の数（最小・最大。一日目は、必ず正常な最初の枠を含む） */
+  normalSlots: [2, 3],
   /**
    * 異変のある枠で、異変が最大1回・2回・3回現れる比率。同時には出さず、指摘された後に次が現れる。
    * 残り時間が足りなければ、次は現れないまま終わる
@@ -36,8 +38,10 @@ export const GAME = {
   anomalyMinSeconds: 10,
   /** 異変を指摘できる最長の秒数。過ぎると枠の途中でも放置になる（ANOMALY_TIMING はこの長さに合わせてある） */
   anomalyMaxSeconds: 18,
-  /** 1に近いほど難易度順に並び、大きいほど順番が入り混じる */
+  /** 1日の中の順番。1に近いほど難易度順に並び、大きいほど入り混じる */
   difficultySpread: 1.6,
+  /** 日ごとの選び方。小さいほど、一日目は易しいもの、三日目は難しいものだけになる */
+  dayDifficultySpread: 10,
   /**
    * 原稿の1文（または予想表）を出しておく秒数（最短・最長）。枠ごとにばらつかせる。1枠の長さは、これ×文の数。
    * 本文の異変を指摘できる猶予でもあり、流れ去ると放置になる
@@ -49,10 +53,12 @@ export const GAME = {
   restoredMinSeconds: 5,
   /** 放置結果を見せてから次枠へ移るまで */
   missedSeconds: 4,
-  /** この回数の誤指摘でゲームオーバー（1 なら即死） */
+  /** 1日にこの回数の誤指摘でゲームオーバー（1 なら即死）。眠ると0に戻る */
   maxMistakes: 3,
   /** この侵食度でゲームオーバー */
   maxErosion: 3,
+  /** 眠るたびに収まる侵食の数。残りは翌日へ持ち越す */
+  erosionHealedPerNight: 1,
   /** 差し込み映像に切り替わった直後、直前まで映っていた映像の異変の指摘を認める秒数。過ぎると誤指摘になる */
   insertGraceSeconds: 0.5,
   /** スタジオの全画面から中継へ切り替わった直後、直前まで大きく映っていたキャスターの位置の指摘も認める秒数 */
@@ -101,11 +107,13 @@ export const isScripted = (slot: Slot): slot is ScriptSlot => slot.kind === 'new
 
 /**
  * title: 開始前 / airing: 放送中 / resolved: 正解直後（収まると同じ枠の airing に戻る） / missed: 異変の放置直後
- * finished: 全枠を生存し就寝待ち / sleeping: 就寝演出 / cleared: クリア結果
+ * daybreak: 「○日目」の表示。放送はまだ始まらない / finished: 1日の全枠を生存し就寝待ち
+ * sleeping: 就寝演出。終わると翌日の daybreak か、最後の日なら cleared / cleared: クリア結果
  * dying: 失敗演出 / gameover: 失敗結果
  */
 export type Phase =
   | 'title'
+  | 'daybreak'
   | 'airing'
   | 'resolved'
   | 'missed'
@@ -118,6 +126,7 @@ export type Phase =
 /** 効果音など、状態が変わった瞬間にだけ行う処理への合図。 */
 export type GameEvent =
   | 'reset'
+  | 'daybreak'
   | 'correct'
   | 'mistake'
   | 'world'
@@ -126,7 +135,20 @@ export type GameEvent =
   | 'finished'
   | 'sleep'
 
+/** その日を始めた時点の記録。ゲームオーバーの後は、ここからやり直す。 */
+interface Checkpoint {
+  corrects: number
+  missed: number
+  mistakes: number
+  damage: Damage
+  /** 前日までに流れたニュース・解説・異変。三日間で二度は使わない */
+  aired: readonly string[]
+}
+
 export interface GameState {
+  /** 何日目か（0 から） */
+  day: number
+  checkpoint: Checkpoint
   phase: Phase
   /** 現在の phase に入ってからの秒数 */
   phaseSeconds: number
@@ -138,7 +160,7 @@ export interface GameState {
   solvedAt: number
   /** 次の異変が現れる時点の slotSeconds。もう現れないときは Infinity */
   appearAt: number
-  /** 番組が始まってからの秒数 */
+  /** その日の番組が始まってからの秒数 */
   broadcastSeconds: number
   slotIndex: number
   program: Slot[]
@@ -146,6 +168,7 @@ export interface GameState {
   corrects: number
   /** 放置した異変の数 */
   missed: number
+  /** その日の誤指摘の数。前日までの分は checkpoint にある */
   mistakes: number
   /** 直前の誤指摘からの秒数 */
   sinceMistake: number
@@ -167,8 +190,10 @@ export interface Game {
   update(deltaSeconds: number): void
   /** onProp は、異変の起きている小物の上をクリックしたか */
   report(region: RegionId | null, point: CanvasPoint | null, onProp: boolean): void
-  /** 最初から放送を始める。リトライも同じ。 */
+  /** 一日目から始める。 */
   start(): void
+  /** ゲームオーバーになった日の最初から、番組を組み直してやり直す。 */
+  retryDay(): void
   toTitle(): void
   /** 放送終了後にだけ効く */
   sleep(): void
@@ -185,8 +210,10 @@ export interface Game {
   debugEndSlot(): void
   /** DEV 専用: 指定した異変を放置した結果をすぐに起こす。 */
   debugMiss(id: string): void
-  /** DEV 専用: 番組を生存して終えた状態にする。 */
-  debugFinish(): void
+  /** DEV 専用: 指定した日（0 から）の最初へ移る。被害は今のまま持ち込む。 */
+  debugDay(day: number): void
+  /** DEV 専用: 今日の番組を生存して終えた状態にする。last なら最後の日として扱う。 */
+  debugFinish(last?: boolean): void
 }
 
 /** DEV 専用: 指定した異変が現れるまでの秒数 */
@@ -251,25 +278,25 @@ function pickAnomalySlot(
 }
 
 /**
- * 毎回ちがう組み合わせを選ぶ。最初の1枠は「普通の放送」の基準として必ず正常にし、
- * 異変は易しいものほど早く出やすくする。重ねられるニュースの少ない異変も埋もれないよう、
- * 各枠の主役は全種類から均等に選ぶ。ニュースも異変も、1回の番組で二度は使わない。
+ * 毎回ちがう組み合わせを選ぶ。一日目の最初の1枠は「普通の放送」の基準として必ず正常にする。
+ * 異変は、早い日ほど、また1日の中でも早い枠ほど、易しいものが出やすい。重ねられるニュースの少ない異変も
+ * 埋もれないよう、主役は難易度だけを見て選ぶ。ニュースも異変も、三日間で二度は使わない（aired）。
  */
-function createNewsSlots(): ScriptSlot[] {
+function createNewsSlots(day: number, aired: readonly string[]): ScriptSlot[] {
   const [minNormal, maxNormal] = GAME.normalSlots
   const normals = minNormal + Math.floor(Math.random() * (maxNormal - minNormal + 1))
-  const counts = Array.from({ length: GAME.programSlots - 1 }, (_, i) =>
-    i < normals - 1 ? 0 : 1 + pickWeighted(GAME.anomalyCountWeights),
-  )
-  const drawn = shuffle(ANOMALIES.filter(({ fits }) => NEWS.some(fits)))
-  let leads: readonly Anomaly[] = drawn
-    .splice(0, GAME.programSlots - normals)
-    .map((item) => ({ item, order: DIFFICULTY_RANK[item.difficulty] + Math.random() * GAME.difficultySpread }))
-    .sort((a, b) => a.order - b.order)
-    .map(({ item }) => item)
-  let fillers: readonly Anomaly[] = drawn
-  let unusedNews: readonly NewsContent[] = NEWS
-  return [0, ...shuffle(counts)].map((count) => {
+  const counts = Array.from({ length: GAME.programSlots }, (_, i) => (i < normals ? 0 : 1 + pickWeighted(GAME.anomalyCountWeights)))
+  let unusedNews: readonly NewsContent[] = NEWS.filter(({ id }) => !aired.includes(id))
+  /** 目安の難易度に近い順。ばらつきを混ぜ、日や枠で決まりきらないようにする */
+  const nearest = (items: readonly Anomaly[], rank: number, spread: number): Anomaly[] =>
+    items
+      .map((item) => ({ item, order: Math.abs(DIFFICULTY_RANK[item.difficulty] - rank) + Math.random() * spread }))
+      .sort((a, b) => a.order - b.order)
+      .map(({ item }) => item)
+  const drawn = nearest(ANOMALIES.filter(({ id, fits }) => !aired.includes(id) && unusedNews.some(fits)), day, GAME.dayDifficultySpread)
+  let leads: readonly Anomaly[] = nearest(drawn.splice(0, GAME.programSlots - normals), 0, GAME.difficultySpread)
+  let fillers: readonly Anomaly[] = shuffle(drawn)
+  return (day === 0 ? [0, ...shuffle(counts.slice(1))] : shuffle(counts)).map((count) => {
     const slot = (count > 0 ? pickAnomalySlot([...leads, ...fillers], fillers, unusedNews, count) : null) ?? createSlot(shuffle(unusedNews)[0], [])
     leads = leads.filter((anomaly) => !slot.anomalies.includes(anomaly))
     fillers = fillers.filter((anomaly) => !slot.anomalies.includes(anomaly))
@@ -279,17 +306,22 @@ function createNewsSlots(): ScriptSlot[] {
 }
 
 /** 解説の1枠。最初に現れるのは解説だけの異変から選び、続きはニュースで使わなかった異変も混ぜる。 */
-function createCommentarySlot(used: readonly Anomaly[]): ScriptSlot {
-  const pool = shuffle(ANOMALIES.filter((anomaly) => !used.includes(anomaly) && COMMENTARIES.some(anomaly.fits)))
+function createCommentarySlot(aired: readonly string[]): ScriptSlot {
+  const contents = COMMENTARIES.filter(({ id }) => !aired.includes(id))
+  const pool = shuffle(ANOMALIES.filter(({ id, fits }) => !aired.includes(id) && contents.some(fits)))
   const leads = pool.filter(({ fits }) => !NEWS.some(fits))
   const count = pickWeighted(GAME.commentaryCountWeights)
-  return (count > 0 ? pickAnomalySlot(leads, pool, COMMENTARIES, count) : null) ?? createSlot(shuffle(COMMENTARIES)[0], [])
+  return (count > 0 ? pickAnomalySlot(leads, pool, contents, count) : null) ?? createSlot(shuffle(contents)[0], [])
 }
 
-/** オープニングで始まり、途中に解説とアイキャッチを挟み、エンディングで終わる進行表。 */
-function createProgram(): Slot[] {
-  const slots = createNewsSlots()
-  const commentary = createCommentarySlot(slots.flatMap(({ anomalies }) => anomalies))
+/** 枠で使った内容と異変のID。 */
+const idsOf = (slots: readonly Slot[]): string[] =>
+  slots.filter(isScripted).flatMap(({ content, anomalies }) => [content.id, ...anomalies.map(({ id }) => id)])
+
+/** オープニングで始まり、途中に解説とアイキャッチを挟み、エンディングで終わる、1日の進行表。 */
+function createProgram(day: number, aired: readonly string[]): Slot[] {
+  const slots = createNewsSlots(day, aired)
+  const commentary = createCommentarySlot([...aired, ...idsOf(slots)])
   const isBreak = (count: number): boolean => GAME.eyecatchAfter.some((after) => after === count)
   const body = slots.flatMap((slot, i): Slot[] => [
     slot,
@@ -302,8 +334,19 @@ function createProgram(): Slot[] {
 const describe = (slot: Slot): string =>
   isScripted(slot) ? `${slot.content.id} [${slot.anomalies.map(({ id }) => id).join(', ') || '正常'}]` : slot.kind
 
-function createState(): GameState {
+/** 進む秒数を共有しないよう、記録ごと写す。 */
+const copyDamage = ({ scars, haunts }: Damage): Damage => ({
+  scars: scars.map((entry) => ({ ...entry })),
+  haunts: haunts.map((entry) => ({ ...entry })),
+})
+
+const NEW_GAME: Checkpoint = { corrects: 0, missed: 0, mistakes: 0, damage: { scars: [], haunts: [] }, aired: [] }
+
+/** checkpoint の続きとして、その日の最初の状態を作る。 */
+function createState(day = 0, checkpoint: Checkpoint = NEW_GAME): GameState {
   return {
+    day,
+    checkpoint,
     phase: 'title',
     phaseSeconds: 0,
     slotSeconds: 0,
@@ -312,12 +355,12 @@ function createState(): GameState {
     appearAt: Infinity,
     broadcastSeconds: 0,
     slotIndex: 0,
-    program: createProgram(),
-    corrects: 0,
-    missed: 0,
+    program: createProgram(day, checkpoint.aired),
+    corrects: checkpoint.corrects,
+    missed: checkpoint.missed,
     mistakes: 0,
     sinceMistake: Infinity,
-    damage: { scars: [], haunts: [] },
+    damage: copyDamage(checkpoint.damage),
     lastOutcome: null,
     ending: null,
   }
@@ -390,14 +433,30 @@ export function createGame({ onEvent, log }: GameOptions): Game {
   }
 
   /** 状態を丸ごと作り直す。部屋・放送・侵食はすべて状態から描くため、これで初期化が済む。 */
-  const reset = (): void => {
-    Object.assign(state, createState())
+  const reset = (day?: number, checkpoint?: Checkpoint): void => {
+    Object.assign(state, createState(day, checkpoint))
     onEvent('reset')
   }
 
-  const start = (): void => {
-    reset()
-    airSlot()
+  const startDay = (day: number, checkpoint?: Checkpoint): void => {
+    reset(day, checkpoint)
+    enter('daybreak')
+    onEvent('daybreak')
+    log(`${day + 1}日目: ${state.program.map(describe).join(' / ')}`)
+  }
+
+  const isLastDay = (): boolean => state.day + 1 >= GAME.days
+
+  /** 眠って翌日へ進む。被害と記録は持ち越し、古い侵食から順に収まる。 */
+  const nextDay = (): void => {
+    const { corrects, missed, mistakes, damage, program, checkpoint } = state
+    startDay(state.day + 1, {
+      corrects,
+      missed,
+      mistakes: checkpoint.mistakes + mistakes,
+      damage: { scars: damage.scars, haunts: damage.haunts.slice(GAME.erosionHealedPerNight) },
+      aired: [...checkpoint.aired, ...idsOf(program)],
+    })
   }
 
   const die = (ending: Ending): void => {
@@ -410,7 +469,7 @@ export function createGame({ onEvent, log }: GameOptions): Game {
   const finish = (): void => {
     enter('finished')
     onEvent('finished')
-    log('全枠終了: 生存')
+    log(`${state.day + 1}日目 全枠終了: 生存`)
   }
 
   const nextSlot = (): void => {
@@ -451,7 +510,9 @@ export function createGame({ onEvent, log }: GameOptions): Game {
 
   const ensureOnAir = (): void => {
     const { phase } = state
-    if (phase !== 'airing' && phase !== 'resolved' && phase !== 'missed') start()
+    if (phase === 'airing' || phase === 'resolved' || phase === 'missed') return
+    if (phase !== 'daybreak') reset()
+    airSlot()
   }
 
   const replaceSlot = (slot: Slot): void => {
@@ -480,7 +541,12 @@ export function createGame({ onEvent, log }: GameOptions): Game {
       if (slot.kind === 'commentary') return hitTest(point, 'commentary')
       return hitTest(point, cutAt(slot.content.id, state.slotSeconds).studio ? 'studio' : 'relay')
     },
-    start,
+    start() {
+      startDay(0)
+    },
+    retryDay() {
+      startDay(state.day, state.checkpoint)
+    },
     update(deltaSeconds) {
       state.phaseSeconds += deltaSeconds
       state.sinceMistake += deltaSeconds
@@ -504,7 +570,11 @@ export function createGame({ onEvent, log }: GameOptions): Game {
       } else if (phase === 'resolved' && phaseSeconds >= GAME.resolvedSeconds) enter('airing')
       else if (phase === 'missed' && phaseSeconds >= GAME.missedSeconds) nextSlot()
       else if (phase === 'dying' && state.ending && phaseSeconds >= TIMELINE[state.ending].end) enter('gameover')
-      else if (phase === 'sleeping' && phaseSeconds >= TIMELINE.sleep.end) enter('cleared')
+      else if (phase === 'daybreak' && phaseSeconds >= TIMELINE.daybreak.end) airSlot()
+      else if (phase === 'sleeping' && phaseSeconds >= TIMELINE.sleep.end) {
+        if (isLastDay()) enter('cleared')
+        else nextDay()
+      }
     },
     report(region, point, onProp) {
       if (state.phase !== 'airing') return
@@ -566,8 +636,12 @@ export function createGame({ onEvent, log }: GameOptions): Game {
       state.slotSeconds = state.appearAt + GAME.anomalyMaxSeconds
       endAiring()
     },
-    debugFinish() {
+    debugDay(day) {
+      startDay(day, { ...NEW_GAME, damage: copyDamage(state.damage) })
+    },
+    debugFinish(last = false) {
       ensureOnAir()
+      if (last) state.day = GAME.days - 1
       finish()
     },
   }

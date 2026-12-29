@@ -14,15 +14,17 @@ const HUD = {
 
 const TITLE = {
   name: '報道違和感ホラー（仮）',
-  lead: '仕事を終えた深夜。寝る前に、最後のニュースを観ている。',
+  lead: '仕事を終えた深夜。寝る前に、最後のニュースを観る。そんな夜が、三日続く。',
   rules: [
     'おかしいと感じた箇所を、テレビの画面かスピーカーで直接クリックする',
     'おかしな所は、放送の途中で突然現れることも、指摘した後にまた現れることもある',
     '文章のおかしな所は、その文が流れ去ると見逃したことになる',
     'おかしな所のないニュースは、何もせずに見送る',
-    '放送が終わるまで無事なら、眠ることができる',
+    '放送が終わるまで無事なら、眠ることができる。三日目の夜を越せば終わり',
   ],
 } as const
+
+const DAY_NAMES = ['一日目', '二日目', '三日目'] as const
 
 const ENDING_TEXT: Record<Ending, string> = {
   mistakes: '何が本当か、もう分からない。',
@@ -80,8 +82,17 @@ export function createHud(game: Game, isReady: () => boolean): Hud {
     row.append(...buttons)
     return row
   }
-  const retryActions = (): HTMLElement =>
-    actions(createButton('もう一度観る', () => game.start()), createButton('タイトルへ', () => game.toTitle()))
+  const retryActions = (text: string, retry: () => void): HTMLElement =>
+    actions(createButton(text, retry), createButton('タイトルへ', () => game.toTitle()))
+
+  /** 「○日目」に添える、前の晩からの続き。 */
+  const daybreakText = (): string => {
+    const { scars, haunts } = state.damage
+    if (state.day === 0) return '仕事が終わった。寝る前に、ニュースを観よう。'
+    if (haunts.length > 0) return '眠っても、部屋の異変は消えていなかった。'
+    if (scars.length > 0) return '窓の外は、昨日までと同じではない。'
+    return 'また、ニュースの時間になった。'
+  }
 
   const list = (className: string, items: readonly string[]): HTMLElement => {
     const element = createElement('ul', className)
@@ -92,7 +103,7 @@ export function createHud(game: Game, isReady: () => boolean): Hud {
   const recordText = (): string => {
     // 現れないまま枠が終わった異変は数えない
     const anomalies = state.corrects + state.missed
-    return `指摘した異変 ${state.corrects} / ${anomalies}　　誤指摘 ${state.mistakes}　　侵食 ${state.damage.haunts.length}`
+    return `指摘した異変 ${state.corrects} / ${anomalies}　　誤指摘 ${state.checkpoint.mistakes + state.mistakes}　　侵食 ${state.damage.haunts.length}`
   }
 
   let waiting = false
@@ -119,6 +130,8 @@ export function createHud(game: Game, isReady: () => boolean): Hud {
           list('hud-rules', TITLE.rules),
           actions(startButton),
         ]
+      case 'daybreak':
+        return [createElement('h1', '', DAY_NAMES[state.day]), createElement('p', '', daybreakText())]
       case 'finished':
         return [actions(createButton('寝る', () => game.sleep()))]
       case 'cleared': {
@@ -126,20 +139,21 @@ export function createHud(game: Game, isReady: () => boolean): Hud {
         const reports = scars.map(({ outcome }) => `${outcome.region}　${outcome.report}`)
         const morning = haunts.length > 0 ? '眠りに落ちる直前まで、部屋の異変は続いていた。' : '静かに、眠りに落ちた。'
         return [
-          createElement('h1', '', '就寝'),
+          createElement('h1', '', '三日間を、無事に終えた'),
           createElement('p', '', morning),
           createElement('h2', '', '世界の被害状況'),
           reports.length > 0 ? list('hud-reports', reports) : createElement('p', '', '被害の報告はありません。'),
           createElement('p', 'hud-record', recordText()),
-          retryActions(),
+          retryActions('もう一度観る', () => game.start()),
         ]
       }
       case 'gameover':
         return [
           createElement('h1', '', 'GAME OVER'),
+          createElement('p', 'hud-record', DAY_NAMES[state.day]),
           createElement('p', '', state.ending ? ENDING_TEXT[state.ending] : ''),
           createElement('p', 'hud-record', recordText()),
-          retryActions(),
+          retryActions(`${DAY_NAMES[state.day]}からやり直す`, () => game.retryDay()),
         ]
       default:
         return []
@@ -160,7 +174,7 @@ export function createHud(game: Game, isReady: () => boolean): Hud {
         return shown ? (state.lastOutcome?.message ?? '') : ''
       }
       case 'finished':
-        return '今夜の放送は終わった。もう、眠れる。'
+        return state.day + 1 < GAME.days ? '今夜の放送は終わった。もう、眠れる。' : '最後の放送が終わった。もう、眠れる。'
       default:
         return ''
     }
@@ -183,7 +197,7 @@ export function createHud(game: Game, isReady: () => boolean): Hud {
       setText(
         status,
         onAir
-          ? `残り ${state.program.slice(state.slotIndex).filter(isScripted).length} 枠　誤指摘 ${state.mistakes}/${GAME.maxMistakes}　侵食 ${state.damage.haunts.length}/${GAME.maxErosion}`
+          ? `${DAY_NAMES[state.day]}　残り ${state.program.slice(state.slotIndex).filter(isScripted).length} 枠　誤指摘 ${state.mistakes}/${GAME.maxMistakes}　侵食 ${state.damage.haunts.length}/${GAME.maxErosion}`
           : '',
       )
       setText(message, messageText())
@@ -246,11 +260,12 @@ export function createDebugPanel(
       ['映像の異変', () => onBenchmark('anomaly')],
       ['結末', () => onBenchmark('ending')],
     ]),
+    row('日', DAY_NAMES.map((name, day) => [name, () => game.debugDay(day)] as const)),
     row('進行', [
       ['枠を終える', () => game.debugEndSlot()],
       ['放送終了', () => game.debugFinish()],
       ['就寝クリア', () => {
-        game.debugFinish()
+        game.debugFinish(true)
         game.sleep()
       }],
       ['タイトル', () => game.toTitle()],

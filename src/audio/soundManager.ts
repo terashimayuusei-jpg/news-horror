@@ -1459,6 +1459,11 @@ export function createSoundManager(): SoundManager {
           lastDrip = -1
           lastBedBreath = -1
           break
+        case 'daybreak':
+          // 遠い鐘のような一打ち
+          tone({ from: 65, to: 49, seconds: 2.6, gain: 0.5 })
+          tone({ type: 'triangle', from: 196, to: 194, attack: 0.02, seconds: 2.2, gain: 0.09, lowpass: 700 })
+          break
         case 'correct':
           burst({ filter: 'bandpass', from: 3800, to: 500, seconds: 0.35, gain: 0.3 })
           tone({ from: 523, seconds: 0.5, gain: 0.14, delay: 0.08 })

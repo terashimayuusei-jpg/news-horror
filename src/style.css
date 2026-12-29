@@ -123,6 +123,25 @@ body {
   background: rgb(2 3 6 / 72%);
 }
 
+/* 「○日目」の表示。TIMELINE.daybreak の間に現れて消える */
+.hud-screen[data-phase='daybreak'] {
+  animation: daybreak 3.4s ease-in-out both;
+  pointer-events: none;
+}
+
+@keyframes daybreak {
+  0% {
+    opacity: 0;
+  }
+  22%,
+  78% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
 /* 就寝待ちはベッドもクリックできるよう、ボタン以外を素通しにする */
 .hud-screen[data-phase='finished'] {
   justify-content: flex-end;
