@@ -1,0 +1,254 @@
+// ブラウザの中で動く側。game.mjs が main.ts に差し込み、measure.mjs と click.mjs から関数を呼ぶ。
+import { ANOMALIES } from '/src/anomaly/anomalies.ts'
+import { computeAtmosphere, TIMELINE } from '/src/anomaly/escalation.ts'
+import { COMMENTARIES } from '/src/broadcast/commentary.ts'
+import { cutAt } from '/src/broadcast/kit.ts'
+import { LIGHT_NEWS, NEWS } from '/src/broadcast/newsFeed.ts'
+import { PASS_KINDS, PassInspector } from '/src/core/profiler.ts'
+
+const PAGE_SECONDS = 7
+/** 1場面を何枚ずつ、何巡測るか。初めの数枚は、切り替わりの分を含むので捨てる */
+const SAMPLE = { frames: 34, skip: 10, rounds: 2 }
+const ALL_NEWS = [...NEWS, ...LIGHT_NEWS]
+
+const log = (text) => console.log('[verify]', text)
+const nextFrame = () => new Promise((done) => requestAnimationFrame(done))
+const wait = (seconds) => new Promise((done) => setTimeout(done, seconds * 1000))
+const median = (values) => [...values].sort((a, b) => a - b)[values.length >> 1] ?? NaN
+
+export function createPage({ game, program, stage, camera, renderer, scene, tv, toBroadcastFrame, input, encyclopedia, loop, readyAt }) {
+  // ---- 決めた場面を1枚ずつ描く ----
+  const newsSlot = (content, anomaly = null, presented = false) => ({ kind: 'news', content, presented, seconds: 60, pageSeconds: PAGE_SECONDS, anomalies: anomaly ? [anomaly] : [] })
+  const viewOf = (slot, seconds, anomaly = null, effect = 0, change = {}) => ({
+    state: { ...game.state, phase: 'airing', phaseSeconds: seconds, slotSeconds: seconds, solvedCount: 0, appearAt: anomaly ? seconds - effect : Infinity, broadcastSeconds: seconds, program: [slot], slotIndex: 0, damage: { scars: [], haunts: [] }, ending: null, ...change },
+    current: () => slot,
+    activeAnomaly: () => anomaly,
+    page: () => 0,
+    bulletin: () => null,
+  })
+  const damaged = (outcome, age) => ({ damage: outcome.kind === 'world' ? { scars: [{ outcome, age }], haunts: [] } : { scars: [], haunts: [{ outcome, age }] } })
+  let clock = 20
+  const draw = (view) => {
+    clock += 1 / 60
+    const atmosphere = computeAtmosphere(view.state, clock)
+    input.reset()
+    camera.rotation.y = atmosphere.view.yaw
+    camera.rotation.x += atmosphere.view.pitch
+    stage(atmosphere, clock)
+    if (!atmosphere.tvHidden && tv.isInView(camera)) program.render(clock, toBroadcastFrame(view, atmosphere, input.gaze()))
+    renderer.render(scene, camera)
+  }
+  const missed = (outcome, age) => viewOf(newsSlot(NEWS[0]), 14, null, 0, { phase: 'missed', phaseSeconds: age, lastOutcome: outcome, ...damaged(outcome, age) })
+  /** そのカメラが映り始める時刻 */
+  const cameraAt = (news, camera) => {
+    for (let t = 0; t < 40; t += 0.2) {
+      const [from, to] = [t, t + 1].map((at) => cutAt(news, at, false, PAGE_SECONDS))
+      if ([from, to].every((cut) => !cut.studio && cut.insert === null && cut.camera === camera)) return t + 0.4
+    }
+    return null
+  }
+
+  /** 測れる場面の一覧。初めの4つは、前後や回ごとの揺れを見るための基準で、必ず測る */
+  const scenesFor = (filter) => {
+    const scenes = {
+      'studio': () => viewOf(newsSlot(NEWS[0], null, true), 2),
+      'river': () => viewOf(newsSlot(NEWS.find((news) => news.scene === 'river'), null, true), 12),
+      'shoppingStreet': () => viewOf(newsSlot(NEWS.find((news) => news.scene === 'shoppingStreet'), null, true), 12),
+      'commentary': () => viewOf({ kind: 'commentary', content: COMMENTARIES[0], seconds: 60, pageSeconds: PAGE_SECONDS, anomalies: [] }, 12),
+    }
+    if (!filter) return scenes
+    const wanted = new RegExp(filter)
+    const add = (name, view) => {
+      if (wanted.test(name)) scenes[name] = view
+    }
+    for (const camera of [0, 1, 2]) {
+      for (const news of ALL_NEWS) {
+        const at = cameraAt(news, camera)
+        if (at !== null) add(`${news.id}_${camera + 1}`, () => viewOf(newsSlot(news), at))
+      }
+      for (const anomaly of ANOMALIES.filter(({ target }) => target === 'video')) {
+        const news = NEWS.find(anomaly.fits)
+        const at = news ? cameraAt(news, camera) : null
+        if (at !== null) add(`${anomaly.id}_${camera + 1}`, () => viewOf(newsSlot(news, anomaly), at, anomaly, 10))
+      }
+    }
+    for (const { outcome } of ANOMALIES) {
+      if (outcome.kind !== 'player_erode') continue
+      add(`haunt-${outcome.haunt}`, (i) => missed(outcome, 2.1 + i / 60))
+      add(`haunt-${outcome.haunt}-after`, () => viewOf(newsSlot(NEWS[0]), 12, null, 0, damaged(outcome, 40)))
+    }
+    for (const [ending, line] of Object.entries(TIMELINE)) {
+      if (!('blackout' in line)) continue
+      for (const share of [0.35, 0.55, 0.75, 0.9]) add(`end-${ending}_${share}`, (i) => viewOf(newsSlot(NEWS[0]), 14, null, 0, { phase: 'dying', ending, phaseSeconds: line.blackout * share + i / 60 }))
+    }
+    return scenes
+  }
+
+  /** 進行表を、放送どおりに描いていく */
+  const tour = async (name) => {
+    const before = globalThis.__pipelines
+    await renderer.setAnimationLoop(null)
+    for (const slot of game.state.program) {
+      if (slot.kind !== 'news') continue
+      for (let t = 0.3; t < slot.seconds; t += 1.5) {
+        await nextFrame()
+        draw(viewOf(slot, t))
+      }
+    }
+    await renderer.setAnimationLoop(loop)
+    const added = globalThis.__pipelines - before
+    log(`${name}: 放送中に +${added}（取材映像 ${game.state.program.filter((slot) => slot.kind === 'news' && slot.content.cuts).map((slot) => slot.content.id).join(' ') || 'なし'}）`)
+    return added
+  }
+
+  // ---- 実際のクリック ----
+  let playing = null
+  /** 指摘が正解になる点（on）と、いちばん遠い誤指摘になる点（off）。座標はページの px */
+  const aim = () => {
+    const bounds = tv.boundsOnView(camera)
+    const [on, off] = [[], []]
+    for (let y = 20; y < 720; y += 14) {
+      for (let x = 20; x < 1280; x += 20) {
+        const point = { x, y }
+        const region = game.regionAt(point)
+        const hit = playing.prop ? program.isOnProp(point) : region === playing.target
+        if (hit) on.push(point)
+        else if (region !== null && region !== 'bulletin') off.push(point)
+      }
+    }
+    if (on.length === 0) return { on: null, off: null, share: 0 }
+    const center = on[on.length >> 1]
+    const far = off.sort((a, b) => Math.hypot(b.x - center.x, b.y - center.y) - Math.hypot(a.x - center.x, a.y - center.y))[0]
+    const toPage = ({ x, y }) => [(bounds.x + (bounds.w * x) / 1280) * innerWidth, (bounds.y + (bounds.h * y) / 720) * innerHeight]
+    return { on: toPage(center), off: far ? toPage(far) : null, share: on.length / (on.length + off.length) }
+  }
+  const until = async (test, seconds, what) => {
+    for (const start = performance.now(); !test(); await nextFrame()) {
+      if (performance.now() - start > seconds * 1000) throw new Error(`待っても起きない: ${what}`)
+    }
+  }
+  /** 異変が映っていて、すぐには切り替わらないか */
+  const isShown = () => {
+    if (game.state.phase !== 'airing' || game.activeAnomaly()?.id !== playing.id) return false
+    if (playing.target !== 'video') return aim().on !== null
+    const slot = game.current()
+    const [now, soon] = [0, 1.2].map((ahead) => cutAt(slot.content, game.state.slotSeconds + ahead, slot.presented, slot.pageSeconds))
+    return !now.studio && now.insert === null && now.seconds > 0.6 && soon.insert === null && soon.camera === now.camera && aim().on !== null
+  }
+
+  return {
+    readySeconds: () => (readyAt / 1000).toFixed(1),
+    async measureDraw(filter) {
+      await renderer.setAnimationLoop(null)
+      await program.prepareNews?.(ALL_NEWS)
+      const inspector = new PassInspector(renderer)
+      renderer.inspector = inspector
+      const scenes = scenesFor(filter)
+      const rows = Object.fromEntries(Object.keys(scenes).map((name) => [name, []]))
+      for (let round = 0; round < SAMPLE.rounds; round++) {
+        for (const [name, view] of Object.entries(scenes)) {
+          const takes = []
+          for (let i = 0; i < SAMPLE.frames; i++) {
+            await nextFrame()
+            inspector.recording = i >= SAMPLE.skip
+            const start = performance.now()
+            draw(view(i))
+            const cpu = performance.now() - start
+            if (inspector.recording) takes.push(inspector.take().then((gpu) => gpu && { ...gpu, cpu }))
+            inspector.recording = false
+          }
+          rows[name].push(...(await Promise.all(takes)).filter(Boolean))
+        }
+      }
+      return Object.entries(rows).map(([name, takes]) => {
+        const total = median(takes.map((take) => PASS_KINDS.reduce((sum, kind) => sum + take[kind], 0)))
+        return `${name.padEnd(28)} 合計 ${total.toFixed(1)}ms  自室 ${median(takes.map((take) => take['自室'])).toFixed(1)}  CPU ${median(takes.map((take) => take.cpu)).toFixed(1)}`
+      })
+    },
+    /** 全ニュースの準備を済ませた後、映りうる場面をひと通り描いて、増えた数を数える */
+    async countPipelines() {
+      await renderer.setAnimationLoop(null)
+      await program.prepareNews?.(ALL_NEWS)
+      const before = globalThis.__pipelines
+      const seen = async (name, count, view) => {
+        const start = globalThis.__pipelines
+        for (let i = 0; i < count; i++) {
+          await nextFrame()
+          draw(view(i))
+        }
+        if (globalThis.__pipelines > start) log(`  ${name} で +${globalThis.__pipelines - start}`)
+      }
+      for (const news of ALL_NEWS) for (const presented of [true, false]) for (const t of [2, 9, 14, 20, 26, 33]) await seen(`${news.id} ${t}秒`, 1, () => viewOf(newsSlot(news, null, presented), t))
+      for (const anomaly of ANOMALIES) {
+        const news = NEWS.find(anomaly.fits)
+        if (news) for (const presented of [true, false]) await seen(anomaly.id, 2, () => viewOf(newsSlot(news, anomaly, presented), 14, anomaly, 5))
+        const { outcome } = anomaly
+        if (outcome.kind === 'player_fatal') continue
+        for (const age of [0.2, 1.4, 1.8, 2.6]) await seen(`${anomaly.id} 放置 ${age}秒`, 2, () => missed(outcome, age))
+        await seen(`${anomaly.id} 放置の後`, 2, () => viewOf(newsSlot(NEWS[0]), 14, null, 0, damaged(outcome, 20)))
+      }
+      return globalThis.__pipelines - before
+    },
+    async playDays() {
+      let added = 0
+      const enter = async (name, act) => {
+        const before = globalThis.__pipelines
+        const start = performance.now()
+        let [last, longest] = [start, 0]
+        act()
+        while (['title', 'daybreak', 'finished', 'sleeping'].includes(game.state.phase)) {
+          const now = await nextFrame()
+          longest = Math.max(longest, now - last)
+          last = now
+        }
+        log(`${name}: 放送まで ${((performance.now() - start) / 1000).toFixed(1)}秒（引っかかり 最長 ${longest.toFixed(0)}ms・準備で +${globalThis.__pipelines - before}）`)
+        added += await tour(name)
+      }
+      const sleep = () => {
+        game.debugFinish()
+        game.sleep()
+      }
+      await enter('一日目', () => game.start())
+      await enter('やり直し', () => game.retryDay())
+      await enter('二日目', sleep)
+      await enter('三日目', sleep)
+      return added
+    },
+    wait,
+    async start() {
+      game.start()
+      await until(() => game.state.phase === 'airing', 20, '放送')
+      const panel = document.querySelector('.debug-panel')
+      if (panel) panel.style.display = 'none'
+    },
+    async present(id) {
+      playing = ANOMALIES.find((anomaly) => anomaly.id === id)
+      if (!playing) throw new Error(`異変 ${id} がない`)
+      game.debugPresent(playing.target === 'anchor')
+      game.debugPlay(id)
+      game.state.mistakes = 0
+      game.state.sinceMistake = Infinity
+      await until(isShown, 25, `${id} が映る`)
+      return aim()
+    },
+    /** 誤指摘の後に、改めて狙う */
+    async aim() {
+      await until(isShown, 25, `${playing.id} が映る`)
+      return aim()
+    },
+    async tally(id) {
+      await wait(0.15)
+      const { corrects, mistakes } = game.state
+      return { corrects, mistakes, photo: id ? Boolean(encyclopedia.photoOf(id)) : false }
+    },
+    /** 放置した後の演出を、実際の速さで流す */
+    async leave(id) {
+      // ゲームオーバーの後は、異変を呼び出す前に放送へ戻す
+      if (game.state.phase === 'gameover') game.retryDay()
+      game.debugMiss(id)
+      const { phase, lastOutcome } = game.state
+      await until(() => !['missed', 'dying'].includes(game.state.phase), 25, `${id} の結果の終わり`)
+      return `${phase} → ${game.state.phase} 「${lastOutcome?.message ?? ''}」`
+    },
+  }
+}

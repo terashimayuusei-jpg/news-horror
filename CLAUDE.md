@@ -20,6 +20,7 @@
   - デスクトップ版の起動: `npm run desktop`
   - 配布用フォルダの作成: `npm run package`（`release/win-unpacked` に出力。設定は `electron-builder.yml`）
   - 見比べるための撮影: `node tools/capture/capture.mjs <名前> [区分,…]`（§8「再設計のきまり」）
+  - 動作と負荷の確認: `node tools/verify/…`（使い方は各ファイルの先頭と、§9 の「1本を作る手順」）
 
 ## 3. ディレクトリ構成と責務（1ファイル1責務）
 「未作成」と書いたものは予定の置き場所で、まだ存在しない。
@@ -48,6 +49,7 @@
 - `src/ui/` — `hud.ts`（タイトル・字幕・残り枠/誤指摘/侵食の表示・就寝ボタン・クリア/ゲームオーバー結果とリトライ・暗転・DEV用デバッグパネル）、`encyclopediaView.ts`（異変の図鑑の画面）、`dom.ts`（要素とボタンを作る共通の関数）
 - `electron/main.ts` — デスクトップ版の起動・全画面（F11 / Alt+Enter）・`app://` での `dist` の配信。トップレベルで `await app.whenReady()` すると起動しなくなるため、`then` で待つ
 - `tools/capture/` — 素材の前後を見比べるための撮影（ゲームには含まれない）。`capture.mjs`（配信・ブラウザの起動・保存）、`driver.js`（何をどう撮るか）
+- `tools/verify/` — 作った物を確かめるスクリプト（ゲームには含まれない）。`program.mjs`（三日間の構成の試算。数秒）、`measure.mjs`（読み込みの秒数・1枚の重さ・放送中に作られるパイプライン）、`click.mjs`（異変を実際にクリックし、放置もする）、`compare.mjs`（2回の撮影の画素の比較）、`game.mjs`（ブラウザでゲームを開く共通部分）、`page.js`（ブラウザの中で動く側）
 - `public/` — `favicon.svg` と `models/` の人物の `.glb`。`zombie.glb` はライセンスの都合で Git に入れていない（無い環境では仮モデルになる）。外部素材は `textures/`・`audio/`・`models/` にローカル配置する
 - `ASSETS.md` — 外部素材の配布元・ライセンス記録（商用利用可・CC0等のみ）
 
@@ -294,7 +296,7 @@
 - [x] Phase 3: 放置結果の分岐（`world` 遠方被害 / `player` 自宅襲来・霊障等の実害）・生存後の就寝クリア演出・Web Audio環境音/SE
 - [x] Phase 4: 異変30種（ANM-01〜30。論理矛盾を含む）・Electron でのパッケージ化。外部のPBR素材・音素材・`.glb` への差し替えは任意で、Phase 5 を優先する
 - [ ] Phase 5: 本格的なニュース番組化と難易度の引き上げ（5-1〜5-7 は実装済みで、通しプレイでの調整が残る。詳細は §7）
-- [ ] Phase 7: 三日間の放送と、新しいニュース・異変（**現在地**。7-1 は実装済み。詳細は §9）
+- [ ] Phase 7: 三日間の放送と、新しいニュース・異変（**現在地**。いまは 7-5b の (5)「残りのニュースに専用の映像と異変を付ける」。詳細は §9）
 - [ ] Phase 6: 軽量化と、粗い素材の再設計（6-1〜6-11 は実装済み。6-12 はモデルのある2体を組み込み済み。詳細は §8）
 
 ## 7. Phase 5 の計画と引き継ぎ
@@ -582,6 +584,22 @@
         - 1枚の合計は、3本の全映像で6.9〜11.7ms、放置した後の部屋で10.1〜13.1ms、髪の結末で14.5ms 以内（同じ回の既存の中継は11.0〜14.1ms）。
         - 番組の構成の試算: 1日 約598秒（三日目は645秒）、候補の異変は一日目から順に約17・15・13個、異変のある枠は1日約10、重複は0。
         - 撮影は `p7-5b5`（`news` `ending` `footage` `damage`）と、足跡だけ直した後の `p7-5b5b`（`news` の NRM-25）。写真のまとめ: https://claude.ai/artifact/12pbLTajktKb3rWFQ8pT8j （作成者だけが開ける）。既存の映像と部屋の被害は、文字の替わった所を除いて画素まで一致した。
+      - **次は2回目。** 題材はまだ選んでいない。残りは、`newsFeed.ts` で `cuts` のないニュース（`NEWS` と `LIGHT_NEWS`）。
+      - **1本を作る手順:**
+        1. `newsFeed.ts`: 原稿（6文・各39字以内）と、`cuts`・`caption`・`inserts`（先頭は専用の絵。`insertScenes.ts`）・`SceneId` を書く。取材があるときだけ `speaker`。`PENDING_PICTURES` にあれば消す。
+        2. `reportScenes.ts`: 現場と3台のカメラ、異変の範囲 `props` を作り、`fieldScenes.ts` の `FACTORIES` に足す。物の形は `models/` に置く。現場の空気の音は `soundManager.ts` の `FIELD_AMBIENCE`。
+        3. 異変: `anomalies.ts`（番号は続きから。次は ANM-72）・`tvCanvas.ts` の `TvEffect`・`ANOMALY_TIMING`・`soundManager.ts` の `RELAY_CUES`。元の異変（同じ番号の `NWS-xx` など）が古い現場を前提にしていないかも確かめる。
+        4. 放置した結果: 侵食は `HauntId`・`escalation.ts`・`haunting.ts`・`soundManager.ts`、死亡は §4「死亡演出」の一覧。どちらも `main.ts` の `previews` に足す。
+        5. 確かめる。ブラウザを使うものは、同時に2つ走らせない。
+           - 型チェックとビルド。
+           - `node tools/capture/capture.mjs <名前> news,ending <ニュースの ID と結末>`: 正常・異変・判定枠・放置した後の見え方。
+           - `node tools/capture/capture.mjs <名前> footage,damage` と `node tools/verify/compare.mjs p7-5b5 <名前>`: 既存の映像と部屋が変わっていないこと。文字だけの違いは「中央」が0になる。撮影は Git に入らないので、`p7-5b5` がなければ、変更の前に撮っておく。
+           - `node tools/verify/program.mjs`: 不良0・1日 約600秒・正常な枠 約3割。
+           - `node tools/verify/click.mjs <異変の ID>`: 指摘・誤指摘・図鑑の写真・放置した後まで、すべて○。
+           - `node tools/verify/measure.mjs load --base HEAD`: 読み込みの前後（変更をコミットする前に測る）。
+           - `node tools/verify/measure.mjs draw '<ID など>'`: 1枚の重さ。同じ回の `river` などの基準と比べる。
+           - `node tools/verify/measure.mjs days` と `pipelines`: 日替わりの待ちがなく、放送中に作られるパイプラインが0。
+        6. この欄に結果を書き、ユーザーに見栄えを確かめてもらってから次へ進む。
     - [ ] (6) 下の 7-6 以降と、新しい題材で、異変を100個にする。いま71個で、上の表の案（作成済みの4つを除く10個）を足すと81個。残りの19個は、題材と一緒に考える。
 
 - [ ] **7-6 交通事故と、針の雨**
