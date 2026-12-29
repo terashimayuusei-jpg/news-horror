@@ -19,6 +19,7 @@ import { createBroadcastProgram } from './broadcast/program.ts'
 import { DETAIL_LAYER, loadCharacters } from './broadcast/models/characters.ts'
 import { loadZombieFactory } from './broadcast/models/zombie.ts'
 import type { BroadcastFrame, CanvasPoint, Signal } from './broadcast/tvCanvas.ts'
+import { FINALE_TARGET } from './broadcast/interruptions.ts'
 import { LIGHT_NEWS, NEWS } from './broadcast/newsFeed.ts'
 import type { BenchmarkGroup, GameView } from './core/benchmark.ts'
 import { createGame, GAME, isScripted } from './core/gameState.ts'
@@ -41,7 +42,7 @@ const RENDER = {
 } as const
 
 /** 番組の状態ごとに、画面が部屋を照らす強さ。 */
-const SCREEN_LIGHT: Record<Signal, number> = { standby: 0.45, on: 1, ended: 0.45, lost: 0.6, off: 0 }
+const SCREEN_LIGHT: Record<Signal, number> = { standby: 0.45, on: 1, ended: 0.45, lost: 0.6, off: 0, blue: 1.25 }
 
 function toBroadcastFrame(game: GameView, { signal, interference, interrupt }: Atmosphere, viewer: CanvasPoint): BroadcastFrame {
   const { phase, phaseSeconds, slotSeconds, broadcastSeconds, damage } = game.state
@@ -51,7 +52,9 @@ function toBroadcastFrame(game: GameView, { signal, interference, interrupt }: A
   const effects = effectsOf(anomaly)
   // 放置の結果が始まったら、音声の異変は自室の音に譲る
   if (phase === 'missed' || phase === 'dying') delete effects.audio
+  const blue = phase === 'blue' && slot.kind === 'news' ? slot.blueScreen : undefined
   const base = {
+    blueScreen: blue ? { ...blue, turned: phaseSeconds - TIMELINE.blueScreen.turn } : null,
     effects,
     effectSeconds: anomaly ? slotSeconds - game.state.appearAt : 0,
     broadcastSeconds,
@@ -70,9 +73,14 @@ function toBroadcastFrame(game: GameView, { signal, interference, interrupt }: A
     ...anomaly?.patch,
     body: slot.content.body.map((sentence, i) => (i === page ? (anomaly?.sentence ?? sentence) : sentence)),
   }
-  return slot.kind === 'commentary'
-    ? { ...script, commentary: { ...slot.content, ...shown } }
-    : { ...script, commentary: null, presented: slot.presented, news: { ...slot.content, ...shown } }
+  if (slot.kind === 'commentary') return { ...script, commentary: { ...slot.content, ...shown } }
+  const urgent = slot.finale === true
+  const news = { ...slot.content, ...shown }
+  const relay = { ...script, commentary: null, presented: slot.presented, bulletin: game.bulletin(), urgent, news }
+  if (!urgent || page < FINALE_TARGET.page) return relay
+  // 緊急ニュースの終わりは、自室の窓を見上げる中継（ANM-05 と同じ映像）に替わる
+  const { scene, caption } = FINALE_TARGET
+  return { ...relay, effects: { video: 'ownRoom' }, effectSeconds: slotSeconds - FINALE_TARGET.page * slot.pageSeconds, news: { ...news, scene, caption } }
 }
 
 /** 番組映像の生成には数秒かかるため、その間だけ表示する。 */
@@ -120,7 +128,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     cancel.signal,
   )
   const tv = createTv(scene, program.texture, program.handprint, room.surfaces)
-  const haunting = createHaunting(scene, program.library, createZombie, room.surfaces.wallpaper, tv.screen, program.texture)
+  const haunting = createHaunting(scene, program.library, createZombie, room.surfaces, tv.screen, program.texture)
   if (PROFILING) await markLoad('自室の怪異・結末 生成')
   const sound = createSoundManager()
 
@@ -222,6 +230,8 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     { yaw: 0, scene: { crash: 0.2, staged: { ending: 'lastTrain', seconds: TIMELINE.lastTrain.crash + 0.2 } } },
     { yaw: 0, scene: { staged: { ending: 'ceilingShade', seconds: TIMELINE.ceilingShade.near[2] } } },
     { yaw: ESCALATION.doorYaw, scene: { staged: { ending: 'roomFire', seconds: TIMELINE.roomFire.back } } },
+    { yaw: ESCALATION.windowView.yaw, scene: { staged: { ending: 'airRaid', seconds: TIMELINE.airRaid.incoming } } },
+    { yaw: ESCALATION.windowView.yaw, scene: { staged: { ending: 'airRaid', seconds: TIMELINE.airRaid.burst + 0.2 } } },
     { yaw: 0, scene: { staged: { ending: 'sealedFace', seconds: TIMELINE.sealedFace.struggles[1] } } },
   ]
   let previewing = false

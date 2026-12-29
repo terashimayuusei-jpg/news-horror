@@ -1,4 +1,5 @@
 import type { CommentaryContent } from '../broadcast/commentary.ts'
+import type { BulletinLines } from '../broadcast/interruptions.ts'
 import type { NewsContent, SceneId, ShotId } from '../broadcast/newsFeed.ts'
 import type { ActiveEffects, RegionId, TvEffect } from '../broadcast/tvCanvas.ts'
 
@@ -76,6 +77,7 @@ export interface ErodeOutcome {
  * lastTrain: 踏切の音とともに、電車が奥の壁を突き破る / ceilingShade: 逆さの影が天井を歩いて近づき、天地が入れ替わる
  * roomFire: ドアの外で火を点けられ、炎と煙に巻かれる
  * sealedFace: 自分の口とまぶたが、皮膚で塞がっていく
+ * airRaid: 窓の外へ光が次々に落ち、最後の1つがこの部屋へ来る（異変ではなく、三日目の最後の緊急ニュースの結末）
  *
  * 異変1つに結末1つ。同じ結末を、別の異変で使い回さない。
  */
@@ -89,7 +91,7 @@ export type FatalEnding =
   | StagedEnding
 
 /** 専用の見せ場を fatalScenes.ts が描く結末 */
-export type StagedEnding = 'wallEyes' | 'signWorker' | 'lastTrain' | 'ceilingShade' | 'roomFire' | 'sealedFace'
+export type StagedEnding = 'wallEyes' | 'signWorker' | 'lastTrain' | 'ceilingShade' | 'roomFire' | 'sealedFace' | 'airRaid'
 
 export interface FatalOutcome {
   kind: 'player_fatal'
@@ -112,7 +114,10 @@ export interface Anomaly {
   /** このニュースや解説に重ねても成立するか。映像の異変は、対応する現場でしか描けない。 */
   fits: (content: NewsContent | CommentaryContent) => boolean
   /** 差し替える文面。指摘されると外れ、ニュース本来の文面に戻る。 */
-  patch?: Partial<Pick<NewsContent, 'headline' | 'corruptedTail' | 'forecast'>>
+  patch?: Partial<Pick<NewsContent, 'headline' | 'corruptedTail' | 'forecast'>> & {
+    /** 変な緊急速報の文面。target が 'bulletin' の異変だけに書く */
+    bulletin?: BulletinLines
+  }
   /** 原稿のうち1文だけを差し替える文面。どの文に入るかは、現れるときに決まる（gameState.ts）。1行（全角39字）に収める */
   sentence?: string
   /** 放置時の結果。適用と演出は escalation.ts が行う。 */
@@ -131,6 +136,8 @@ const anywhere: Fits = () => true
 const inNews: Fits = (content) => 'scene' in content
 const inCommentary: Fits = (content) => 'chart' in content
 const at = (scene: SceneId, shot?: ShotId): Fits => (content) => 'scene' in content && content.scene === scene && content.shot === shot
+/** 変な緊急速報。ニュースではなく速報に現れるため、進行表へは gameState.ts が別に組み込む */
+const inBulletin: Fits = () => false
 const only = (...ids: readonly string[]): Fits => ({ id }) => ids.includes(id)
 
 export const ANOMALIES: readonly Anomaly[] = [
@@ -1035,4 +1042,56 @@ export const ANOMALIES: readonly Anomaly[] = [
       haunt: 'breathBehind',
     },
   },
+  {
+    id: 'ANM-61',
+    name: '鍵が開いたという速報',
+    difficulty: 'easy',
+    target: 'bulletin',
+    effect: null,
+    fits: inBulletin,
+    patch: { bulletin: ['市内すべての部屋の鍵が開きました', 'まもなく、係の者がうかがいます'] },
+    outcome: {
+      kind: 'player_erode',
+      message: '玄関のドアが、少し開いている。……係の者が、立っている。',
+      haunt: 'doorVisitor',
+    },
+  },
+  {
+    id: 'ANM-62',
+    name: 'この部屋だけに流れる速報',
+    difficulty: 'easy',
+    target: 'bulletin',
+    effect: null,
+    fits: inBulletin,
+    patch: { bulletin: ['この部屋にだけ、お伝えしています', 'もう少し、画面に近づいてください'] },
+    outcome: {
+      kind: 'player_erode',
+      message: 'テレビの映りが悪い。……画面の向こうの誰かも、近づいてきた。',
+      haunt: 'watched',
+    },
+  },
+  {
+    id: 'ANM-63',
+    name: '夜が終了したという速報',
+    difficulty: 'easy',
+    target: 'bulletin',
+    effect: null,
+    fits: inBulletin,
+    patch: { bulletin: ['市内の夜は、先ほど終了しました', '窓の外を、見ないでください'] },
+    outcome: {
+      kind: 'world',
+      omen: 'daylight',
+      message: 'カーテンの隙間が明るい。……夜が、本当に終わっている。',
+      region: '市内',
+      bulletin: '市内の夜は終了しました 次の夜の予定はありません',
+      report: '夜が来なくなった。誰も眠れない。',
+    },
+  },
 ]
+
+/** 三日目の最後の緊急ニュースを、最後まで観てしまった結果。 */
+export const FINALE_OUTCOME: FatalOutcome = {
+  kind: 'player_fatal',
+  message: '窓の外で、サイレンが鳴り始めた。……光が、落ちてくる。',
+  ending: 'airRaid',
+}

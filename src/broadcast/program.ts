@@ -574,6 +574,7 @@ export function createBroadcastProgram(
     signal: 'on',
     interference: 0,
     interrupt: null,
+    blueScreen: null,
     viewer: { x: 0, y: 0 },
   } as const
   /** takes の1枚を映す準備をする。 */
@@ -582,7 +583,7 @@ export function createBroadcastProgram(
     if (!field) throw new Error(`準備されていない中継シーン: ${news.scene}`)
     return {
       field,
-      frame: { ...still, interlude: null, commentary: null, presented: true, news, formerHeadline: news.headline, effects, slotSeconds: 0, page: 0, lookalike },
+      frame: { ...still, interlude: null, commentary: null, presented: true, bulletin: null, urgent: false, news, formerHeadline: news.headline, effects, slotSeconds: 0, page: 0, lookalike },
       cut: { studio: lead, camera, seconds: 0, insert },
     }
   }

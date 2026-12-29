@@ -5,7 +5,7 @@ import { addMesh, markDynamic, mergeStatic, type Vec3 } from '../broadcast/kit.t
 import { createMoonPicture } from '../broadcast/models/moon.ts'
 import { bake } from '../core/profiler.ts'
 import { createBed, createBelongings, createFixtures, createFrontDoor, createLamp, createStand, createWindowFittings } from './furniture.ts'
-import { createRoomSurfaces, createTownPicture, type RoomSurfaces, TILE } from './roomSurfaces.ts'
+import { createRoomSurfaces, type RoomSurfaces, TILE } from './roomSurfaces.ts'
 import { projectUv } from './shapes.ts'
 
 /** 単位はメートル。TV は奥の壁（-Z 側）に置く。 */
@@ -23,6 +23,9 @@ export const WINDOW = { x: 1.4, y: 1.65, width: 0.55, height: 0.9 } as const
 
 /** 枕元の電気スタンドの、笠の位置 */
 export const LAMP_AT = [-1.35, 1, ROOM.backZ + 0.2] as const
+
+/** 襲来や空襲のときに、窓の奥へ立てる夜空の板。位置は中心 */
+export const OUTSIDE = { width: 2.4, height: 2.6, x: WINDOW.x + 0.5, y: WINDOW.y + 0.2, z: ROOM.backZ - 1.2 } as const
 
 /** 玄関。プレイヤーの背後（+Z 側の壁）にある。 */
 export const DOOR = { x: 0.5, width: 0.8, height: 1.95, corridorDepth: 1.9 } as const
@@ -153,7 +156,7 @@ export function createRoom(scene: Scene): Room {
   const petals = uniform(0)
   const moon = uniform(0)
   // 街並みの絵。建物の面の明るさと、窓明かりの強さ・灯る順番が入っている
-  const town = texture(bake('窓の外の街並み', createTownPicture))
+  const town = texture(surfaces.town)
   const sky = smoothstep(0.72, 0.95, town.r)
   const burning = sky.mul(float(1).sub(uv().y).pow(1.6)).mul(fire)
   const glassMaterial = new MeshBasicNodeMaterial()
@@ -191,8 +194,8 @@ export function createRoom(scene: Scene): Room {
   glass.position.set(WINDOW.x, WINDOW.y, ROOM.backZ + 0.01)
   room.add(glass)
   // 襲来の時だけ窓の絵を外し、外に立つものが見えるよう奥の夜空に替える
-  const outside = new Mesh(new PlaneGeometry(2.4, 2.6), glassMaterial)
-  outside.position.set(WINDOW.x + 0.5, WINDOW.y + 0.2, ROOM.backZ - 1.2)
+  const outside = new Mesh(new PlaneGeometry(OUTSIDE.width, OUTSIDE.height), glassMaterial)
+  outside.position.set(OUTSIDE.x, OUTSIDE.y, OUTSIDE.z)
   outside.visible = false
   room.add(outside)
   scene.add(room)
@@ -229,7 +232,7 @@ export function createRoom(scene: Scene): Room {
       ambient.groundColor.copy(ambientGround).lerp(erosionTint, redness * 0.3)
       lampLight.intensity = MOOD.lampIntensity * atmosphere.lamp
       shadeLight.value.copy(shadeColor).multiplyScalar(0.03 + 0.97 * atmosphere.lamp)
-      const opened = atmosphere.breakIn !== null || atmosphere.peeper !== null || atmosphere.paleFace !== null
+      const opened = atmosphere.breakIn !== null || atmosphere.peeper !== null || atmosphere.paleFace !== null || atmosphere.staged?.ending === 'airRaid'
       backWall.visible = atmosphere.crash === null
       glass.visible = !opened && atmosphere.crash === null
       outside.visible = opened

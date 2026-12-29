@@ -1,5 +1,6 @@
 // 素材の再設計で、前後を見比べるための撮影。使い方:
-//   node tools/capture/capture.mjs <名前> [relay,footage,insert,anomaly,studio,room,damage,ending]
+//   node tools/capture/capture.mjs <名前> [relay,footage,insert,anomaly,studio,interrupt,room,damage,ending]
+// 3つ目の引数に結末の名前（airRaid など）を付けると、ending はその1つだけを撮る。
 // 撮影は tools/capture/out/<名前>/ に入る（Git には入れない）。区分を省くと、すべて撮る。
 //
 // ゲームのソースは書き換えず、配信するときだけ撮影用の処理（driver.js）を差し込む。
@@ -15,7 +16,7 @@ import { createServer } from 'vite'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(HERE, '../..')
-const GROUPS = ['relay', 'footage', 'insert', 'anomaly', 'studio', 'room', 'damage', 'ending']
+const GROUPS = ['relay', 'footage', 'insert', 'anomaly', 'studio', 'interrupt', 'room', 'damage', 'ending']
 const PORT = 5199
 /** これだけ何の知らせもなければ、止まったとみなす（秒）。準備と結末が、それぞれ1分ほどかかる。 */
 const SILENCE_SECONDS = 240
@@ -30,7 +31,7 @@ const fail = (message) => {
   process.exit(1)
 }
 
-const [name, list] = process.argv.slice(2)
+const [name, list, only = ''] = process.argv.slice(2)
 const groups = list ? list.split(',') : GROUPS
 const unknown = groups.filter((group) => !GROUPS.includes(group))
 if (!name || !/^[\w.-]+$/.test(name) || /^\.+$/.test(name) || unknown.length > 0) {
@@ -145,7 +146,7 @@ const page = spawn(
     '--force-device-scale-factor=1',
     '--no-first-run',
     '--mute-audio',
-    `http://127.0.0.1:${PORT}/?groups=${groups}`,
+    `http://127.0.0.1:${PORT}/?groups=${groups}&only=${encodeURIComponent(only)}`,
   ],
   { stdio: 'ignore' },
 )

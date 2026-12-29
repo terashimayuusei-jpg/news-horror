@@ -183,6 +183,24 @@ export const TIMELINE = {
     blackout: 7.8,
     end: 9,
   },
+  airRaid: {
+    message: 1,
+    messageEnd: 4.2,
+    siren: 0.3,
+    glance: 1.3,
+    /** 遠くの街へ、光が順に落ちる時刻。音は、近い所ほど早く届く */
+    impacts: [2.5, 3.7, 4.6],
+    booms: [3.5, 4.3, 5],
+    /** 最後の1つが、窓の真ん中で動かずに大きくなる */
+    incoming: 5.1,
+    burst: 7.3,
+    /** 耳鳴りの中で、倒れた床から燃える窓を見上げる */
+    fallen: 8.1,
+    blackout: 10.6,
+    end: 12.2,
+  },
+  /** 青い画面の文が書き換わり、番組へ戻る時刻 */
+  blueScreen: { turn: 2.8, end: 6 },
   mistakes: { blackout: 2.6, end: 4 },
   erosion: { blackout: 4, end: 5.4 },
   /** 「○日目」の表示が消え、部屋が見えてくる */
@@ -255,12 +273,15 @@ export const ESCALATION = {
   /** signWorker の重機と、lastTrain の電車が近づくときの視界の揺れ（m） */
   machineShake: 0.012,
   trainShake: 0.022,
+  /** airRaid で、窓を見上げる倒れた目線（左右・上下・傾き、ラジアン）と、爆風の後の煙の濃さ */
+  fallenView: { yaw: -0.5, pitch: 0.34, roll: 0.5 },
+  blastDust: 1.6,
   /** 停電したときに残る部屋の明るさ（0〜1） */
   outageDark: 0.03,
   /** roomFire の煙の濃さ（霧の倍率に足す） */
   smoke: 3.2,
   /** ゆっくり暗転する結末。ほかは断ち切るように暗転する */
-  slowBlackouts: ['mistakes', 'erosion', 'roomFire', 'sealedFace'] as readonly Ending[],
+  slowBlackouts: ['mistakes', 'erosion', 'roomFire', 'sealedFace', 'airRaid'] as readonly Ending[],
 } as const
 
 interface Aged<T> {
@@ -513,6 +534,9 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
       }
       break
     }
+    case 'blue':
+      a.signal = 'blue'
+      break
     case 'finished':
       a.signal = 'ended'
       break
@@ -839,6 +863,43 @@ function applyEnding(a: Atmosphere, ending: Ending, t: number, time: number): vo
       const panic = smooth(line.lids, line.struggles[2], t) * (1 - smooth(line.sealed, blackout, t))
       a.view = { yaw: Math.sin(time * 2.7) * 0.09 * panic, pitch: Math.sin(time * 3.9) * 0.05 * panic - 0.05 * panic, freedom: 1 - smooth(line.mouth, line.lids, t), haste: 1.8 }
       a.roll = Math.sin(time * 2.1) * 0.05 * panic
+      break
+    }
+    case 'airRaid': {
+      const line = TIMELINE.airRaid
+      const { windowView, fallenView, blastDust } = ESCALATION
+      a.staged = { ending, seconds: t }
+      const look = smooth(line.glance, line.glance + 0.7, t)
+      // 光を確かめようと窓へ寄り、最後の1つに気づいて足が止まる
+      const lean = smooth(line.glance + 0.4, line.incoming, t)
+      const [strike, fall] = [t >= line.burst, smooth(line.burst, line.fallen, t)]
+      a.view = {
+        yaw: look * windowView.yaw + lean * 0.12 + fall * (fallenView.yaw - windowView.yaw - 0.12),
+        pitch: look * windowView.pitch + lean * 0.05 + fall * (fallenView.pitch - windowView.pitch - 0.05),
+        freedom: 1 - look,
+        haste: strike ? 5 : 1.6,
+      }
+      const boom = Math.max(0, ...line.booms.map((at, i) => (t >= at ? Math.exp((at - t) * 3.2) * (0.5 + i * 0.4) : 0)))
+      const roar = strike ? 0 : smooth(line.incoming, line.burst, t) ** 2
+      const shake = (boom + roar * 1.6) * ESCALATION.trainShake * 0.6
+      const breath = Math.sin(time * 2.2) * 0.012 * fall
+      a.eyeOffset = [
+        lean * 0.8 * (1 - fall) + Math.sin(time * 61) * shake - fall * 0.1,
+        lean * 0.35 * (1 - fall) + Math.sin(time * 73) * shake - fall * 0.72 + breath,
+        lean * -1.1 * (1 - fall) + Math.sin(time * 47) * shake * 0.5 + fall * 0.15,
+      ]
+      a.roll = fall * fallenView.roll
+      // 夜空は暗いまま残し、街の火だけで染めていく。閃光と、こちらへ来る光は airRaid.ts が描く
+      a.flash = strike ? Math.exp((line.burst - t) * 2.6) : 0
+      a.fire = Math.max(a.fire, 0.45 * line.impacts.reduce((sum, at) => sum + smooth(at, at + 0.8, t) / line.impacts.length, 0))
+      if (t >= line.impacts[1]) a.lamp *= t < line.impacts[2] ? blink(time, 5, 0.6) : 0
+      if (t >= line.impacts[2]) a.signal = t < line.incoming ? 'lost' : 'off'
+      if (strike) {
+        a.deafened = true
+        a.ambient *= 0.45
+        a.redness = Math.max(a.redness, 0.35)
+        a.fog += blastDust * smooth(line.burst, line.fallen, t)
+      }
       break
     }
     case 'mistakes':

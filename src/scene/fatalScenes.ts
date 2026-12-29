@@ -20,10 +20,13 @@ import { createExcavatorArm } from '../broadcast/models/excavator.ts'
 import { createPedestrian, TURNING_PEDESTRIAN } from '../broadcast/models/people.ts'
 import { createShade } from '../broadcast/models/props.ts'
 import { createGhostTrain, TRAIN } from '../broadcast/models/train.ts'
+import { createAirRaid } from './airRaid.ts'
 import { createFire, type Flame } from './fire.ts'
 import { createHallucination } from './hallucination.ts'
 import { createNoiseVolume, type NoiseVolume } from './noiseVolume.ts'
 import { DOOR, ROOM } from './room.ts'
+import type { RoomSurfaces } from './roomSurfaces.ts'
+import type { WindowBreak } from './windowBreak.ts'
 import { createWallBreak } from './wallBreak.ts'
 
 /** 結末ごとの見せ場の、位置・大きさ・明るさ。時刻は escalation.ts の TIMELINE にある。 */
@@ -93,7 +96,7 @@ const FLAMES: readonly Flame[] = [
 const lerp = (from: number, to: number, t: number): number => from + (to - from) * t
 
 /** 1つの結末の見せ場。seconds は結末が始まってからの秒数。 */
-interface FatalScene {
+export interface FatalScene {
   object: Object3D
   update(seconds: number, time: number, camera: Camera): void
 }
@@ -325,8 +328,8 @@ export interface FatalScenes {
   update(atmosphere: Atmosphere, elapsedSeconds: number, camera: Camera): void
 }
 
-/** 専用の見せ場がある結末を、まとめて受け持つ。glare は haunting.ts と共有する照明（灯を増やすと全体が重くなるため）、wallpaper は部屋の壁紙の絵。 */
-export function createFatalScenes(scene: Scene, library: SurfaceLibrary, glare: PointLight, wallpaper: Texture): FatalScenes {
+/** 専用の見せ場がある結末を、まとめて受け持つ。glare は haunting.ts と共有する照明（灯を増やすと全体が重くなるため）、windowBreak も haunting.ts と共有する窓ガラス。 */
+export function createFatalScenes(scene: Scene, library: SurfaceLibrary, glare: PointLight, { wallpaper, town }: RoomSurfaces, windowBreak: WindowBreak): FatalScenes {
   const noiseAt = createNoiseVolume()
   const scenes: Record<StagedEnding, FatalScene> = {
     wallEyes: createWallEyes(glare, noiseAt, wallpaper),
@@ -335,6 +338,7 @@ export function createFatalScenes(scene: Scene, library: SurfaceLibrary, glare: 
     ceilingShade: createCeilingShade(glare),
     roomFire: createRoomFire(glare, noiseAt),
     sealedFace: createSealedFace(noiseAt),
+    airRaid: createAirRaid(glare, noiseAt, town, windowBreak),
   }
   const entries = Object.entries(scenes)
   for (const [, { object }] of entries) scene.add(asGhost(object))

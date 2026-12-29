@@ -1,5 +1,6 @@
 import { type ColorRepresentation, Color, DoubleSide, MeshLambertMaterial, MeshStandardMaterial, NoColorSpace, type Texture } from 'three/webgpu'
 import { createPicture, createSurface, type Ctx, type Random, type Surface } from '../broadcast/textures.ts'
+import { bake } from '../core/profiler.ts'
 
 /** 模様1枚分の長さ（m） */
 export const TILE = {
@@ -215,6 +216,8 @@ const createEnamel = (): Surface =>
 export interface RoomSurfaces {
   /** 壁紙の絵。壊れる壁（wallBreak.ts）と壁の幻覚（hallucination.ts）でも使う */
   wallpaper: Texture
+  /** 窓の外の街並みの絵（createTownPicture） */
+  town: Texture
   /** 壁紙・布・つやの鈍い樹脂は、つやの計算を省いた材質にする。画面の大半を占め、部屋の描画の重さをほぼ決めるため */
   wall: MeshLambertMaterial
   floor: MeshStandardMaterial
@@ -237,6 +240,7 @@ export function createRoomSurfaces(): RoomSurfaces {
   for (const { roughnessMap } of [wallpaper, cloth]) roughnessMap.dispose()
   return {
     wallpaper: wallpaper.map,
+    town: bake('窓の外の街並み', createTownPicture),
     wall: new MeshLambertMaterial({ map: wallpaper.map, normalMap: wallpaper.normalMap }),
     floor: new MeshStandardMaterial({ ...createFloorboard() }),
     wood: new MeshStandardMaterial({ ...createWalnut() }),
@@ -254,7 +258,7 @@ export function createRoomSurfaces(): RoomSurfaces {
  * 窓の外の街並み。色ではなく、描き分けの元になる値を焼く。
  * R: 建物の面の明るさ（空は 1）、G: 窓明かりの強さ、B: 部屋の番号（小さい順に灯る。窓以外は 1）
  */
-export function createTownPicture(): Texture {
+function createTownPicture(): Texture {
   const picture = createPicture(512, 840, 66, (ctx, w, h, random) => {
     const y = (v: number): number => (1 - v) * h
     const face = (value: number): string => `rgb(${value}, 0, 255)`

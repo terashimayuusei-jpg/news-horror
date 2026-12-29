@@ -22,6 +22,12 @@ export const SOUND = {
   relay: 0.55,
   /** オープニング・アイキャッチ・エンディングの音楽 */
   jingle: 0.5,
+  /** 緊急速報の知らせ。青い画面の唸りと、文が書き換わる瞬間の衝撃音 */
+  bulletin: 0.4,
+  blueHum: 0.13,
+  blueJolt: 0.9,
+  /** 三日目の最後の緊急ニュースの間に、窓の外で高まっていくサイレン（siren に対する倍率） */
+  raidSiren: 3.2,
   /** 受信途絶の砂嵐 */
   static: 0.05,
   /** 効果音全体と、部屋の残響 */
@@ -1224,6 +1230,62 @@ function playSealedFace(graph: Graph): void {
   burst({ filter: 'lowpass', from: 500, to: 160, attack: 0.05, seconds: 0.6, gain: 0.9, delay: sealed })
 }
 
+function playAirRaid(graph: Graph): void {
+  const { tone, burst } = graph
+  const { siren, impacts, booms, incoming, burst: strike, blackout } = TIMELINE.airRaid
+  const pan = 0.55
+  // 手回しのサイレンが、唸りながら昇って落ちる。隣の町でも、少し遅れて鳴る
+  for (const [at, ratio, gain] of [[siren, 1, 0.2], [siren + 0.9, 0.82, 0.12], [siren + 3.4, 1.04, 0.22]] as const) {
+    tone({ type: 'sawtooth', from: 118 * ratio, to: 452 * ratio, attack: 1.4, hold: 2.1, seconds: 2.7, gain, delay: at, pan, lowpass: 900 })
+    tone({ type: 'sawtooth', from: 440 * ratio, to: 236 * ratio, attack: 0.5, seconds: 2.2, gain: gain * 0.8, delay: at + 2.2, pan, lowpass: 800 })
+  }
+  // 空を裂いて落ち、光より遅れて音が届く。近づくほど鋭く、窓が鳴る
+  for (const [i, at] of impacts.entries()) {
+    burst({ filter: 'bandpass', from: 2600, to: 700, q: 1.2, attack: 0.7, seconds: 0.95, gain: 0.12 + i * 0.12, delay: at - 0.85, pan })
+    const boom = booms[i]
+    const gain = 0.5 + i * 0.25
+    tone({ from: 74 + i * 12, to: 24, attack: 0.004, seconds: 1.5, gain, delay: boom, pan: pan * 0.5 })
+    burst({ filter: 'lowpass', from: 420 + i * 700, to: 70, attack: 0.01, seconds: 1.7, gain, delay: boom, pan: pan * 0.5 })
+    for (let k = 0; k < 4 + i * 5; k++) {
+      burst({ filter: 'bandpass', from: 2100 + random01(i * 9 + k) * 2600, q: 8, attack: 0.001, seconds: 0.05, gain: 0.1 + i * 0.1, delay: boom + 0.04 + random01(i * 5 + k) * 0.6, pan })
+    }
+  }
+  // 最後の1つは遠ざからない。唸りが高くなりながら、部屋を満たす
+  const fall = strike - incoming
+  for (const [i, from] of [92, 97.5, 139].entries()) {
+    tone({ type: 'sawtooth', from, to: from * 4.6, attack: fall * 0.96, hold: fall, seconds: fall + 0.04, gain: 0.34 - i * 0.06, delay: incoming, pan: pan * (1 - i * 0.4), lowpass: 3600 })
+  }
+  burst({ filter: 'bandpass', from: 300, to: 3400, q: 0.5, attack: fall * 0.97, hold: fall, seconds: fall + 0.04, gain: 1, delay: incoming })
+  // 弾けた瞬間に、すべてが潰れて聞こえなくなる
+  burst({ filter: 'lowpass', from: 9000, to: 240, attack: 0.001, seconds: 1.1, gain: 1, delay: strike })
+  burst({ filter: 'highpass', from: 2600, attack: 0.001, seconds: 0.5, gain: 0.8, delay: strike })
+  tone({ from: 88, to: 18, attack: 0.001, seconds: 2, gain: 1, delay: strike })
+  const rest = blackout - strike + 0.9
+  for (const [i, from] of [3180, 3196, 6120].entries()) tone({ from, attack: 0.25, hold: rest - 1.2, seconds: rest, gain: SOUND.ringing * (i === 2 ? 0.4 : 1), delay: strike + 0.15 })
+  // こもって聞こえる、燃える音と自分の鼓動
+  burst({ filter: 'lowpass', from: 190, to: 240, attack: 1.2, hold: rest - 1, seconds: rest, gain: 0.5, delay: strike + 0.7 })
+  for (let at = strike + 0.9, gap = 0.8; at < blackout + 0.8; at += gap, gap *= 1.12) heartbeat(graph, 0.65, at)
+}
+
+/** 緊急速報の知らせ。沈んでいく木の音。実在の速報や警報の音には似せない */
+function ringBulletin({ tone }: Graph): void {
+  for (const [i, from] of [622, 466, 622, 466, 349].entries()) {
+    const seconds = i === 4 ? 1.5 : 0.34
+    tone({ bus: 'tv', type: 'triangle', from, attack: 0.003, seconds, gain: SOUND.bulletin, delay: i * 0.25 })
+    tone({ bus: 'tv', from: from * 3.01, attack: 0.002, seconds: seconds * 0.35, gain: SOUND.bulletin * 0.4, delay: i * 0.25 })
+  }
+}
+
+/** 青い画面。途切れる音に始まり、文が書き換わる瞬間に跳ねる。 */
+function playBlueScreen({ tone, burst }: Graph): void {
+  const { turn } = TIMELINE.blueScreen
+  const gain = SOUND.blueJolt
+  burst({ filter: 'highpass', from: 2200, attack: 0.001, seconds: 0.09, gain: gain * 0.5 })
+  tone({ type: 'square', from: 1020, attack: 0.002, seconds: 0.16, gain: gain * 0.1, lowpass: 3000 })
+  tone({ type: 'sawtooth', from: 61, to: 47, attack: 0.002, seconds: 0.9, gain: gain * 0.7, delay: turn, lowpass: 700 })
+  burst({ filter: 'bandpass', from: 1500, to: 340, q: 0.8, attack: 0.002, seconds: 0.4, gain: gain * 0.7, delay: turn })
+}
+
 /** 結末ごとの効果音。 */
 const ENDING_SOUNDS: Readonly<Record<Ending, (graph: Graph) => void>> = {
   windowIntruder: playWindowIntruder,
@@ -1238,6 +1300,7 @@ const ENDING_SOUNDS: Readonly<Record<Ending, (graph: Graph) => void>> = {
   ceilingShade: playCeilingShade,
   roomFire: playRoomFire,
   sealedFace: playSealedFace,
+  airRaid: playAirRaid,
   erosion: playErosionEnd,
   mistakes: playMistakesEnd,
 }
@@ -1262,6 +1325,8 @@ export function createSoundManager(): SoundManager {
   let lastBedBreath = -1
   let cueEffects = ''
   let cueSeconds = 0
+  /** 緊急速報の知らせを鳴らし終えたか */
+  let alerted = false
 
   const reportError = (error: unknown): void => console.error('音声を操作できませんでした', error)
 
@@ -1304,6 +1369,11 @@ export function createSoundManager(): SoundManager {
       for (const { at, play } of cues) if (at > cueSeconds && at <= effectSeconds) play(g)
       cueSeconds = effectSeconds
     }
+
+    // 緊急ニュースの始まりでも、速報と同じ音が鳴る。現れた瞬間を逃したら、途中からは鳴らさない
+    const alert = frame.interlude || frame.commentary ? null : frame.urgent ? frame.slotSeconds : (frame.bulletin?.seconds ?? null)
+    if (airing && alert !== null && !alerted && alert < 0.5) ringBulletin(g)
+    if (airing) alerted = alert !== null
 
     // スタジオだけが映っている間は、現場の空気の音を切る
     if (frame.interlude || frame.commentary || cutAt(frame.news, frame.slotSeconds, frame.presented).studio) {
@@ -1353,7 +1423,7 @@ export function createSoundManager(): SoundManager {
     const swell = 0.25 + 0.75 * ((time * 3.3) % 1) ** 2
     glide(g, g.distortion.gain, peak * swell * SOUND.distortion, 0.006)
     glide(g, g.reversed.frequency, 52 + random01(Math.floor(time * 3.3)) * 70 + ((time * 3.3) % 1) * 40, 0.02)
-    glide(g, g.drone.gain, peak > 0 ? SOUND.drone : 0, 0.02)
+    glide(g, g.drone.gain, atmosphere.signal === 'blue' ? SOUND.blueHum : peak > 0 ? SOUND.drone : 0, 0.02)
     glide(g, g.snow.gain, atmosphere.signal === 'lost' ? SOUND.static : onAir ? SOUND.interference * atmosphere.interference : 0, 0.02)
   }
 
@@ -1381,7 +1451,8 @@ export function createSoundManager(): SoundManager {
     for (const [i, formant] of g.whisperFormants.entries()) glide(g, formant.frequency, vowel[i] * 1.15, 0.03)
   }
 
-  const updateRoom = (g: Graph, time: number, state: Readonly<GameState>): void => {
+  /** raid は、三日目の最後の緊急ニュースで、窓の外のサイレンが高まった度合い（0〜1） */
+  const updateRoom = (g: Graph, time: number, state: Readonly<GameState>, raid: number): void => {
     const now = g.context.currentTime
     const { haunts } = state.damage
     const over = state.phase === 'gameover' || state.phase === 'cleared'
@@ -1390,7 +1461,7 @@ export function createSoundManager(): SoundManager {
     glide(g, g.hum.gain, has('surroundHum') ? SOUND.surroundHum * (0.7 + 0.3 * Math.sin(time * 0.8)) : 0, 0.4)
     // 風に乗って聞こえたり消えたりする遠いサイレン
     const sirenLevel = hasOmen(state.damage, 'siren') ? SOUND.riverSiren : hasOmen(state.damage, 'fire') ? 1 : 0
-    glide(g, g.siren.gain, over ? 0 : SOUND.siren * sirenLevel * (0.6 + 0.4 * Math.sin(time * 0.35)), 0.8)
+    glide(g, g.siren.gain, over ? 0 : SOUND.siren * Math.max(sirenLevel, raid * SOUND.raidSiren) * (0.6 + 0.4 * Math.sin(time * 0.35)), 0.8)
     glide(g, g.sirenTone.frequency, 430 + 110 * Math.sin(time * 0.75), 0.05)
 
     glide(g, g.crowd.gain, !over && hasOmen(state.damage, 'crowded') ? SOUND.crowd * (0.75 + 0.25 * Math.sin(time * 0.4)) : 0, 1)
@@ -1444,7 +1515,8 @@ export function createSoundManager(): SoundManager {
       updateRelay(graph, frame, state.phase === 'airing' || state.phase === 'resolved')
       updateTv(graph, time, atmosphere, frame)
       updateIntrusion(graph, time, state, frame)
-      updateRoom(graph, time, state)
+      const urgentSeconds = !frame.interlude && !frame.commentary && frame.urgent && frame.signal === 'on' ? frame.slotSeconds : 0
+      updateRoom(graph, time, state, smooth(8, 34, urgentSeconds))
     },
     play(event, state) {
       if (!graph) return
@@ -1458,6 +1530,7 @@ export function createSoundManager(): SoundManager {
           nextLaugh = 0
           lastDrip = -1
           lastBedBreath = -1
+          alerted = false
           break
         case 'daybreak':
           // 遠い鐘のような一打ち
@@ -1491,6 +1564,9 @@ export function createSoundManager(): SoundManager {
           break
         case 'sleep':
           playSleep(graph)
+          break
+        case 'blue':
+          playBlueScreen(graph)
           break
       }
     },

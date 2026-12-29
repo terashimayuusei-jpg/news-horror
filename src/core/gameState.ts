@@ -1,11 +1,12 @@
-import { ANOMALIES, type Anomaly, type Outcome } from '../anomaly/anomalies.ts'
+import { ANOMALIES, type Anomaly, FINALE_OUTCOME, type Outcome } from '../anomaly/anomalies.ts'
 import { ageDamage, applyOutcome, type Damage, type Ending, hasOmen, TIMELINE } from '../anomaly/escalation.ts'
 import { INTERLUDE } from '../broadcast/broadcastConfig.ts'
 import { cutAt, leadSecondsOf } from '../broadcast/kit.ts'
 import { COMMENTARIES, type CommentaryContent } from '../broadcast/commentary.ts'
+import { BLUE_SCREENS, type BlueScreen, BULLETINS, type BulletinLines, FINALE, RETRACTION } from '../broadcast/interruptions.ts'
 import { isShort, LIGHT_NEWS, NEWS, type NewsContent, pageCount } from '../broadcast/newsFeed.ts'
 import type { InterludeKind } from '../broadcast/titleCards.ts'
-import { type CanvasPoint, containsPoint, FOOTAGE_REPORTER_RECT, hitTest, newsLayout, REPORTER_RECT, type RegionId, TICKER_RECT } from '../broadcast/tvCanvas.ts'
+import { bulletinRect, type BulletinView, type CanvasPoint, containsPoint, FOOTAGE_REPORTER_RECT, hitTest, newsLayout, REPORTER_RECT, type RegionId, TICKER_RECT } from '../broadcast/tvCanvas.ts'
 
 export const GAME = {
   /** 放送を見届ける日数 */
@@ -54,6 +55,15 @@ export const GAME = {
    * 本文の異変を指摘できる猶予でもあり、流れ去ると放置になる
    */
   pageSeconds: [6.7, 8],
+  /** 緊急速報を出しておく秒数。変な速報は、この間に指摘しないと放置になる。指摘すると、訂正を retractionSeconds だけ出す */
+  bulletinSeconds: 12,
+  retractionSeconds: 5,
+  /** 1日に青い画面が映る回数（最小・最大）。三日間で、同じ文言は二度使わない */
+  blueScreens: [1, 2],
+  /** 青い画面を、枠の始まりと終わりから離す秒数 */
+  blueScreenMargin: 4,
+  /** 三日目の最後の緊急ニュースで、1文を出しておく秒数。終わり際に差し込み映像が挟まらない長さにする */
+  finalePageSeconds: 7,
   /** 正解後、ノイズが収まって正しいニュースに戻るまで */
   resolvedSeconds: 1.2,
   /** 枠の終わり際に指摘しても、正しいニュースを見せておく最低限の秒数（正解の瞬間から） */
@@ -90,6 +100,12 @@ export interface NewsSlot extends ScriptSlotBase {
   content: NewsContent
   /** キャスターの出るニュースか。false なら、映像と字幕だけで流れる。キャスターの異変は、true の枠だけで起きる */
   presented: boolean
+  /** この枠に割り込む緊急速報と、現れる時刻（枠の始まりからの秒数）。lines が null なら変な速報で、文面は異変が持つ */
+  bulletin?: { id: string; at: number; lines: BulletinLines | null }
+  /** この枠の途中で映る青い画面。映っている間、枠の進行は止まる */
+  blueScreen?: BlueScreen & { at: number }
+  /** 三日目の最後の緊急ニュースか。画面を押すと放送が終わり、最後まで観るとゲームオーバーになる。残り枠には数えない */
+  finale?: true
 }
 
 /** 解説の1枠。中継や差し込み映像への切り替わりはなく、ほかはニュースと同じように進む。 */
@@ -116,6 +132,7 @@ export const isScripted = (slot: Slot): slot is ScriptSlot => slot.kind === 'new
 
 /**
  * title: 開始前 / airing: 放送中 / resolved: 正解直後（収まると同じ枠の airing に戻る） / missed: 異変の放置直後
+ * blue: 突然の青い画面。指摘はできず、時間が経つと同じ枠の airing に戻る
  * daybreak: 「○日目」の表示。放送はまだ始まらない / finished: 1日の全枠を生存し就寝待ち
  * sleeping: 就寝演出。終わると翌日の daybreak か、最後の日なら cleared / cleared: クリア結果
  * dying: 失敗演出 / gameover: 失敗結果
@@ -126,6 +143,7 @@ export type Phase =
   | 'airing'
   | 'resolved'
   | 'missed'
+  | 'blue'
   | 'finished'
   | 'sleeping'
   | 'cleared'
@@ -143,6 +161,7 @@ export type GameEvent =
   | 'dying'
   | 'finished'
   | 'sleep'
+  | 'blue'
 
 /** その日を始めた時点の記録。ゲームオーバーの後は、ここからやり直す。 */
 interface Checkpoint {
@@ -150,7 +169,7 @@ interface Checkpoint {
   missed: number
   mistakes: number
   damage: Damage
-  /** 前日までに流れたニュース・解説・異変。三日間で二度は使わない */
+  /** 前日までに流れたニュース・解説・異変・速報・青い画面。三日間で二度は使わない */
   aired: readonly string[]
 }
 
@@ -169,6 +188,8 @@ export interface GameState {
   solvedAt: number
   /** 次の異変が現れる時点の slotSeconds。もう現れないときは Infinity */
   appearAt: number
+  /** 現在の枠の青い画面を、もう映したか */
+  blueShown: boolean
   /** その日の番組が始まってからの秒数 */
   broadcastSeconds: number
   slotIndex: number
@@ -194,6 +215,8 @@ export interface Game {
   activeAnomaly(): Anomaly | null
   /** いま流れている文の番号。原稿の文の数と同じなら予想表 */
   page(): number
+  /** いま画面に出ている緊急速報 */
+  bulletin(): BulletinView | null
   /** 画面の座標が、いまの画面構成でどの領域に当たるか。原稿のないパートでは null */
   regionAt(point: CanvasPoint): RegionId | null
   update(deltaSeconds: number): void
@@ -215,6 +238,8 @@ export interface Game {
   debugPlayMany(count: number): void
   /** DEV 専用: 今のニュースを、キャスターの有無を変えて頭から流す。以降にパネルから流すニュースにも効く。 */
   debugPresent(presented: boolean): void
+  /** DEV 専用: 普通の速報（BLT-xx）・青い画面（BLU-xx）・三日目の最後の緊急ニュース（FIN-01）を、すぐに起こす。 */
+  debugInterrupt(id: string): void
   /** DEV 専用: 現在の枠を、原稿のないパートに差し替える。 */
   debugInterlude(kind: InterludeKind): void
   /** DEV 専用: 現在の枠をすぐに終わらせる。異変が現れていれば放置になる。 */
@@ -355,13 +380,60 @@ function createCommentarySlot(aired: readonly string[]): ScriptSlot {
 /** 枠の冒頭の、スタジオの全画面の長さ。 */
 const leadOf = (slot: ScriptSlot): number => (slot.kind === 'news' ? leadSecondsOf(slot.content, slot.presented) : 0)
 
-/** 枠で使った内容と異変のID。 */
+/** 枠で使った内容・異変・速報・青い画面のID。変な速報のIDは、異変と同じになる。 */
 const idsOf = (slots: readonly Slot[]): string[] =>
-  slots.filter(isScripted).flatMap(({ content, anomalies }) => [content.id, ...anomalies.map(({ id }) => id)])
+  slots.filter(isScripted).flatMap((slot) => {
+    const cutIns = slot.kind === 'news' ? [slot.bulletin, slot.blueScreen].flatMap((item) => item?.id ?? []) : []
+    return [slot.content.id, ...new Set([...slot.anomalies.map(({ id }) => id), ...cutIns])]
+  })
 
-/** オープニングで始まり、途中に解説とアイキャッチを挟み、エンディングで終わる、1日の進行表。 */
+const pickOne = <T>(items: readonly T[]): T | undefined => items[Math.floor(Math.random() * items.length)]
+
+/** 普通の速報、または変な速報（異変）を、枠の途中に重ねる。 */
+function withBulletin(slot: NewsSlot, item: (typeof BULLETINS)[number] | Anomaly): NewsSlot {
+  const at = randomIn([leadOf(slot) + 1, slot.seconds - GAME.bulletinSeconds - 0.5])
+  return 'lines' in item
+    ? { ...slot, bulletin: { ...item, at } }
+    : { ...slot, bulletin: { id: item.id, at, lines: null }, anomalies: [item] }
+}
+
+const withBlueScreen = (slot: NewsSlot, screen: BlueScreen): NewsSlot => ({
+  ...slot,
+  blueScreen: { ...screen, at: randomIn([GAME.blueScreenMargin, slot.seconds - GAME.blueScreenMargin]) },
+})
+
+/**
+ * 緊急速報と青い画面を、ニュースの枠へ割り込ませる。ダミーの最中にも起きる。
+ * 普通の速報と変な速報は、三日間のどこかで1回ずつ。異変と重ならないよう、異変のない枠にだけ出す。
+ */
+function addInterruptions(day: number, aired: readonly string[], slots: readonly ScriptSlot[]): ScriptSlot[] {
+  const result = [...slots]
+  const isUnused = ({ id }: { id: string }): boolean => !aired.includes(id)
+  /** 条件に合う枠を1つ選び、割り込ませる。一日目の最初の枠は「普通の放送」の基準なので、何も起こさない */
+  const cutIn = (allowed: (slot: NewsSlot) => boolean, change: (slot: NewsSlot) => NewsSlot): void => {
+    const index = pickOne(result.flatMap((slot, i) => (i > 0 && slot.kind === 'news' && !slot.bulletin && !slot.blueScreen && allowed(slot) ? [i] : [])))
+    const slot = index === undefined ? null : result[index]
+    if (index !== undefined && slot?.kind === 'news') result[index] = change(slot)
+  }
+  for (const kind of [BULLETINS, ANOMALIES.filter(({ target }) => target === 'bulletin')]) {
+    // まだ流れていなければ、残りの日数に合わせた確率で流す。最後の日には必ず流れる
+    const item = kind.every(isUnused) && Math.random() < 1 / (GAME.days - day) ? pickOne<(typeof BULLETINS)[number] | Anomaly>(kind) : undefined
+    if (item) cutIn(({ anomalies }) => anomalies.length === 0, (slot) => withBulletin(slot, item))
+  }
+  const [fewest, most] = GAME.blueScreens
+  const count = fewest + Math.floor(Math.random() * (most - fewest + 1))
+  for (const screen of shuffle(BLUE_SCREENS.filter(isUnused)).slice(0, count)) cutIn(() => true, (slot) => withBlueScreen(slot, screen))
+  return result
+}
+
+const createFinale = (): NewsSlot => {
+  const pageSeconds = GAME.finalePageSeconds
+  return { kind: 'news', content: FINALE, presented: false, seconds: pageCount(FINALE) * pageSeconds, pageSeconds, anomalies: [], finale: true }
+}
+
+/** オープニングで始まり、途中に解説とアイキャッチを挟み、エンディングで終わる、1日の進行表。最後の日だけ、その後に緊急ニュースが割り込む。 */
 function createProgram(day: number, aired: readonly string[]): Slot[] {
-  const slots = createNewsSlots(day, aired)
+  const slots = addInterruptions(day, aired, createNewsSlots(day, aired))
   const commentary = createCommentarySlot([...aired, ...idsOf(slots)])
   const isBreak = (count: number): boolean => GAME.eyecatchAfter.some((after) => after === count)
   const body = slots.flatMap((slot, i): Slot[] => [
@@ -369,11 +441,14 @@ function createProgram(day: number, aired: readonly string[]): Slot[] {
     ...(i + 1 === GAME.commentaryAfter ? [commentary] : []),
     ...(isBreak(i + 1) ? [createInterlude('eyecatch', slots.slice(i + 1).flatMap((next) => (next.kind === 'news' ? [next.content] : [])))] : []),
   ])
-  return [createInterlude('opening'), ...body, createInterlude('ending')]
+  return [createInterlude('opening'), ...body, createInterlude('ending'), ...(day + 1 >= GAME.days ? [createFinale()] : [])]
 }
 
-const describe = (slot: Slot): string =>
-  isScripted(slot) ? `${slot.content.id} [${slot.anomalies.map(({ id }) => id).join(', ') || '正常'}]` : slot.kind
+const describe = (slot: Slot): string => {
+  if (!isScripted(slot)) return slot.kind
+  const [id, ...rest] = idsOf([slot])
+  return `${id} [${rest.join(', ') || '正常'}]`
+}
 
 /** 進む秒数を共有しないよう、記録ごと写す。 */
 const copyDamage = ({ scars, haunts }: Damage): Damage => ({
@@ -394,6 +469,7 @@ function createState(day = 0, checkpoint: Checkpoint = NEW_GAME): GameState {
     solvedCount: 0,
     solvedAt: 0,
     appearAt: Infinity,
+    blueShown: false,
     broadcastSeconds: 0,
     slotIndex: 0,
     program: createProgram(day, checkpoint.aired),
@@ -429,6 +505,16 @@ export function createGame({ onEvent, log }: GameOptions): Game {
     return Math.min(Math.floor(seconds / pageSeconds), pageCount(content) - 1)
   }
 
+  const bulletin = (): BulletinView | null => {
+    const slot = current()
+    if (slot.kind !== 'news' || !slot.bulletin) return null
+    const { at, lines } = slot.bulletin
+    const { slotSeconds, solvedCount, solvedAt } = state
+    if (solvedCount > 0) return slotSeconds < solvedAt + GAME.retractionSeconds ? { lines: RETRACTION, seconds: slotSeconds - at } : null
+    const shown = lines ?? activeAnomaly()?.patch?.bulletin
+    return shown && slotSeconds >= at && slotSeconds < at + GAME.bulletinSeconds ? { lines: shown, seconds: slotSeconds - at } : null
+  }
+
   /** 本文の異変が現れられる時刻。文の途中で書き換わらないよう、文が出る瞬間に合わせる。 */
   const bodyAppearances = ({ content, pageSeconds }: ScriptSlot, anomaly: Anomaly): number[] => {
     const pages = anomaly.patch?.forecast ? [content.body.length] : [...content.body.keys()]
@@ -444,6 +530,7 @@ export function createGame({ onEvent, log }: GameOptions): Game {
   const firstAppearance = (slot: ScriptSlot): number => {
     const { seconds, anomalies: [first] } = slot
     if (!first) return Infinity
+    if (slot.kind === 'news' && slot.bulletin) return slot.bulletin.at
     if (isBodyAnomaly(first)) return shuffle(bodyAppearances(slot, first))[0]
     const start = first.target === 'video' ? leadOf(slot) : 0
     if (Math.random() < GAME.appearAtStartChance) return start
@@ -467,6 +554,7 @@ export function createGame({ onEvent, log }: GameOptions): Game {
     state.slotSeconds = 0
     state.solvedCount = 0
     state.solvedAt = 0
+    state.blueShown = false
     const slot = current()
     state.appearAt = isScripted(slot) ? firstAppearance(slot) : Infinity
     enter('airing')
@@ -530,6 +618,12 @@ export function createGame({ onEvent, log }: GameOptions): Game {
   }
 
   const endAiring = (): void => {
+    const slot = current()
+    if (slot.kind === 'news' && slot.finale) {
+      state.lastOutcome = FINALE_OUTCOME
+      die(FINALE_OUTCOME.ending)
+      return
+    }
     const anomaly = activeAnomaly()
     if (!anomaly) {
       nextSlot()
@@ -551,7 +645,7 @@ export function createGame({ onEvent, log }: GameOptions): Game {
 
   const ensureOnAir = (): void => {
     const { phase } = state
-    if (phase === 'airing' || phase === 'resolved' || phase === 'missed') return
+    if (phase === 'airing' || phase === 'resolved' || phase === 'missed' || phase === 'blue') return
     if (phase !== 'daybreak') reset()
     airSlot()
   }
@@ -565,8 +659,36 @@ export function createGame({ onEvent, log }: GameOptions): Game {
   /** デバッグパネルから流すニュースに、キャスターを出すか */
   let debugPresented = false
 
+  /** 速報や青い画面を試すための、異変のない枠 */
+  const plainSlot = (): NewsSlot => {
+    const slot = createSlot(shuffle([...NEWS, ...LIGHT_NEWS])[0], [], debugPresented)
+    if (slot.kind !== 'news') throw new Error('ニュースの枠を組めませんでした')
+    return slot
+  }
+
+  const debugBulletin = (item: Parameters<typeof withBulletin>[1]): void => {
+    const slot = withBulletin(plainSlot(), item)
+    replaceSlot(slot)
+    state.slotSeconds = Math.max((slot.bulletin?.at ?? 0) - DEBUG_LEAD_SECONDS, 0)
+  }
+
+  const debugInterrupt = (id: string): void => {
+    const [normal, screen] = [BULLETINS, BLUE_SCREENS].map((items) => items.find((item) => item.id === id))
+    if (normal && 'lines' in normal) debugBulletin(normal)
+    else if (screen && 'before' in screen) {
+      const slot = withBlueScreen(plainSlot(), screen)
+      replaceSlot(slot)
+      state.slotSeconds = Math.max((slot.blueScreen?.at ?? 0) - DEBUG_LEAD_SECONDS, 0)
+    } else if (id === FINALE.id) replaceSlot(createFinale())
+    else throw new Error(`未定義の割り込みID: ${id}`)
+  }
+
   const debugPlay = (id: string): void => {
     const anomaly = ANOMALIES.find((item) => item.id === id)
+    if (anomaly?.target === 'bulletin') {
+      debugBulletin(anomaly)
+      return
+    }
     const [content] = shuffle(anomaly ? [...NEWS, ...COMMENTARIES].filter(anomaly.fits) : [...NEWS, ...LIGHT_NEWS, ...COMMENTARIES].filter((item) => item.id === id))
     if (!content) throw new Error(`未定義のニュースID: ${id}`)
     replaceSlot(createSlot(content, anomaly ? [anomaly] : [], debugPresented || anomaly?.target === 'anchor'))
@@ -579,9 +701,11 @@ export function createGame({ onEvent, log }: GameOptions): Game {
     current,
     activeAnomaly,
     page,
+    bulletin,
     regionAt(point) {
       const slot = current()
       if (!isScripted(slot)) return null
+      if (bulletin() && slot.kind === 'news' && containsPoint(bulletinRect(slot.presented), point)) return 'bulletin'
       if (slot.kind === 'commentary') return hitTest(point, 'commentary')
       return hitTest(point, newsLayout(cutAt(slot.content, state.slotSeconds, slot.presented), slot.presented))
     },
@@ -596,23 +720,31 @@ export function createGame({ onEvent, log }: GameOptions): Game {
       state.sinceMistake += deltaSeconds
       ageDamage(state.damage, deltaSeconds)
       const { phase, phaseSeconds } = state
-      if (phase === 'airing' || phase === 'resolved' || phase === 'missed' || phase === 'dying') {
+      if (phase === 'airing' || phase === 'resolved' || phase === 'missed' || phase === 'blue' || phase === 'dying') {
         state.broadcastSeconds += deltaSeconds
       }
       if (phase === 'airing' || phase === 'resolved') state.slotSeconds += deltaSeconds
       if (phase === 'airing') {
         const slot = current()
         const { seconds } = slot
+        if (slot.kind === 'news' && slot.blueScreen && !state.blueShown && state.slotSeconds >= slot.blueScreen.at) {
+          state.blueShown = true
+          enter('blue')
+          onEvent('blue')
+          log(`青い画面 ${slot.blueScreen.id}`)
+          return
+        }
         const { solvedCount, solvedAt, appearAt } = state
         const anomaly = activeAnomaly()
         const end = anomaly && isScripted(slot)
-          ? Math.min(seconds, appearAt + (isBodyAnomaly(anomaly) ? slot.pageSeconds : GAME.anomalyMaxSeconds))
+          ? Math.min(seconds, appearAt + (isBodyAnomaly(anomaly) ? slot.pageSeconds : anomaly.target === 'bulletin' ? GAME.bulletinSeconds : GAME.anomalyMaxSeconds))
           : solvedCount > 0
             ? Math.max(seconds, solvedAt + GAME.restoredMinSeconds)
             : seconds
         if (state.slotSeconds >= end) endAiring()
       } else if (phase === 'resolved' && phaseSeconds >= GAME.resolvedSeconds) enter('airing')
       else if (phase === 'missed' && phaseSeconds >= GAME.missedSeconds) nextSlot()
+      else if (phase === 'blue' && phaseSeconds >= TIMELINE.blueScreen.end) enter('airing')
       else if (phase === 'dying' && state.ending && phaseSeconds >= TIMELINE[state.ending].end) enter('gameover')
       else if (phase === 'daybreak' && phaseSeconds >= TIMELINE.daybreak.end) airSlot()
       else if (phase === 'sleeping' && phaseSeconds >= TIMELINE.sleep.end) {
@@ -625,6 +757,13 @@ export function createGame({ onEvent, log }: GameOptions): Game {
       const slot = current()
       if (!isScripted(slot)) return
       const { content } = slot
+      // 緊急ニュースは、画面のどこを押しても放送が終わる
+      if (slot.kind === 'news' && slot.finale) {
+        if (region !== null) finish()
+        return
+      }
+      // 変な速報を指摘した後の、訂正の文は数えない
+      if (region === 'bulletin' && state.solvedCount > 0) return
       // 差し込み映像の間は中継現場が映っていないため、映像の異変は指摘できない
       const cut = slot.kind === 'news' ? cutAt(slot.content, state.slotSeconds, slot.presented) : null
       const offAir = cut !== null && cut.insert !== null && cut.seconds >= GAME.insertGraceSeconds
@@ -677,6 +816,7 @@ export function createGame({ onEvent, log }: GameOptions): Game {
       const slot = current()
       if (slot.kind === 'news') replaceSlot({ ...slot, presented })
     },
+    debugInterrupt,
     debugInterlude(kind) {
       replaceSlot(createInterlude(kind, shuffle(NEWS)))
     },

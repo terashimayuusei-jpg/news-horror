@@ -9,7 +9,7 @@ import type { Game, GameState, ScriptSlot, Slot } from './gameState.ts'
 import { PASS_KINDS, PassInspector, type PassKind, toTable } from './profiler.ts'
 
 /** 1枚を描くのに必要なゲームの状態。計測では、進行させずに組み立てたものを渡す */
-export type GameView = Pick<Game, 'state' | 'current' | 'activeAnomaly' | 'page'>
+export type GameView = Pick<Game, 'state' | 'current' | 'activeAnomaly' | 'page' | 'bulletin'>
 
 /** relay: 中継・スタジオ・解説 / insert: 差し込み映像 / anomaly: 映像の異変 / ending: 結末 */
 export type BenchmarkGroup = 'relay' | 'insert' | 'anomaly' | 'ending'
@@ -77,7 +77,7 @@ function viewOf(base: Readonly<GameState>, slot: Slot, slotSeconds: number, anom
     ending: null,
     ...change,
   }
-  return { state, current: () => slot, activeAnomaly: () => anomaly, page: () => 0 }
+  return { state, current: () => slot, activeAnomaly: () => anomaly, page: () => 0, bulletin: () => null }
 }
 
 const newsSlot = (content: NewsContent, anomaly: Anomaly | null = null, presented = true): ScriptSlot => ({ kind: 'news', content, presented, seconds: 60, pageSeconds: 7, anomalies: anomaly ? [anomaly] : [] })
@@ -124,7 +124,7 @@ function createScenarios(group: BenchmarkGroup, base: Readonly<GameState>): Scen
       })
     case 'ending': {
       const fatal = ANOMALIES.flatMap((anomaly) => (anomaly.outcome.kind === 'player_fatal' ? [{ ending: anomaly.outcome.ending as Ending, anomaly }] : []))
-      const plain = (['mistakes', 'erosion'] as const).map((ending) => ({ ending, anomaly: null }))
+      const plain = (['airRaid', 'mistakes', 'erosion'] as const).map((ending) => ({ ending, anomaly: null }))
       return [...fatal, ...plain].map(({ ending, anomaly }) => {
         const content = anomaly ? [...NEWS, ...COMMENTARIES].find(anomaly.fits) : NEWS[0]
         if (!content) throw new Error(`題材のない異変: ${anomaly?.id}`)

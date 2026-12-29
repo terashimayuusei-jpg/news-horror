@@ -2,9 +2,10 @@ import { type Atmosphere, type Ending, TIMELINE } from '../anomaly/escalation.ts
 import { ANOMALIES } from '../anomaly/anomalies.ts'
 import { COMMENTARIES } from '../broadcast/commentary.ts'
 import { CAMERA_INDEXES } from '../broadcast/kit.ts'
+import { BLUE_SCREENS, BULLETINS, FINALE } from '../broadcast/interruptions.ts'
 import { LIGHT_NEWS, NEWS } from '../broadcast/newsFeed.ts'
 import type { DebugCamera } from '../broadcast/tvCanvas.ts'
-import { type Game, GAME, isScripted, type Phase } from '../core/gameState.ts'
+import { type Game, GAME, isScripted, type Phase, type Slot } from '../core/gameState.ts'
 import type { BenchmarkGroup } from '../core/benchmark.ts'
 import type { TvClick } from '../core/input.ts'
 
@@ -41,6 +42,7 @@ const ENDING_TEXT: Record<Ending, string> = {
   ceilingShade: '逆さまだったのは、こちらの方だった。',
   roomFire: 'グラフの棒が、1件ぶん伸びた。',
   sealedFace: '目も口もない顔が、もう一つ増えた。',
+  airRaid: '最後まで、テレビを消せなかった。',
 }
 
 function setText(element: HTMLElement, text: string): void {
@@ -193,11 +195,12 @@ export function createHud(game: Game, isReady: () => boolean): Hud {
         // 前の画面のボタンにフォーカスが残らないよう、主な操作へ移す
         screen.querySelector('button')?.focus()
       }
-      const onAir = phase === 'airing' || phase === 'resolved' || phase === 'missed'
+      const onAir = phase === 'airing' || phase === 'resolved' || phase === 'missed' || phase === 'blue'
+      const isCounted = (slot: Slot): boolean => isScripted(slot) && !(slot.kind === 'news' && slot.finale)
       setText(
         status,
         onAir
-          ? `${DAY_NAMES[state.day]}　残り ${state.program.slice(state.slotIndex).filter(isScripted).length} 枠　誤指摘 ${state.mistakes}/${GAME.maxMistakes}　侵食 ${state.damage.haunts.length}/${GAME.maxErosion}`
+          ? `${DAY_NAMES[state.day]}　残り ${state.program.slice(state.slotIndex).filter(isCounted).length} 枠　誤指摘 ${state.mistakes}/${GAME.maxMistakes}　侵食 ${state.damage.haunts.length}/${GAME.maxErosion}`
           : '',
       )
       setText(message, messageText())
@@ -248,6 +251,11 @@ export function createDebugPanel(
     folded('正常', [...NEWS, ...COMMENTARIES].map(({ id }) => [id, () => game.debugPlay(id)] as const)),
     folded('ダミー', LIGHT_NEWS.map(({ id }) => [id, () => game.debugPlay(id)] as const)),
     row('異変', ANOMALIES.map(({ id }) => [id, () => game.debugPlay(id)] as const)),
+    row('割り込み', [
+      ...BULLETINS.map(({ id }) => [`速報 ${id}`, () => game.debugInterrupt(id)] as const),
+      ...BLUE_SCREENS.map(({ id }) => [`青 ${id}`, () => game.debugInterrupt(id)] as const),
+      ['三日目の最後', () => game.debugInterrupt(FINALE.id)],
+    ]),
     row('連続', [1, 2, 3].map((count) => [`最大${count}回`, () => game.debugPlayMany(count)] as const)),
     row('放置', ANOMALIES.map(({ id, outcome }) => [`${outcome.kind} ${id}`, () => game.debugMiss(id)] as const)),
     row('パート', [

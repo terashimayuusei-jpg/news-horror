@@ -4,6 +4,7 @@
 import { ANOMALIES } from '/src/anomaly/anomalies.ts'
 import { computeAtmosphere, TIMELINE } from '/src/anomaly/escalation.ts'
 import { COMMENTARIES } from '/src/broadcast/commentary.ts'
+import { BLUE_SCREENS, BULLETINS, FINALE, RETRACTION } from '/src/broadcast/interruptions.ts'
 import { LIGHT_NEWS, NEWS } from '/src/broadcast/newsFeed.ts'
 
 const FRAME_SECONDS = 1 / 60
@@ -66,7 +67,7 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
   const newsSlot = (content, anomaly = null, presented = true) => ({ kind: 'news', content, presented, seconds: 60, pageSeconds: 7, anomalies: anomaly ? [anomaly] : [] })
   const commentarySlot = (content) => ({ kind: 'commentary', content, seconds: 60, pageSeconds: 7, anomalies: [] })
   /** 放送の一場面。Game の代わりに、番組と部屋の描画へ渡す。 */
-  const viewOf = (slot, slotSeconds, anomaly = null, effectSeconds = 0, change = {}) => ({
+  const viewOf = (slot, slotSeconds, anomaly = null, effectSeconds = 0, change = {}, { page = 0, bulletin = null } = {}) => ({
     state: {
       ...game.state,
       phase: 'airing',
@@ -83,7 +84,8 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
     },
     current: () => slot,
     activeAnomaly: () => anomaly,
-    page: () => 0,
+    page: () => page,
+    bulletin: () => bulletin,
   })
   const setCut = (camera, { studio = false, seconds = 3, insert = null } = {}) => {
     globalThis.__captureCut = { studio, camera, seconds, insert }
@@ -228,6 +230,31 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
         if (commentary) await shoot(`studio/${anomaly.id}`, viewOf(commentarySlot(commentary), 24, anomaly, 8), TV_ONLY)
       }
     },
+    /** 緊急速報・青い画面・三日目の最後の緊急ニュース */
+    async interrupt() {
+      setCut(0)
+      const texts = [...BULLETINS.map(({ id, lines }) => [id, lines]), ...ANOMALIES.flatMap(({ id, patch }) => (patch?.bulletin ? [[id, patch.bulletin]] : [])), ['retraction', RETRACTION]]
+      for (const [i, [id, lines]] of texts.entries()) {
+        for (const presented of i === 0 ? [true, false] : [i % 2 === 0]) {
+          await shoot(`interrupt/${id}_${presented ? 'relay' : 'footage'}`, viewOf(newsSlot(NEWS[i], null, presented), 14, null, 0, {}, { bulletin: { lines, seconds: 4 } }), TV_ONLY)
+        }
+      }
+      const { turn, end } = TIMELINE.blueScreen
+      for (const [i, screen] of BLUE_SCREENS.entries()) {
+        const slot = { ...newsSlot(NEWS[0], null, false), blueScreen: { ...screen, at: 5 } }
+        for (const [name, seconds] of [['before', 1], ['after', turn + 1], ['last', end - 0.05]]) {
+          await shoot(`interrupt/${screen.id}_${name}`, viewOf(slot, 14, null, 0, { phase: 'blue', phaseSeconds: seconds }), i === 0 && name === 'last' ? {} : TV_ONLY)
+        }
+      }
+      globalThis.__captureCut = null
+      const finale = { ...newsSlot(FINALE, null, false), finale: true }
+      for (const page of FINALE.body.keys()) {
+        for (const part of [2, 5]) {
+          const seconds = page * finale.pageSeconds + part
+          await shoot(`interrupt/finale_${page + 1}_${part}`, viewOf(finale, seconds, null, 0, {}, { page }), TV_ONLY)
+        }
+      }
+    },
     /** 自室。near は遊ぶときの明るさ、bright は形を見るために露出を上げたもの。 */
     async room() {
       setCut(0)
@@ -259,21 +286,23 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
         await shoot(`damage/sleep_${seconds}`, viewOf(newsSlot(NEWS[0]), 14, null, 0, { phase: 'sleeping', phaseSeconds: seconds }), {})
       }
     },
-    /** 結末を通しで動かし、暗転までを8枚に分けて写す */
+    /** 結末を通しで動かし、暗転までを8枚（1つだけ撮るときは24枚）に分けて写す */
     async ending() {
       setCut(0)
       const slot = newsSlot(NEWS[0])
       const step = 1 / 20
+      const only = new URLSearchParams(location.search).get('only')
+      const count = only ? 24 : 8
       for (const [ending, line] of Object.entries(TIMELINE)) {
-        if (!('blackout' in line)) continue
+        if (!('blackout' in line) || (only && only !== ending)) continue
         try {
           await reset()
           let taken = 0
-          for (let t = 0; taken < 8; t += step) {
+          for (let t = 0; taken < count; t += step) {
             await nextFrame()
             clock += step - FRAME_SECONDS
             draw(viewOf(slot, 14, null, 0, { phase: 'dying', ending, phaseSeconds: t, broadcastSeconds: 14 + t }), {})
-            if (t < ((taken + 1) / 8.1) * line.blackout) continue
+            if (t < ((taken + 1) / (count + 0.1)) * line.blackout) continue
             taken += 1
             await save(`ending/${ending}_${taken}_${t.toFixed(1)}`)
           }

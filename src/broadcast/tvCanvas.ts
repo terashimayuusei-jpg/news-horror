@@ -1,13 +1,14 @@
 import { ANCHOR_MOTION, ANOMALY_TIMING } from './broadcastConfig.ts'
 import type { CommentaryContent } from './commentary.ts'
 import { type CameraIndex, type Cut, clamp01, FOOTAGE_FRAME, smooth } from './kit.ts'
+import type { BlueScreen, BulletinLines } from './interruptions.ts'
 import type { Forecast, NewsContent, VideoCaption } from './newsFeed.ts'
 import { cardLevel, drawInterlude, type Interlude } from './titleCards.ts'
 
 export const TV_CANVAS_SIZE = { width: 1280, height: 720 } as const
 
-/** chart は解説のフリップ */
-export type RegionId = 'video' | 'anchor' | 'chart' | 'headline' | 'body' | 'audio'
+/** chart は解説のフリップ、bulletin は割り込みの緊急速報 */
+export type RegionId = 'video' | 'anchor' | 'chart' | 'headline' | 'body' | 'audio' | 'bulletin'
 
 export interface Rect {
   x: number
@@ -29,7 +30,7 @@ export interface CanvasPoint {
 export type ScreenLayout = 'relay' | 'studio' | 'footage' | 'commentary'
 
 /** relay の画面で、描画とクリック判定が共有する領域（1280x720 基準、左上原点）。 */
-export const REGIONS: Readonly<Record<Exclude<RegionId, 'chart'>, Rect>> = {
+export const REGIONS: Readonly<Record<Exclude<RegionId, 'chart' | 'bulletin'>, Rect>> = {
   video: { x: 0, y: 0, w: 1280, h: 500 },
   anchor: { x: 812, y: 146, w: 440, h: 338 },
   headline: { x: 0, y: 500, w: 1280, h: 84 },
@@ -65,7 +66,10 @@ const LAYOUT_REGIONS: Readonly<Record<ScreenLayout, Partial<Record<RegionId, Rec
   commentary: COMMENTARY_REGIONS,
 }
 
-/** 重なった領域は先頭ほど優先する。 */
+/** 緊急速報の帯。ワイプや見出しを隠さない所に出す。描画とクリック判定が共有する */
+export const bulletinRect = (presented: boolean): Rect => (presented ? { x: 28, y: 136, w: 764, h: 128 } : { x: 28, y: 152, w: 1224, h: 128 })
+
+/** 重なった領域は先頭ほど優先する。緊急速報は、出ている間だけ、どの領域よりも優先する（gameState.ts）。 */
 const HIT_PRIORITY: readonly RegionId[] = ['audio', 'headline', 'body', 'chart', 'anchor', 'video']
 
 export const FONT = '"Noto Sans JP", "BIZ UDPGothic", "Yu Gothic", "Meiryo", sans-serif'
@@ -125,6 +129,12 @@ interface SentenceStyle {
   brokenInk: string
   look: 'plain' | 'plate' | 'outline'
 }
+
+/** 緊急速報の題字が点滅する秒数と速さ（回/秒） */
+const BULLETIN = { flashSeconds: 2, flashRate: 3 } as const
+
+/** 青い画面の色と、文が書き換わるときに乱れる秒数 */
+const BLUE = { ground: '#0a18c8', ink: '#f2f4ff', glitchSeconds: 0.35 } as const
 
 const EFFECT = {
   noiseCells: 900,
@@ -206,8 +216,19 @@ export interface Ticker {
   alert: boolean
 }
 
-/** standby: 放送開始前（光るだけで何も映さない） / on: 放送中 / ended: 放送終了 / lost: 受信途絶 / off: 電源断 */
-export type Signal = 'standby' | 'on' | 'ended' | 'lost' | 'off'
+/** standby: 放送開始前（光るだけで何も映さない） / on: 放送中 / ended: 放送終了 / lost: 受信途絶 / off: 電源断 / blue: 突然の青い画面 */
+export type Signal = 'standby' | 'on' | 'ended' | 'lost' | 'off' | 'blue'
+
+/** 画面に出ている緊急速報。seconds は現れてからの秒数 */
+export interface BulletinView {
+  lines: BulletinLines
+  seconds: number
+}
+
+/** 映っている青い画面。turned は文が書き換わってからの秒数（書き換わる前は負） */
+export interface BlueScreenView extends Pick<BlueScreen, 'before' | 'after'> {
+  turned: number
+}
 
 /** どのパートにも共通する、1フレーム分の放送の状態。 */
 interface FrameBase {
@@ -224,6 +245,8 @@ interface FrameBase {
   interference: number
   /** 番組に割り込む一文 */
   interrupt: string | null
+  /** signal が 'blue' の間に映す内容 */
+  blueScreen: BlueScreenView | null
   /** 中継に、キャスターと同じ顔のリポーターを立たせるか */
   lookalike: boolean
   /** 視聴者の視線の向き（-1〜1、右と上が正） */
@@ -245,6 +268,9 @@ export interface NewsFrame extends ScriptFrame {
   commentary: null
   /** キャスターの出るニュースか。false なら、映像と字幕だけの画面になる */
   presented: boolean
+  bulletin: BulletinView | null
+  /** 三日目の最後の緊急ニュースか。見出しが赤くなり、警報が鳴る */
+  urgent: boolean
   /** 異変の文面を重ねた、画面に出す内容 */
   news: NewsContent
 }
@@ -412,7 +438,8 @@ export class TvCanvas {
     if (!frame || frame.signal !== 'on') {
       ctx.fillStyle = frame?.signal === 'off' ? '#000' : '#0a1220'
       ctx.fillRect(0, 0, TV_CANVAS_SIZE.width, TV_CANVAS_SIZE.height)
-      if (frame?.signal === 'ended') this.drawNotice('本日の放送は終了しました')
+      if (frame?.blueScreen) this.drawBlueScreen(frame.blueScreen)
+      else if (frame?.signal === 'ended') this.drawNotice('本日の放送は終了しました')
       else if (frame?.signal === 'lost') this.drawNoise(1)
     } else {
       const { recovery, interference, interrupt } = frame
@@ -435,6 +462,11 @@ export class TvCanvas {
   }
 
   private drawNews(frame: NewsFrame, elapsedSeconds: number): void {
+    this.drawNewsUi(frame, elapsedSeconds)
+    if (frame.bulletin) this.drawBulletin(frame.bulletin, bulletinRect(frame.presented))
+  }
+
+  private drawNewsUi(frame: NewsFrame, elapsedSeconds: number): void {
     const { news, formerHeadline, effects, page, effectSeconds, broadcastSeconds, ticker } = frame
     this.drawTopShade()
     if (this.layout === 'relay') {
@@ -449,7 +481,7 @@ export class TvCanvas {
     const forecast = page >= news.body.length ? news.forecast : undefined
     if (this.layout === 'footage') {
       this.drawCaption(news.caption, 440, 28)
-      this.drawFootageHeadline(headline)
+      this.drawFootageHeadline(headline, frame.urgent)
       if (forecast) this.drawForecast(forecast, { x: SCREEN.margin, y: 614, w: TV_CANVAS_SIZE.width - SCREEN.margin * 2, h: 96 })
       else this.drawSubtitle(news.body[page], news.corruptedTail, corruptSeconds)
       return
@@ -487,6 +519,49 @@ export class TvCanvas {
       this.drawClock(broadcastSeconds)
     }
     drawInterlude(this.ctx, interlude, CARD_STYLE)
+  }
+
+  /** 映像の上に割り込む緊急速報。題字が点滅し、2行の文がすべて出たまま残る。 */
+  private drawBulletin({ lines, seconds }: BulletinView, r: Rect): void {
+    const { ctx } = this
+    const { flashSeconds, flashRate } = BULLETIN
+    const badge = 164
+    const flash = seconds < flashSeconds && (seconds * flashRate) % 1 < 0.5
+    ctx.fillStyle = 'rgba(6, 8, 16, 0.86)'
+    ctx.fillRect(r.x, r.y, r.w, r.h)
+    ctx.fillStyle = flash ? COLOR.white : COLOR.accent
+    ctx.fillRect(r.x, r.y, badge, r.h)
+    ctx.fillRect(r.x, r.y, r.w, 4)
+    ctx.fillRect(r.x, r.y + r.h - 4, r.w, 4)
+    ctx.fillStyle = flash ? COLOR.accent : COLOR.white
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.font = `900 44px ${FONT}`
+    for (const [i, word] of ['緊急', '速報'].entries()) ctx.fillText(word, r.x + badge / 2, r.y + r.h / 2 + (i - 0.5) * 50 + 2)
+    ctx.textAlign = 'left'
+    ctx.font = `800 36px ${FONT}`
+    for (const [i, text] of lines.entries()) {
+      this.drawTelop(text, r.x + badge + 24, r.y + r.h / 2 + (i - 0.5) * 50 + 2, r.w - badge - 44, COLOR.white, '#000', 5)
+    }
+  }
+
+  /** 何かの通告のような青い画面。途中で文が書き換わる。 */
+  private drawBlueScreen({ before, after, turned }: BlueScreenView): void {
+    const { ctx } = this
+    const { width, height } = TV_CANVAS_SIZE
+    ctx.fillStyle = BLUE.ground
+    ctx.fillRect(0, 0, width, height)
+    ctx.fillStyle = BLUE.ink
+    ctx.textBaseline = 'middle'
+    ctx.textAlign = 'left'
+    ctx.font = `700 30px ${FONT}`
+    ctx.fillText('入力 1', 64, 62)
+    ctx.textAlign = 'center'
+    ctx.font = `700 54px ${FONT}`
+    const glitching = turned >= 0 && turned < BLUE.glitchSeconds
+    const jolt = glitching ? (Math.random() - 0.5) * 70 : 0
+    for (const [i, text] of (turned < 0 ? before : after).entries()) ctx.fillText(text, width / 2 + jolt, height / 2 + (i - 0.5) * 92 + jolt * 0.2)
+    if (glitching) this.drawNoise(0.5)
   }
 
   private drawNoise(strength: number): void {
@@ -705,7 +780,7 @@ export class TvCanvas {
   }
 
   /** 映像の左上に置く、文字数に合わせた幅の見出し。 */
-  private drawFootageHeadline(text: string): void {
+  private drawFootageHeadline(text: string, urgent: boolean): void {
     const { ctx } = this
     const [x, y, h, pad] = [SCREEN.margin, 78, 58, 26]
     ctx.font = `900 38px ${FONT}`
@@ -713,11 +788,11 @@ export class TvCanvas {
     ctx.textBaseline = 'middle'
     const width = Math.min(ctx.measureText(text).width, 960)
     const band = ctx.createLinearGradient(0, y, 0, y + h)
-    band.addColorStop(0, 'rgba(36, 80, 156, 0.94)')
-    band.addColorStop(1, 'rgba(11, 31, 75, 0.94)')
+    band.addColorStop(0, urgent ? 'rgba(206, 24, 38, 0.96)' : 'rgba(36, 80, 156, 0.94)')
+    band.addColorStop(1, urgent ? 'rgba(112, 6, 16, 0.96)' : 'rgba(11, 31, 75, 0.94)')
     ctx.fillStyle = band
     ctx.fillRect(x, y, width + pad * 2, h)
-    ctx.fillStyle = COLOR.accent
+    ctx.fillStyle = urgent ? COLOR.white : COLOR.accent
     ctx.fillRect(x, y, 9, h)
     this.drawTelop(text, x + pad, y + h / 2 + 2, width, COLOR.white, COLOR.navyDark, 6)
   }

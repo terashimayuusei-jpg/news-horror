@@ -23,6 +23,7 @@ import type { ZombieFactory } from '../broadcast/models/zombie.ts'
 import { createFatalScenes } from './fatalScenes.ts'
 import { createNoiseVolume } from './noiseVolume.ts'
 import { DOOR, ROOM, WINDOW } from './room.ts'
+import type { RoomSurfaces } from './roomSurfaces.ts'
 import { createWindowBreak } from './windowBreak.ts'
 
 const HAUNTING = {
@@ -162,12 +163,12 @@ function createPuddle(screen: Mesh<PlaneGeometry>, picture: Texture) {
   return { mesh, pool, ripple, lit }
 }
 
-/** 自室に現れる怪異と、侵食で壁に広がる染み。wallpaper は部屋の壁紙の絵、screen と picture は TV の画面とその映像。 */
+/** 自室に現れる怪異と、侵食で壁に広がる染み。surfaces は部屋の材質、screen と picture は TV の画面とその映像。 */
 export function createHaunting(
   scene: Scene,
   library: SurfaceLibrary,
   createZombie: ZombieFactory,
-  wallpaper: Texture,
+  surfaces: RoomSurfaces,
   screen: Mesh<PlaneGeometry>,
   picture: Texture,
 ): Haunting {
@@ -190,7 +191,7 @@ export function createHaunting(
   // ANM-10 と同じ、造作のない白い人影
   const pale = createFacelessFigure(library)
   scene.add(intruder.object, shadow, glare, visitor.object, pale.object)
-  const fatalScenes = createFatalScenes(scene, library, glare, wallpaper)
+  const fatalScenes = createFatalScenes(scene, library, glare, surfaces, windowBreak)
 
   const face = new Vector3()
   const bite = new Vector3()
