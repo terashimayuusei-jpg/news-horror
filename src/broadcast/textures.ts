@@ -1073,6 +1073,43 @@ export const SURFACES = {
       roughnessVariation: 0.05,
     }),
 
+  /** 毛糸の編み地。1枚に 16×16 の編み目が並ぶ */
+  knit: () => {
+    const stitches = (ctx: Ctx, size: number, light: string, dark: string): void => {
+      fill(ctx, size, dark)
+      const cell = size / 16
+      ctx.lineCap = 'round'
+      for (let y = -1; y <= 16; y++) {
+        for (let x = 0; x < 16; x++) {
+          for (const s of [-1, 1]) {
+            const at = [(x + 0.5 + s * 0.38) * cell, y * cell, (x + 0.5 + s * 0.1) * cell, (y + 0.95) * cell] as const
+            const yarn = ctx.createLinearGradient(at[0] - cell * 0.2, 0, at[0] + cell * 0.2, 0)
+            yarn.addColorStop(0, dark)
+            yarn.addColorStop(0.5, light)
+            yarn.addColorStop(1, dark)
+            ctx.strokeStyle = yarn
+            ctx.lineWidth = cell * 0.4
+            ctx.beginPath()
+            ctx.moveTo(at[0], at[1])
+            ctx.lineTo(at[2], at[3])
+            ctx.stroke()
+          }
+        }
+      }
+    }
+    return createSurface({
+      seed: 18,
+      size: 256,
+      color: (ctx, size) => stitches(ctx, size, '#f4f4f4', '#8a8a8a'),
+      height: (ctx, size) => stitches(ctx, size, '#d0d0d0', '#404040'),
+      mottling: 0.06,
+      grain: 0.14,
+      normalStrength: 5,
+      roughness: 0.96,
+      roughnessVariation: 0.03,
+    })
+  },
+
   /** テントの幕・土のう・ごみ袋など、皺の寄る厚手の膜 */
   canvas: () =>
     createSurface({

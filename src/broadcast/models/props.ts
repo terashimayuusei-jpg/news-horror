@@ -65,7 +65,7 @@ function addSwappable(
 }
 
 /** 頂点ごとに色を塗る。pick には形の中の位置（m）を渡す。塗り分けを、材質を増やさずに1つの物へまとめるために使う。 */
-function tinted(geometry: BufferGeometry, pick: ColorRepresentation | ((x: number, y: number, z: number) => Color)): BufferGeometry {
+export function tinted(geometry: BufferGeometry, pick: ColorRepresentation | ((x: number, y: number, z: number) => Color)): BufferGeometry {
   const position = geometry.getAttribute('position')
   const plain = typeof pick === 'function' ? null : new Color(pick)
   const colors = new Float32Array(position.count * 3)
