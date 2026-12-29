@@ -54,7 +54,7 @@ import type { InsertId, NewsContent, SceneId } from './newsFeed.ts'
 import { type CommentarySet, createCommentarySet, createStudio, type Studio, type StudioShot } from './studioScene.ts'
 import { createHandprint } from './textures.ts'
 import { cardLevel } from './titleCards.ts'
-import { type ActiveEffects, type BroadcastFrame, type CanvasPoint, type CommentaryFrame, containsPoint, type InterludeFrame, type NewsFrame, type Rect, REGIONS, REPORTER_RECT, TV_CANVAS_SIZE, TvCanvas } from './tvCanvas.ts'
+import { type ActiveEffects, type BroadcastFrame, type CanvasPoint, type CommentaryFrame, containsPoint, type InterludeFrame, type NewsFrame, newsLayout, type Rect, REGIONS, REPORTER_RECT, TV_CANVAS_SIZE, TvCanvas } from './tvCanvas.ts'
 
 /** UI の文字を描き直す間隔（秒）。3D 映像は毎フレーム撮影する。 */
 const UI_INTERVAL = 0.03
@@ -411,11 +411,12 @@ export function createBroadcastProgram(
     fixBloom()
     const reflected = fieldShot.width * QUALITY.reflectionScale
     field.setReflectionScale?.(reflected / renderer.getDrawingBufferSize(windowSize).width, Math.log2(fieldShot.width / width))
-    wipeShown.value = 1
+    wipeShown.value = frame.presented ? 1 : 0
     const pose = posed ?? poseStudio(frame, time)
     const { scene, view, exposure, saturation } = cut.insert === null ? cueField(field, frame, time, cut, pose) : cueInsert(frame.news, cut.insert, time, cut)
-    covered = tearing.value > 0 ? null : view.camera
-    return { scene, camera: view.camera, exposure, saturation, bottom: REGIONS.headline.y }
+    view.setFilling(!frame.presented)
+    covered = !frame.presented || tearing.value > 0 ? null : view.camera
+    return { scene, camera: view.camera, exposure, saturation, bottom: frame.presented ? REGIONS.headline.y : TV_CANVAS_SIZE.height }
   }
 
   /** 直前に撮ったワイプ。同じ映像が続く間は、ワイプと路面の反射を1フレームおきに、交互に撮り直す */
@@ -435,7 +436,7 @@ export function createBroadcastProgram(
     field.holdReflection?.(steady !== null && held === null)
     shootMain(cueNews(field, frame, time, cut, pose))
     field.holdReflection?.(false)
-    if (held) return
+    if (held || !frame.presented) return
     const { studio } = onSet()
     renderer.setRenderTarget(studioShot)
     renderer.render(studio.scene, studio.cameras.wipe)
@@ -444,8 +445,8 @@ export function createBroadcastProgram(
   }
 
   /** DEV でカメラを固定していれば、そのカメラに差し替えたカット割り。 */
-  const directedCut = (newsId: string, slotSeconds: number): Cut => {
-    const cut = cutAt(newsId, slotSeconds)
+  const directedCut = (newsId: string, slotSeconds: number, presented: boolean): Cut => {
+    const cut = cutAt(newsId, slotSeconds, presented)
     const { camera } = ui.debug
     if (camera === null) return cut
     if (camera === 'studio') return { ...cut, studio: true, insert: null }
@@ -486,10 +487,10 @@ export function createBroadcastProgram(
 
   // 放送中以外と、タイトルが覆っている間は、UI 側が画面全体を塗るため撮影を省く
   const renderNews = (time: number, frame: NewsFrame): void => {
-    const { news, slotSeconds } = frame
-    const cut = directedCut(news.id, slotSeconds)
-    ui.layout = cut.studio ? 'studio' : 'relay'
-    if (import.meta.env.DEV) ui.debug.layout = cutAt(news.id, slotSeconds).studio ? 'studio' : 'relay'
+    const { news, slotSeconds, presented } = frame
+    const cut = directedCut(news.id, slotSeconds, presented)
+    ui.layout = newsLayout(cut, presented)
+    if (import.meta.env.DEV) ui.debug.layout = newsLayout(cutAt(news.id, slotSeconds, presented), presented)
     const shown: NewsFrame = cut.insert === null ? frame : { ...frame, news: { ...news, caption: { kind: 'file', place: onSet().footage.place(insertOf(news, cut.insert)) } } }
     drawUi(time, shown, `${news.id}/${ui.layout}/${cut.insert}`)
     if (frame.signal !== 'on') return
@@ -581,7 +582,7 @@ export function createBroadcastProgram(
     if (!field) throw new Error(`準備されていない中継シーン: ${news.scene}`)
     return {
       field,
-      frame: { ...still, interlude: null, commentary: null, news, formerHeadline: news.headline, effects, slotSeconds: 0, page: 0, lookalike },
+      frame: { ...still, interlude: null, commentary: null, presented: true, news, formerHeadline: news.headline, effects, slotSeconds: 0, page: 0, lookalike },
       cut: { studio: lead, camera, seconds: 0, insert },
     }
   }

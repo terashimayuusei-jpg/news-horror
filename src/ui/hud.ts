@@ -248,6 +248,10 @@ export function createDebugPanel(
       ['アイキャッチ', () => game.debugInterlude('eyecatch')],
       ['エンディング', () => game.debugInterlude('ending')],
     ]),
+    row('画面', [
+      ['映像と字幕だけ', () => game.debugPresent(false)],
+      ['キャスターあり', () => game.debugPresent(true)],
+    ]),
     row('カメラ', [
       ['自動', () => onSelectCamera(null)],
       ...CAMERA_INDEXES.map((index) => [`${index + 1}カメ`, () => onSelectCamera(index)] as const),

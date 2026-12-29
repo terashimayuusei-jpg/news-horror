@@ -72,7 +72,7 @@ function toBroadcastFrame(game: GameView, { signal, interference, interrupt }: A
   }
   return slot.kind === 'commentary'
     ? { ...script, commentary: { ...slot.content, ...shown } }
-    : { ...script, commentary: null, news: { ...slot.content, ...shown } }
+    : { ...script, commentary: null, presented: slot.presented, news: { ...slot.content, ...shown } }
 }
 
 /** 番組映像の生成には数秒かかるため、その間だけ表示する。 */

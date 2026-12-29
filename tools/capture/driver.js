@@ -63,7 +63,7 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
   }
   program.setDisplayWidth(DISPLAY_WIDTH)
 
-  const newsSlot = (content, anomaly = null) => ({ kind: 'news', content, seconds: 60, pageSeconds: 7, anomalies: anomaly ? [anomaly] : [] })
+  const newsSlot = (content, anomaly = null, presented = true) => ({ kind: 'news', content, presented, seconds: 60, pageSeconds: 7, anomalies: anomaly ? [anomaly] : [] })
   const commentarySlot = (content) => ({ kind: 'commentary', content, seconds: 60, pageSeconds: 7, anomalies: [] })
   /** 放送の一場面。Game の代わりに、番組と部屋の描画へ渡す。 */
   const viewOf = (slot, slotSeconds, anomaly = null, effectSeconds = 0, change = {}) => ({
@@ -156,6 +156,31 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
           await shoot(`relay/${name}_${camera + 1}`, viewOf(newsSlot(news), 14), TV_ONLY)
         }
       }
+    },
+    /** 映像と字幕だけの画面で、全構図・差し込み映像・小物の異変 */
+    async footage() {
+      const framings = new Map(NEWS.map((news) => [news.shot ? `${news.scene}-${news.shot}` : news.scene, news]))
+      for (const [name, news] of framings) {
+        for (const camera of [0, 1, 2]) {
+          setCut(camera)
+          await shoot(`footage/${name}_${camera + 1}`, viewOf(newsSlot(news, null, false), 14), TV_ONLY)
+        }
+      }
+      for (const [id, { news, order }] of new Map(NEWS.flatMap((news) => news.inserts.map((id, order) => [id, { news, order }])))) {
+        for (const variant of [0, 1]) {
+          setCut(0, { seconds: 2, insert: order + variant * news.inserts.length })
+          await shoot(`footage/insert-${id}_${variant + 1}`, viewOf(newsSlot(news, null, false), 14), TV_ONLY)
+        }
+      }
+      program.ui.debug.showRegions = true
+      for (const anomaly of ANOMALIES.filter(({ target }) => target === 'video')) {
+        const news = NEWS.find(anomaly.fits)
+        for (const camera of [0, 1, 2]) {
+          setCut(camera)
+          await shoot(`footage/${anomaly.id}_${camera + 1}`, viewOf(newsSlot(news, anomaly, false), 20, anomaly, 12), TV_ONLY)
+        }
+      }
+      program.ui.debug.showRegions = false
     },
     /** 差し込み映像 × 2画角 */
     async insert() {

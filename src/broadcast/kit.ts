@@ -298,6 +298,12 @@ export function createSpot(
   return light
 }
 
+/**
+ * ワイプも帯も出ない構成（footage）で、画面いっぱいに引き伸ばす範囲。番組画面（1280x720）の座標。
+ * どの現場も差し込み映像も、この範囲を中心に作り込んである
+ */
+export const FOOTAGE_FRAME = { x: 0, y: 0, w: 880, h: 495 } as const
+
 /** 中継カメラ。被写体がワイプと帯を避けた左上寄りに来るよう、光軸をずらす。 */
 export class FieldCamera {
   readonly camera: PerspectiveCamera
@@ -323,8 +329,14 @@ export class FieldCamera {
     this.zoomIn = zoomIn
     this.zoomSeconds = zoomSeconds
     this.camera = new PerspectiveCamera(fov, 16 / 9, 0.1, 900)
-    this.camera.setViewOffset(1280, 720, 1280 * (0.5 - 0.33), 720 * (0.5 - 0.37), 1280, 720)
+    this.setFilling(false)
     this.update(0, 0)
+  }
+
+  /** true なら、ワイプと帯を避けた範囲（FOOTAGE_FRAME）だけを、画面いっぱいに写す。 */
+  setFilling(filling: boolean): void {
+    const { x, y, w, h } = filling ? FOOTAGE_FRAME : { x: 0, y: 0, w: 1280, h: 720 }
+    this.camera.setViewOffset(1280, 720, 1280 * (0.5 - 0.33) + x, 720 * (0.5 - 0.37) + y, w, h)
   }
 
   /** cutSeconds はこのカメラに切り替わってからの秒数。 */
@@ -398,20 +410,22 @@ function createCutDice(newsId: string): { random: () => number; lengthIn: (range
   return { random, lengthIn: ([min, max]) => min + random() * (max - min) }
 }
 
-/** 枠の冒頭にスタジオを全画面で映す秒数。過ぎると中継へ切り替わる。 */
-export function leadSecondsOf(newsId: string): number {
-  return createCutDice(newsId).lengthIn(CAMERA.leadSeconds)
+/** 枠の冒頭にスタジオを全画面で映す秒数。過ぎると中継へ切り替わる。キャスターの出ないニュースでは 0。 */
+export function leadSecondsOf(newsId: string, presented: boolean): number {
+  return presented ? createCutDice(newsId).lengthIn(CAMERA.leadSeconds) : 0
 }
 
 /**
  * 枠の経過時間から決まるカット割り。スタジオの全画面で始まり、中継へ切り替わる。
+ * presented が false（キャスターの出ないニュース）なら、初めから中継で始まる。
  * ニュースごとに決まった並びで、同じカメラも差し込み映像も続かない。
  * 異変の手がかりにならないよう、異変の有無や時刻は渡さない。
  */
-export function cutAt(newsId: string, slotSeconds: number): Cut {
+export function cutAt(newsId: string, slotSeconds: number, presented: boolean): Cut {
   const { random, lengthIn } = createCutDice(newsId)
   let camera: CameraIndex = 0
-  let start = lengthIn(CAMERA.leadSeconds)
+  const lead = lengthIn(CAMERA.leadSeconds)
+  let start = presented ? lead : 0
   if (slotSeconds < start) return { studio: true, camera, seconds: slotSeconds, insert: null }
   let inserts = 0
   for (;;) {

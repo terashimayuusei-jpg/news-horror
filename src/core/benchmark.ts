@@ -80,7 +80,7 @@ function viewOf(base: Readonly<GameState>, slot: Slot, slotSeconds: number, anom
   return { state, current: () => slot, activeAnomaly: () => anomaly, page: () => 0 }
 }
 
-const newsSlot = (content: NewsContent, anomaly: Anomaly | null = null): ScriptSlot => ({ kind: 'news', content, seconds: 60, pageSeconds: 7, anomalies: anomaly ? [anomaly] : [] })
+const newsSlot = (content: NewsContent, anomaly: Anomaly | null = null, presented = true): ScriptSlot => ({ kind: 'news', content, presented, seconds: 60, pageSeconds: 7, anomalies: anomaly ? [anomaly] : [] })
 const commentarySlot = (content: CommentaryContent): ScriptSlot => ({ kind: 'commentary', content, seconds: 60, pageSeconds: 7, anomalies: [] })
 
 const framingOf = ({ scene, shot }: NewsContent): string => (shot ? `${scene}/${shot}` : scene)
@@ -100,6 +100,7 @@ function createScenarios(group: BenchmarkGroup, base: Readonly<GameState>): Scen
       const framings = new Map(NEWS.map((news) => [framingOf(news), news]))
       return [
         ...[...framings].flatMap(([name, news]) => CAMERA_INDEXES.map((camera) => steady(`中継 ${name} ${camera + 1}カメ`, camera, newsSlot(news), 10))),
+        ...[...framings].map(([name, news]) => steady(`映像と字幕 ${name}`, CAMERA_INDEXES[0], newsSlot(news, null, false), 10)),
         steady('スタジオ 全画面', 'studio', newsSlot(NEWS[0]), 2),
         steady('スタジオ 全景（オープニング）', null, { kind: 'opening', seconds: 60, upcoming: [] }, 6),
         steady('アイキャッチ（撮影なし）', null, { kind: 'eyecatch', seconds: 60, upcoming: [] }, 3),
@@ -111,7 +112,7 @@ function createScenarios(group: BenchmarkGroup, base: Readonly<GameState>): Scen
       return [...footage].map(([id, { news, order }]) => {
         // カット割りの中で、その映像が流れ始める時刻を探す
         let start = 0
-        while (cutAt(news.id, start).insert !== order) start += 0.25
+        while (cutAt(news.id, start, true).insert !== order) start += 0.25
         return steady(`差し込み ${id}`, null, newsSlot(news), start + 0.25)
       })
     }

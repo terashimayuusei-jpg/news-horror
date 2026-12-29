@@ -1,5 +1,5 @@
 // 素材の再設計で、前後を見比べるための撮影。使い方:
-//   node tools/capture/capture.mjs <名前> [relay,insert,anomaly,studio,room,damage,ending]
+//   node tools/capture/capture.mjs <名前> [relay,footage,insert,anomaly,studio,room,damage,ending]
 // 撮影は tools/capture/out/<名前>/ に入る（Git には入れない）。区分を省くと、すべて撮る。
 //
 // ゲームのソースは書き換えず、配信するときだけ撮影用の処理（driver.js）を差し込む。
@@ -15,7 +15,7 @@ import { createServer } from 'vite'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(HERE, '../..')
-const GROUPS = ['relay', 'insert', 'anomaly', 'studio', 'room', 'damage', 'ending']
+const GROUPS = ['relay', 'footage', 'insert', 'anomaly', 'studio', 'room', 'damage', 'ending']
 const PORT = 5199
 /** これだけ何の知らせもなければ、止まったとみなす（秒）。準備と結末が、それぞれ1分ほどかかる。 */
 const SILENCE_SECONDS = 240
@@ -84,7 +84,7 @@ const capture = {
         )
       }
       if (id.endsWith('/src/broadcast/program.ts')) {
-        return patch(code, 'const cut = cutAt(newsId, slotSeconds)', 'const cut = globalThis.__captureCut ?? cutAt(newsId, slotSeconds)')
+        return patch(code, 'const cut = cutAt(newsId, slotSeconds, presented)', 'const cut = globalThis.__captureCut ?? cutAt(newsId, slotSeconds, presented)')
       }
       // 固定した影は、先に撮った場面の姿が残る。撮る順番で絵が変わらないよう、毎回描き直す
       if (id.endsWith('/src/broadcast/kit.ts')) return patch(code, 'object.shadow.autoUpdate = false', 'object.shadow.autoUpdate = true')

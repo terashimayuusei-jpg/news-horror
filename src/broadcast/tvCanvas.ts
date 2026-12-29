@@ -1,6 +1,6 @@
 import { ANCHOR_MOTION, ANOMALY_TIMING } from './broadcastConfig.ts'
 import type { CommentaryContent } from './commentary.ts'
-import { type CameraIndex, clamp01, smooth } from './kit.ts'
+import { type CameraIndex, type Cut, clamp01, FOOTAGE_FRAME, smooth } from './kit.ts'
 import type { Forecast, NewsContent, VideoCaption } from './newsFeed.ts'
 import { cardLevel, drawInterlude, type Interlude } from './titleCards.ts'
 
@@ -23,9 +23,10 @@ export interface CanvasPoint {
 
 /**
  * 画面の構成。relay: 中継や差し込み映像の右に、スタジオのワイプが出る / studio: スタジオの全画面
+ * footage: キャスターの出ないニュース。映像を画面いっぱいに映し、左上の見出しと下の字幕だけを重ねる
  * commentary: 左に解説者、右にフリップ
  */
-export type ScreenLayout = 'relay' | 'studio' | 'commentary'
+export type ScreenLayout = 'relay' | 'studio' | 'footage' | 'commentary'
 
 /** relay の画面で、描画とクリック判定が共有する領域（1280x720 基準、左上原点）。 */
 export const REGIONS: Readonly<Record<Exclude<RegionId, 'chart'>, Rect>> = {
@@ -48,10 +49,19 @@ const COMMENTARY_REGIONS: Readonly<Record<'anchor' | 'chart' | 'headline' | 'bod
   audio: REGIONS.audio,
 }
 
+/** 映像と字幕だけの画面の領域。見出しと字幕は、周りも広めに受け付ける */
+const FOOTAGE_REGIONS: Readonly<Record<'video' | 'headline' | 'body' | 'audio', Rect>> = {
+  video: { x: 0, y: 0, w: 1280, h: 720 },
+  headline: { x: 0, y: 72, w: 1080, h: 70 },
+  body: { x: 0, y: 612, w: 1280, h: 108 },
+  audio: REGIONS.audio,
+}
+
 /** 画面の構成ごとの領域。スタジオの全画面では、見出しより上がすべてキャスターの映像になり、中継の映像はない。 */
 const LAYOUT_REGIONS: Readonly<Record<ScreenLayout, Partial<Record<RegionId, Rect>>>> = {
   relay: REGIONS,
   studio: { anchor: REGIONS.video, headline: REGIONS.headline, body: REGIONS.body, audio: REGIONS.audio },
+  footage: FOOTAGE_REGIONS,
   commentary: COMMENTARY_REGIONS,
 }
 
@@ -84,6 +94,14 @@ export const TICKER_RECT: Rect = {
 /** ANM-12 の後、中継に立つ同じ顔のリポーターが映る範囲。program.ts がこの位置に合わせて立たせる。 */
 export const REPORTER_RECT: Rect = { x: 590, y: 170, w: 214, h: 330 }
 
+/** 同じリポーターが、映像と字幕だけの画面で映る範囲。 */
+export const FOOTAGE_REPORTER_RECT: Rect = {
+  x: ((REPORTER_RECT.x - FOOTAGE_FRAME.x) * TV_CANVAS_SIZE.width) / FOOTAGE_FRAME.w,
+  y: ((REPORTER_RECT.y - FOOTAGE_FRAME.y) * TV_CANVAS_SIZE.height) / FOOTAGE_FRAME.h,
+  w: (REPORTER_RECT.w * TV_CANVAS_SIZE.width) / FOOTAGE_FRAME.w,
+  h: TV_CANVAS_SIZE.height,
+}
+
 const COLOR = {
   navy: '#0b1f4b',
   navyDark: '#050d24',
@@ -97,7 +115,7 @@ const CARD_STYLE = { ...TV_CANVAS_SIZE, ...COLOR, font: FONT, station: STATION.n
 /** 解説の題名と肩書きの札。報道の紺と赤は使わず、セットに合わせた暖色にする */
 const COMMENTARY_COLOR = { paper: '#fbf5e8', ink: '#3b2a1c', accent: '#d47a22', shade: 'rgba(24, 17, 11, 0.74)' } as const
 
-/** 原稿の1文の置き方。caption は、文の幅に合わせた下地を敷いて中央に出す字幕 */
+/** 原稿の1文の置き方。plate と outline は中央に出す字幕で、plate は文の幅に合わせた下地、outline は縁取りを付ける */
 interface SentenceStyle {
   x: number
   centerY: number
@@ -105,7 +123,7 @@ interface SentenceStyle {
   size: number
   ink: string
   brokenInk: string
-  caption: boolean
+  look: 'plain' | 'plate' | 'outline'
 }
 
 const EFFECT = {
@@ -225,6 +243,8 @@ interface ScriptFrame extends FrameBase {
 
 export interface NewsFrame extends ScriptFrame {
   commentary: null
+  /** キャスターの出るニュースか。false なら、映像と字幕だけの画面になる */
+  presented: boolean
   /** 異変の文面を重ねた、画面に出す内容 */
   news: NewsContent
 }
@@ -252,6 +272,9 @@ export interface TvDebugOverlay {
   /** 小物の異変を指摘できる範囲 */
   propRect: Rect | null
 }
+
+/** ニュースの画面の構成。描画とクリック判定が共有する。 */
+export const newsLayout = ({ studio }: Pick<Cut, 'studio'>, presented: boolean): ScreenLayout => (studio ? 'studio' : presented ? 'relay' : 'footage')
 
 export function containsPoint(r: Rect, point: CanvasPoint): boolean {
   return point.x >= r.x && point.x < r.x + r.w && point.y >= r.y && point.y < r.y + r.h
@@ -411,18 +434,29 @@ export class TvCanvas {
     if (import.meta.env.DEV) this.drawDebug()
   }
 
-  private drawNews({ news, formerHeadline, effects, page, effectSeconds, broadcastSeconds, ticker }: NewsFrame, elapsedSeconds: number): void {
+  private drawNews(frame: NewsFrame, elapsedSeconds: number): void {
+    const { news, formerHeadline, effects, page, effectSeconds, broadcastSeconds, ticker } = frame
     this.drawTopShade()
     if (this.layout === 'relay') {
       this.drawWipeFrame()
-      this.drawCaption(news.caption)
+      this.drawCaption(news.caption, SCREEN.margin, 82)
     }
     this.drawStationLogo()
     this.drawClock(broadcastSeconds)
     this.drawAudioIcon(elapsedSeconds, effects.audio ?? null, effectSeconds)
-    this.drawHeadline(effects.headline === 'namedWarning' ? headlineAt(formerHeadline, news.headline, effectSeconds) : news.headline)
-    if (news.forecast && page >= news.body.length) this.drawForecast(news.forecast)
-    else this.drawBody(news.body[page], news.corruptedTail, effects.body === 'corruptedBody' ? effectSeconds : null)
+    const headline = effects.headline === 'namedWarning' ? headlineAt(formerHeadline, news.headline, effectSeconds) : news.headline
+    const corruptSeconds = effects.body === 'corruptedBody' ? effectSeconds : null
+    const forecast = page >= news.body.length ? news.forecast : undefined
+    if (this.layout === 'footage') {
+      this.drawCaption(news.caption, 440, 28)
+      this.drawFootageHeadline(headline)
+      if (forecast) this.drawForecast(forecast, { x: SCREEN.margin, y: 606, w: TV_CANVAS_SIZE.width - SCREEN.margin * 2, h: 96 })
+      else this.drawSubtitle(news.body[page], news.corruptedTail, corruptSeconds)
+      return
+    }
+    this.drawHeadline(headline)
+    if (forecast) this.drawForecast(forecast, { ...REGIONS.body, h: this.drawBodyBand() })
+    else this.drawBody(news.body[page], news.corruptedTail, corruptSeconds)
     this.drawTicker(broadcastSeconds, ticker)
   }
 
@@ -442,7 +476,7 @@ export class TvCanvas {
       size: 32,
       ink: COLOR.white,
       brokenInk: '#ff5a4a',
-      caption: true,
+      look: 'plate',
     })
   }
 
@@ -547,10 +581,8 @@ export class TvCanvas {
     this.drawTelop(STATION.program, x + 146, y + 21, 240, COLOR.white, COLOR.navyDark, 6)
   }
 
-  private drawCaption({ kind, place }: VideoCaption): void {
+  private drawCaption({ kind, place }: VideoCaption, x: number, y: number): void {
     const { ctx } = this
-    const x = SCREEN.margin
-    const y = 82
     const h = 36
     const live = kind === 'live'
     const badge = live ? 'LIVE 中継' : '資料映像'
@@ -672,6 +704,44 @@ export class TvCanvas {
     this.drawTelop(text, x, r.y + r.h / 2 + 3, r.w - x - SCREEN.margin, COLOR.white, COLOR.navyDark, 8)
   }
 
+  /** 映像の左上に置く、文字数に合わせた幅の見出し。 */
+  private drawFootageHeadline(text: string): void {
+    const { ctx } = this
+    const [x, y, h, pad] = [SCREEN.margin, 78, 58, 26]
+    ctx.font = `900 38px ${FONT}`
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'middle'
+    const width = Math.min(ctx.measureText(text).width, 960)
+    const band = ctx.createLinearGradient(0, y, 0, y + h)
+    band.addColorStop(0, 'rgba(36, 80, 156, 0.94)')
+    band.addColorStop(1, 'rgba(11, 31, 75, 0.94)')
+    ctx.fillStyle = band
+    ctx.fillRect(x, y, width + pad * 2, h)
+    ctx.fillStyle = COLOR.accent
+    ctx.fillRect(x, y, 9, h)
+    this.drawTelop(text, x + pad, y + h / 2 + 2, width, COLOR.white, COLOR.navyDark, 6)
+  }
+
+  /** 映像の下に重ねる、縁取りの字幕。 */
+  private drawSubtitle(sentence: string, corruptedTail: string | undefined, corruptSeconds: number | null): void {
+    const { ctx } = this
+    const { height, width } = TV_CANVAS_SIZE
+    const shade = ctx.createLinearGradient(0, height - 170, 0, height)
+    shade.addColorStop(0, 'rgba(0, 6, 24, 0)')
+    shade.addColorStop(1, 'rgba(0, 6, 24, 0.72)')
+    ctx.fillStyle = shade
+    ctx.fillRect(0, height - 170, width, 170)
+    this.drawSentence(sentence, corruptedTail, corruptSeconds, {
+      x: SCREEN.margin,
+      centerY: 662,
+      maxWidth: width - SCREEN.margin * 2,
+      size: 31,
+      ink: COLOR.white,
+      brokenInk: '#ff5a4a',
+      look: 'outline',
+    })
+  }
+
   /** 本文と予想表の下地。高さを返す。 */
   private drawBodyBand(): number {
     const { ctx } = this
@@ -686,10 +756,11 @@ export class TvCanvas {
   }
 
   /** 地域を横に並べた、あすの予想表。 */
-  private drawForecast(columns: readonly Forecast[]): void {
+  private drawForecast(columns: readonly Forecast[], r: Rect): void {
     const { ctx } = this
-    const r = REGIONS.body
-    const rowHeight = this.drawBodyBand() / 3
+    const rowHeight = r.h / 3
+    ctx.fillStyle = 'rgba(232, 238, 247, 0.96)'
+    ctx.fillRect(r.x, r.y, r.w, r.h)
     const labelWidth = 176
     const width = (r.w - labelWidth) / columns.length
     ctx.fillStyle = '#1c3f86'
@@ -697,12 +768,12 @@ export class TvCanvas {
     ctx.fillStyle = 'rgba(28, 63, 134, 0.14)'
     ctx.fillRect(r.x, r.y + rowHeight, labelWidth, rowHeight * 2)
     ctx.fillRect(r.x, r.y + rowHeight * 2 - 1, r.w, 2)
-    for (const [i] of columns.entries()) ctx.fillRect(labelWidth + i * width - 1, r.y, 2, rowHeight * 3)
+    for (const [i] of columns.entries()) ctx.fillRect(r.x + labelWidth + i * width - 1, r.y, 2, rowHeight * 3)
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     const cell = (text: string, x: number, row: number, maxWidth: number): void => {
       ctx.fillStyle = row === 0 ? COLOR.white : '#0a1633'
-      ctx.fillText(text, x, r.y + (row + 0.5) * rowHeight + 1, maxWidth - 14)
+      ctx.fillText(text, r.x + x, r.y + (row + 0.5) * rowHeight + 1, maxWidth - 14)
     }
     ctx.font = `800 22px ${FONT}`
     for (const [row, text] of ['あすの予想', '天気・気温', '降水確率'].entries()) cell(text, labelWidth / 2, row, labelWidth)
@@ -724,13 +795,13 @@ export class TvCanvas {
       size: 30,
       ink: '#0a1633',
       brokenInk: '#4a0008',
-      caption: false,
+      look: 'plain',
     })
   }
 
   private drawSentence(sentence: string, corruptedTail: string | undefined, corruptSeconds: number | null, style: SentenceStyle): void {
     const { ctx } = this
-    const { maxWidth, size, centerY, ink, brokenInk, caption } = style
+    const { maxWidth, size, centerY, ink, brokenInk, look } = style
     ctx.font = `700 ${size}px ${FONT}`
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
@@ -767,8 +838,19 @@ export class TvCanvas {
     })
     const lineHeight = 38
     const top = centerY - (line * lineHeight) / 2
-    const x0 = style.x + (caption ? (maxWidth - widest) / 2 : 0)
-    if (caption) this.fillRounded(x0 - 20, top - 28, widest + 40, line * lineHeight + 54, 10, COMMENTARY_COLOR.shade)
+    const x0 = style.x + (look === 'plain' ? 0 : (maxWidth - widest) / 2)
+    if (look === 'plate') this.fillRounded(x0 - 20, top - 28, widest + 40, line * lineHeight + 54, 10, COMMENTARY_COLOR.shade)
+    if (look === 'outline') {
+      // 看板など、映像の中の明るい字と重なっても読めるようにする
+      this.fillRounded(x0 - 22, top - 30, widest + 44, line * lineHeight + 58, 8, 'rgba(0, 6, 24, 0.6)')
+      // 隣の字に重ならないよう、縁だけを先に描く
+      ctx.lineJoin = 'round'
+      ctx.lineWidth = 8
+      ctx.strokeStyle = COLOR.navyDark
+      for (const { char, x: cx, line: row, broken } of placed) if (!broken) ctx.strokeText(char, x0 + cx, top + row * lineHeight)
+      // 残すと、ワイプの枠の角まで丸くなる
+      ctx.lineJoin = 'miter'
+    }
     for (const { char, x: cx, line: row, broken, index } of placed) {
       const jitter = broken ? (hash(flickerStep * 5 + index) - 0.5) * 7 : 0
       const y = top + row * lineHeight + jitter
