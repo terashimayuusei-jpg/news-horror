@@ -16,6 +16,7 @@ import {
 import { color, float, floor as floorNode, fract, hash, mix, sin, smoothstep, step, texture, time as timeNode, uniform, uv, vec2 } from 'three/tsl'
 import type { Atmosphere } from '../anomaly/escalation.ts'
 import { createMoonPicture } from '../broadcast/models/moon.ts'
+import { bake } from '../core/profiler.ts'
 
 /** 単位はメートル。TV は奥の壁（-Z 側）に置く。 */
 export const ROOM = {
@@ -219,7 +220,7 @@ export function createRoom(scene: Scene): Room {
   // 街並みの影の後ろから昇り、窓を塞ぐほど大きい月
   const moonAt = vec2(MOOD.moonAt[0], moon.mul(MOOD.moonAt[1] + MOOD.moonRadius + 0.1).sub(MOOD.moonRadius + 0.1))
   const disc = uv().sub(moonAt).div(vec2((MOOD.moonRadius * WINDOW.height) / WINDOW.width, MOOD.moonRadius))
-  const surface = texture(createMoonPicture(512, true), disc.mul(0.5).add(0.5)).rgb
+  const surface = texture(bake('月', () => createMoonPicture(512, true)), disc.mul(0.5).add(0.5)).rgb
   const rim = smoothstep(1, 0.985, disc.length())
   const moonGlow = color(MOOD.moonColor).mul(smoothstep(2.2, 0.9, disc.length()).pow(2).mul(0.16))
   const moonlit = strewn.add(moonGlow.mul(step(skyline, uv().y)).mul(moon))

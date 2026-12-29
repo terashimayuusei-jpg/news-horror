@@ -8,9 +8,11 @@ import {
   InstancedMesh,
   LatheGeometry,
   Matrix4,
+  Mesh,
   MeshBasicNodeMaterial,
   MeshStandardNodeMaterial,
-  type Object3D,
+  NodeUpdateType,
+  Object3D,
   PlaneGeometry,
   Shape,
   SphereGeometry,
@@ -34,11 +36,12 @@ import {
   smoothstep,
   texture,
   time,
+  uniform,
   vec2,
   vec3,
 } from 'three/tsl'
 import { QUALITY } from '../broadcastConfig.ts'
-import { addCable, addMesh, createSpot, glow, markDynamic, type SurfaceLibrary, type Vec3, worldBox } from '../kit.ts'
+import { addCable, addMesh, createSpot, glow, markDynamic, mergeStatic, type SurfaceLibrary, type Vec3, worldBox } from '../kit.ts'
 import { createPicture, createRandom } from '../textures.ts'
 
 const JP_FONT = '"Noto Sans JP", "BIZ UDPGothic", "Yu Gothic", sans-serif'
@@ -46,8 +49,12 @@ const MINCHO_FONT = '"Noto Serif JP", "BIZ UDPMincho", "Yu Mincho", serif'
 
 export interface WetGround {
   object: Group
-  /** 反射の解像度。ウィンドウの画素数に対する倍率 */
-  setReflectionScale(scale: number): void
+  /** 反射を映す路面。反射の撮影には、これ自身は映らない */
+  mirror: Mesh
+  /** scale は反射の解像度（ウィンドウの画素数に対する倍率）、sharpen は低い解像度でもぼけ幅を保つための補正（ミップの段） */
+  setReflectionScale(scale: number, sharpen: number): void
+  /** true の間は反射を撮り直さず、前に撮ったものを使う。カメラを切り替えるときは必ず false にする */
+  holdReflection(held: boolean): void
   dispose(): void
 }
 
@@ -77,7 +84,8 @@ export function createWetGround(library: SurfaceLibrary, width: number, length: 
   const spread = mix(float(0.085), float(0.012), puddle)
   const base = reflection.uvNode
   if (!base) throw new Error('反射ノードの uv がありません')
-  const level = mix(float(3), float(0.8), puddle)
+  const sharpened = uniform(0)
+  const level = mix(float(3), float(0.8), puddle).add(sharpened).max(0)
   const taps = 7
   let mirrored = vec3(0).add(0)
   for (let i = 0; i < taps; i++) {
@@ -98,8 +106,13 @@ export function createWetGround(library: SurfaceLibrary, width: number, length: 
   plane.castShadow = false
   return {
     object,
-    setReflectionScale(scale) {
+    mirror: plane,
+    setReflectionScale(scale, sharpen) {
       reflection.reflector.resolutionScale = scale
+      sharpened.value = sharpen
+    },
+    holdReflection(held) {
+      reflection.reflector.updateBeforeType = held ? NodeUpdateType.NONE : NodeUpdateType.RENDER
     },
     dispose: () => reflection.dispose(),
   }
@@ -431,13 +444,55 @@ export function createConeBar(length: number): Group {
   return bar
 }
 
+export interface LanternRow {
+  object: Group
+  /** 風で揺らす */
+  sway(time: number): void
+}
+
+/** 通りに吊るした提灯。同じ文字の物どうしを1回で描く。phase は揺れるタイミングのずれ。 */
+export function createLanterns(library: SurfaceLibrary, places: readonly { at: Vec3; turn: number; label: number; phase: number }[]): LanternRow {
+  const object = markDynamic(new Group())
+  const batches = LANTERN_LABELS.map((_, label) => {
+    const members = places.filter((place) => place.label % LANTERN_LABELS.length === label)
+    const model = createLantern(library, label)
+    mergeStatic(model)
+    const meshes = model.children.flatMap((part) => {
+      if (!(part instanceof Mesh)) return []
+      part.updateMatrix()
+      const mesh = new InstancedMesh(part.geometry.applyMatrix4(part.matrix), part.material, members.length)
+      mesh.castShadow = part.castShadow
+      mesh.receiveShadow = part.receiveShadow
+      mesh.frustumCulled = false
+      object.add(mesh)
+      return [mesh]
+    })
+    return { members, meshes }
+  })
+  const pose = new Object3D()
+  const sway = (time: number): void => {
+    for (const { members, meshes } of batches) {
+      members.forEach(({ at, turn, phase }, i) => {
+        pose.position.set(...at)
+        pose.rotation.set(Math.sin(time * 1.05 + phase * 1.7) * 0.05, turn, Math.sin(time * 1.3 + phase) * 0.07 + Math.sin(time * 0.47 + phase * 0.3) * 0.05)
+        pose.updateMatrix()
+        for (const mesh of meshes) mesh.setMatrixAt(i, pose.matrix)
+      })
+      for (const mesh of meshes) mesh.instanceMatrix.needsUpdate = true
+    }
+  }
+  sway(0)
+  return { object, sway }
+}
+
+const LANTERN_LABELS = ['歳末', '大売出', '祝'] as const
 const lanternPictures = new WeakMap<SurfaceLibrary, Texture[]>()
 
-/** 赤提灯。原点は吊り元で、揺らすときは object を回転させる。 */
-export function createLantern(library: SurfaceLibrary, label: number): Group {
+/** 赤提灯。原点は吊り元。 */
+function createLantern(library: SurfaceLibrary, label: number): Group {
   let pictures = lanternPictures.get(library)
   if (!pictures) {
-    pictures = ['歳末', '大売出', '祝'].map((text, i) =>
+    pictures = LANTERN_LABELS.map((text, i) =>
       createPicture(512, 512, 40 + i, (ctx, w, h, random) => {
         const g = ctx.createLinearGradient(0, 0, 0, h)
         g.addColorStop(0, '#8a1509')
@@ -481,7 +536,7 @@ export function createLantern(library: SurfaceLibrary, label: number): Group {
   })
   const paper = glow(0xffffff, 2.6, pictures[label % pictures.length])
   paper.roughness = 0.8
-  const shade = addMesh(lantern, new LatheGeometry(profile, 40), paper)
+  const shade = addMesh(lantern, new LatheGeometry(profile, 28), paper)
   shade.castShadow = false
   const black = new MeshStandardNodeMaterial({ color: 0x0d0b0a, roughness: 0.4 })
   addMesh(lantern, new CylinderGeometry(0.115, 0.115, 0.045, 28), black, [0, -0.06, 0])

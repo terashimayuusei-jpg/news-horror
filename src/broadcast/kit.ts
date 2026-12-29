@@ -159,14 +159,17 @@ export function mergeStatic(root: Object3D): void {
   }
 }
 
-/** 影を落とすものが動かない照明は、影を一度だけ描いて使い回す。 */
-export function freezeShadows(root: Object3D): void {
+/** 影を一度だけ描いて使い回す。影を落とす物が動いたら、返り値の照明の shadow.needsUpdate で描き直す。 */
+export function freezeShadows(root: Object3D): (SpotLight | DirectionalLight)[] {
+  const lights: (SpotLight | DirectionalLight)[] = []
   root.traverse((object) => {
     if ((object instanceof SpotLight || object instanceof DirectionalLight) && object.castShadow) {
       object.shadow.autoUpdate = false
       object.shadow.needsUpdate = true
+      lights.push(object)
     }
   })
+  return lights
 }
 
 /** 両端の間でたるむ電線・コード。 */
@@ -210,9 +213,9 @@ export function sampleRings(rings: readonly Ring[], t: number): Ring {
   }
 }
 
-/** 断面を進行方向へ直交させて張る。wrinkle は布のしわの深さ（m）。 */
+/** 断面を進行方向へ直交させて張る。wrinkle は布のしわの深さ（m）、segments は一周の分割数（長さ方向もこれに合わせる）。 */
 export function loft(rings: readonly Ring[], tile = 0.4, wrinkle = 0, segments = 40): BufferGeometry {
-  const steps = (rings.length - 1) * 10
+  const steps = (rings.length - 1) * Math.round(segments / 4)
   const position: number[] = []
   const uv: number[] = []
   const index: number[] = []
@@ -418,6 +421,9 @@ export function cutAt(newsId: string, slotSeconds: number): Cut {
     camera = others[random() < 0.5 ? 0 : 1]
   }
 }
+
+/** 画面の次の更新まで譲る。 */
+export const nextFrame = (): Promise<void> => new Promise((resolve) => requestAnimationFrame(() => resolve()))
 
 /** シーン内の geometry / material / texture / 骨 / light をまとめて解放する。environment は作った側が解放する。 */
 export function disposeSceneResources(scene: Scene): void {

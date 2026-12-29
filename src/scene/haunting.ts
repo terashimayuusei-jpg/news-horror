@@ -154,6 +154,12 @@ export function createHaunting(scene: Scene, library: SurfaceLibrary, createZomb
   const intruder = createZombie(library)
   // 玄関から入ってくる男。外部モデルが無いときは、窓の侵入者が代わりに入ってくる
   const doorIntruder = createDoorIntruder()
+  // 画面を覆うほど迫るため、背後の部屋を計算せずに済むよう先に描く
+  for (const figure of [intruder.object, doorIntruder?.object]) {
+    figure?.traverse((part) => {
+      part.renderOrder = -1
+    })
+  }
   if (doorIntruder) scene.add(doorIntruder.object)
   const shards = createShards()
   scene.add(shards.mesh)

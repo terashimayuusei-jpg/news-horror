@@ -18,11 +18,13 @@ import {
   Vector3,
   Vector4,
 } from 'three/webgpu'
-import { color, cos, exp, float, fract, mix, mx_fractal_noise_float, normalize, positionGeometry, screenUV, select, sin, smoothstep, step, texture, time as timeNode, transformNormalToView, uniform, vec2, vec3 } from 'three/tsl'
+import { color, cos, exp, float, fract, mix, normalize, positionGeometry, screenUV, select, sin, smoothstep, step, texture, time as timeNode, transformNormalToView, uniform, vec2, vec3 } from 'three/tsl'
 import { QUALITY } from '../broadcast/broadcastConfig.ts'
 import { addMesh, type Vec3 } from '../broadcast/kit.ts'
 import { createFaceRelief } from '../broadcast/models/characters.ts'
 import { createRandom, getNoise } from '../broadcast/textures.ts'
+import { bake } from '../core/profiler.ts'
+import type { NoiseVolume } from './noiseVolume.ts'
 import { ROOM, WINDOW } from './room.ts'
 
 /** ANM-34 の結末で、壁に現れるものの量と強さ。長さは m */
@@ -170,11 +172,11 @@ function createStreamMap(): Texture {
  * 部屋の壁が、息をし、模様を流し、目を開き、顔を押し出す。
  * 壁と同じ色の板を重ね、頂点の膨らみと、高さの傾きから求めた向きだけで見せる。
  */
-export function createHallucination(): Hallucination {
+export function createHallucination(noiseAt: NoiseVolume): Hallucination {
   const object = new Group()
   const [level, eyes, faces, stare, press] = [uniform(0), uniform(0), uniform(0), uniform(0), uniform(0)]
-  const faceMap = createFaceMap()
-  const streamMap = createStreamMap()
+  const faceMap = bake('壁の幻覚', createFaceMap)
+  const streamMap = bake('壁の幻覚', createStreamMap)
   const depth = ROOM.frontZ - ROOM.backZ
   const [half, middle, middleZ, gap] = [ROOM.width / 2, ROOM.height / 2, (ROOM.frontZ + ROOM.backZ) / 2, 0.006]
   const hole = [WINDOW.x - WINDOW.width / 2, WINDOW.x + WINDOW.width / 2, WINDOW.y - WINDOW.height / 2 - middle, WINDOW.y + WINDOW.height / 2 - middle] as const
@@ -187,7 +189,7 @@ export function createHallucination(): Hallucination {
 
   const meshes = sides.map((side, n): Mesh => {
     const { size } = side
-    const table = scatterEyes(side, 340 + n)
+    const table = bake('壁の幻覚', () => scatterEyes(side, 340 + n))
     const span = vec2(...size)
     const clock = timeNode.mul(0.12).add(n * 5)
     const streamAt = (at: Node<'vec2'>): Node<'float'> => texture(streamMap, at).level(float(0)).r
@@ -239,10 +241,7 @@ export function createHallucination(): Hallucination {
     const withinLids = ({ at }: Eye): Node<'float'> => smoothstep(1, 0.72, at.x.abs())
 
     /** 壁の表面の細かい起伏（m）: 流れる筋・目の膨らみ・まぶた */
-    const detail = (p: Node<'vec2'>): Node<'float'> => {
-      const eye = eyeAt(p)
-      const open = openness(eye)
-      const inset = insetOf(eye, open)
+    const detail = (p: Node<'vec2'>, eye: Eye, open: Node<'float'>, inset: Node<'float'>): Node<'float'> => {
       const stream = streamAt(p.mul(0.36).add(vec2(clock.mul(0.17), clock.mul(0.06)))).add(streamAt(p.mul(0.27).add(0.37).sub(vec2(clock.mul(0.07), clock.mul(0.13))))).sub(1).mul(9)
       // 目の並びから生まれた筋が、目を中心に渦を巻く
       const phase = stream.mul(3.4).add(eye.ring.mul(eyes.mul(11).add(3))).sub(timeNode.mul(1.5))
@@ -256,19 +255,20 @@ export function createHallucination(): Hallucination {
       return mix(skin, ball, smoothstep(0, 0.06, inset))
     }
 
-    const material = new MeshStandardNodeMaterial({ alphaTest: 0.5 })
+    const material = new MeshStandardNodeMaterial()
     const p = positionGeometry.xy
     material.positionNode = positionGeometry.add(vec3(0, 0, bulk(p)))
     // 高さの傾きは、隣の画素との差から求める（高さを何度も計算すると重い）
-    const height = bulk(p).add(detail(p))
+    const eye = eyeAt(p)
+    const open = openness(eye)
+    const inset = insetOf(eye, open)
+    const height = bulk(p).add(detail(p, eye, open, inset))
     const [px, py] = [p.dFdx(), p.dFdy()]
     const [hx, hy] = [height.dFdx(), height.dFdy()]
     const area = px.x.mul(py.y).sub(px.y.mul(py.x))
     const slope = vec2(hx.mul(py.y).sub(hy.mul(px.y)), hy.mul(px.x).sub(hx.mul(py.x))).div(area.abs().max(1e-9).mul(area.sign())).clamp(-3, 3)
     material.normalNode = transformNormalToView(normalize(vec3(slope.negate(), 1)))
 
-    const eye = eyeAt(p)
-    const inset = insetOf(eye, openness(eye))
     const inside = smoothstep(0, 0.05, inset)
     // 筋の底ほど暗く、目の周りは皮膚の色に変わる
     const flesh = exp(eye.ring.pow(2).mul(-1.7)).mul(eye.born).mul(0.85)
@@ -283,8 +283,8 @@ export function createHallucination(): Hallucination {
     const tremor = vec2(sin(timeNode.mul(5.3).add(eye.seed.mul(90))).mul(sin(timeNode.mul(1.7).add(eye.seed.mul(40)))), sin(timeNode.mul(4.1).add(eye.seed.mul(70)))).mul(0.045)
     const q = eye.at.mul(vec2(1.7, 1.7)).sub(gaze.mul(vec2(0.55, 0.3))).sub(tremor)
     const r = q.length()
-    const fibers = mx_fractal_noise_float(vec2(q.y.atan(q.x).mul(6), r.mul(3).add(eye.seed.mul(20))), 2).mul(0.4).add(0.6)
-    const veins = smoothstep(0.08, 0.36, mx_fractal_noise_float(vec3(eye.at.mul(vec2(3.2, 4.6)), eye.seed.mul(19)), 3)).mul(smoothstep(0.4, 1.3, r))
+    const fibers = noiseAt(vec3(q.y.atan(q.x).mul(6), r.mul(3).add(eye.seed.mul(20)), 0), 2).mul(0.4).add(0.6)
+    const veins = smoothstep(0.08, 0.36, noiseAt(vec3(eye.at.mul(vec2(3.2, 4.6)), eye.seed.mul(19)), 3)).mul(smoothstep(0.4, 1.3, r))
     const white = mix(vec3(0.8, 0.74, 0.64), vec3(0.5, 0.08, 0.06), veins.mul(0.85))
     const iris = mix(vec3(0.17, 0.085, 0.035).mul(fibers), vec3(0.015, 0.008, 0.008), smoothstep(0.34, 0.44, r))
     // 目の外では計算を省く
@@ -293,11 +293,14 @@ export function createHallucination(): Hallucination {
     material.emissiveNode = ball.mul(inside).mul(HALLUCINATION.glow)
     material.roughnessNode = mix(0.95, 0.07, inside)
     if (side.hole) {
+      material.alphaTest = 0.5
       const [x0, x1, y0, y1] = side.hole
       material.opacityNode = step(x0, p.x).mul(step(p.x, x1)).mul(step(y0, p.y)).mul(step(p.y, y1)).oneMinus()
     }
-    const mesh = addMesh(object, new PlaneGeometry(...size, Math.round(size[0] * 42), Math.round(size[1] * 42)), material, side.at, side.turn)
+    const mesh = addMesh(object, new PlaneGeometry(...size, Math.round(size[0] * 28), Math.round(size[1] * 28)), material, side.at, side.turn)
     mesh.frustumCulled = false
+    // 裏に隠れる部屋の壁を計算せずに済むよう、先に描く
+    mesh.renderOrder = -1
     return mesh
   })
 

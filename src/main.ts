@@ -1,8 +1,11 @@
 import './style.css'
 import {
   ACESFilmicToneMapping,
+  HalfFloatType,
+  LinearSRGBColorSpace,
   PCFShadowMap,
   PerspectiveCamera,
+  RenderTarget,
   Scene,
   Timer,
   WebGPURenderer,
@@ -11,24 +14,28 @@ import { ANOMALIES, effectsOf } from './anomaly/anomalies.ts'
 import { type Atmosphere, computeAtmosphere, createTicker, ESCALATION, hasOmen, TIMELINE } from './anomaly/escalation.ts'
 import { createSoundManager } from './audio/soundManager.ts'
 import { QUALITY } from './broadcast/broadcastConfig.ts'
-import { disposeSceneResources } from './broadcast/kit.ts'
+import { disposeSceneResources, nextFrame } from './broadcast/kit.ts'
 import { createBroadcastProgram } from './broadcast/program.ts'
-import { loadCharacters } from './broadcast/models/characters.ts'
+import { DETAIL_LAYER, loadCharacters } from './broadcast/models/characters.ts'
 import { loadZombieFactory } from './broadcast/models/zombie.ts'
 import type { BroadcastFrame, CanvasPoint, Signal } from './broadcast/tvCanvas.ts'
 import { NEWS } from './broadcast/newsFeed.ts'
-import { createGame, GAME, type Game, isScripted } from './core/gameState.ts'
+import type { BenchmarkGroup, GameView } from './core/benchmark.ts'
+import { createGame, GAME, isScripted } from './core/gameState.ts'
 import { createInput } from './core/input.ts'
+import { beginLoadProfile, markLoad, PROFILING, reportLoad } from './core/profiler.ts'
 import { createHaunting } from './scene/haunting.ts'
 import { createRoom } from './scene/room.ts'
 import { createTv } from './scene/tv.ts'
-import { createDebugPanel, createHud } from './ui/hud.ts'
+import { createDebugPanel, createHud, type DebugPanel } from './ui/hud.ts'
 
 const RENDER = {
   exposure: 1.1,
   fov: 40,
   /** 普段の部屋には長すぎるが、奥の壁を突き破る電車（ANM-46）が、遠くまで続いて見えるようにする（m） */
   far: 60,
+  /** 放送の準備中に、タイトルの裏の部屋を描き直す間隔（秒）。短いほど滑らかで、準備は遅くなる */
+  preparingInterval: 0.1,
   /** ベッド脇に座った目線 */
   eye: [0, 1.1, 0.55],
 } as const
@@ -36,7 +43,7 @@ const RENDER = {
 /** 番組の状態ごとに、画面が部屋を照らす強さ。 */
 const SCREEN_LIGHT: Record<Signal, number> = { standby: 0.45, on: 1, ended: 0.45, lost: 0.6, off: 0 }
 
-function toBroadcastFrame(game: Game, { signal, interference, interrupt }: Atmosphere, viewer: CanvasPoint): BroadcastFrame {
+function toBroadcastFrame(game: GameView, { signal, interference, interrupt }: Atmosphere, viewer: CanvasPoint): BroadcastFrame {
   const { phase, phaseSeconds, slotSeconds, broadcastSeconds, damage } = game.state
   const slot = game.current()
   // 指摘されると外れ、ニュース本来の内容に戻る
@@ -80,6 +87,10 @@ function showLoading(container: HTMLElement): () => void {
 async function start(container: HTMLElement): Promise<() => Promise<void>> {
   const renderer = new WebGPURenderer({ antialias: QUALITY.roomAntialias })
   await renderer.init()
+  if (PROFILING) {
+    beginLoadProfile(renderer)
+    await markLoad('ページと描画装置の初期化')
+  }
   renderer.toneMapping = ACESFilmicToneMapping
   renderer.toneMappingExposure = RENDER.exposure
   renderer.shadowMap.enabled = true
@@ -89,10 +100,14 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
   const scene = new Scene()
   const camera = new PerspectiveCamera(RENDER.fov, 1, 0.05, RENDER.far)
   camera.position.set(...RENDER.eye)
+  camera.layers.enable(DETAIL_LAYER)
   const room = createRoom(scene)
   const hideLoading = showLoading(container)
+  if (PROFILING) await markLoad('自室 生成')
   const [createZombie] = await Promise.all([loadZombieFactory(), loadCharacters()])
-  const program = await createBroadcastProgram(
+  if (PROFILING) await markLoad('人物の .glb')
+  const cancel = new AbortController()
+  const program = createBroadcastProgram(
     renderer,
     [
       ...NEWS.map((news) => ({ news, effects: {} })),
@@ -102,9 +117,11 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
       }),
     ],
     createZombie,
+    cancel.signal,
   )
   const tv = createTv(scene, program.texture, program.handprint)
   const haunting = createHaunting(scene, program.library, createZombie)
+  if (PROFILING) await markLoad('自室の怪異・結末 生成')
   const sound = createSoundManager()
 
   const game = createGame({
@@ -116,20 +133,26 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
       if (import.meta.env.DEV) console.info(`[news] ${message}`)
     },
   })
-  const hud = createHud(game)
+  /** 番組の準備が済んだか。済むまでは、タイトルだけを映す */
+  let prepared = false
+  const hud = createHud(game, () => prepared)
 
   const { debug } = program.ui
-  const debugPanel = import.meta.env.DEV
-    ? createDebugPanel(
-        game,
-        () => {
-          debug.showRegions = !debug.showRegions
-        },
-        (camera) => {
-          debug.camera = camera
-        },
-      )
-    : null
+  // 準備の前に放送を始められないよう、パネルは準備が済んでから出す
+  let debugPanel: DebugPanel | null = null
+  const openDebugPanel = (): DebugPanel =>
+    createDebugPanel(
+      game,
+      () => {
+        debug.showRegions = !debug.showRegions
+      },
+      (camera) => {
+        debug.camera = camera
+      },
+      (group) => {
+        measure(group).catch((error: unknown) => console.error('[profile] 計測に失敗しました', error))
+      },
+    )
 
   const input = createInput({
     canvas: renderer.domElement,
@@ -155,6 +178,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     camera.updateProjectionMatrix()
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY.roomPixelRatio))
     renderer.setSize(width, height)
+    program.setDisplayWidth(tv.widthOnView(camera, renderer.domElement.height))
   }
   resize()
   window.addEventListener('resize', resize)
@@ -174,38 +198,81 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     haunting.update(atmosphere, elapsedSeconds, camera)
   }
 
-  // 初回の描画準備で止まる時間を、番組の経過時間に含めない。
-  // 怪異が現れる瞬間にも止まらないよう、玄関側と TV 側を一度ずつ描いておく
+  // タイトルに映る部屋だけを、先に描けるようにする
   const opening = computeAtmosphere(game.state, 0)
+  stage(opening, 0)
+  await renderer.compileAsync(scene, camera)
   program.render(0, toBroadcastFrame(game, opening, input.gaze()))
-  const previews: { yaw: number; scene: Partial<Atmosphere> }[] = [
+  renderer.render(scene, camera)
+  await program.settle()
+  hideLoading()
+  if (PROFILING) await markLoad('タイトルの表示')
+
+  // 怪異が現れる瞬間に止まらないよう、玄関側と TV 側を一度ずつ描いておく
+  const previews: { yaw: number; pitch?: number; scene: Partial<Atmosphere> }[] = [
     { yaw: ESCALATION.doorYaw, scene: { door: 1, intruder: 0.5 } },
     { yaw: 0, scene: { shadow: 0.5, stain: 1, leak: 1 } },
     { yaw: 0, scene: { breakIn: TIMELINE.windowIntruder.aware } },
     { yaw: ESCALATION.windowView.yaw, scene: { peeper: TIMELINE.windowPeeper.press } },
     { yaw: ESCALATION.windowView.yaw, scene: { paleFace: TIMELINE.windowFace.shatter } },
     { yaw: 0, scene: { staged: { ending: 'wallEyes', seconds: TIMELINE.wallEyes.stare } } },
-    { yaw: ESCALATION.behindYaw, scene: { door: 1, staged: { ending: 'signWorker', seconds: TIMELINE.signWorker.swing } } },
+    { yaw: ESCALATION.behindYaw, pitch: 0.27, scene: { door: 1, staged: { ending: 'signWorker', seconds: TIMELINE.signWorker.swing } } },
     { yaw: 0, scene: { staged: { ending: 'lastTrain', seconds: TIMELINE.lastTrain.cracks[2] } } },
     { yaw: 0, scene: { crash: 0.2, staged: { ending: 'lastTrain', seconds: TIMELINE.lastTrain.crash + 0.2 } } },
     { yaw: 0, scene: { staged: { ending: 'ceilingShade', seconds: TIMELINE.ceilingShade.near[2] } } },
     { yaw: ESCALATION.doorYaw, scene: { staged: { ending: 'roomFire', seconds: TIMELINE.roomFire.back } } },
     { yaw: 0, scene: { staged: { ending: 'sealedFace', seconds: TIMELINE.sealedFace.struggles[1] } } },
   ]
-  for (const { yaw, scene: preview } of previews) {
-    camera.rotation.y = yaw
-    stage({ ...opening, ...preview }, 0)
-    renderer.render(scene, camera)
+  let previewing = false
+  /**
+   * previews を1フレームに1つずつ用意して draw に渡す。
+   * 影は1フレームに1度しか描かれないため、まとめず、その間はタイトルの裏の部屋も描かない
+   */
+  const visitPreviews = async (draw: () => void): Promise<void> => {
+    previewing = true
+    for (const { yaw, pitch = 0, scene: preview } of previews) {
+      await nextFrame()
+      cancel.signal.throwIfAborted()
+      const { x, y } = camera.rotation
+      camera.rotation.x = x + pitch
+      camera.rotation.y = yaw
+      stage({ ...opening, ...preview }, 0)
+      draw()
+      camera.rotation.x = x
+      camera.rotation.y = y
+    }
+    previewing = false
   }
-  input.reset()
-  stage(opening, 0)
-  renderer.render(scene, camera)
-  await program.settle()
-  hideLoading()
+
+  /** タイトルの裏で、放送と結末に映りうるすべての場面を準備する。 */
+  const prepare = async (): Promise<void> => {
+    const compiling: Promise<void>[] = []
+    await visitPreviews(() => compiling.push(renderer.compileAsync(scene, camera)))
+    await Promise.all([program.build(), ...compiling])
+    await program.rehearse()
+    // 画面に出さないよう、同じ形式の小さな撮影先へ描く
+    const offscreen = new RenderTarget(1, 1, { type: HalfFloatType, samples: renderer.samples, colorSpace: LinearSRGBColorSpace })
+    await visitPreviews(() => {
+      renderer.setRenderTarget(offscreen)
+      renderer.render(scene, camera)
+      renderer.setRenderTarget(null)
+    })
+    offscreen.dispose()
+    await program.settle()
+    if (PROFILING) {
+      await markLoad('自室の怪異・結末 撮影')
+      reportLoad()
+    }
+    prepared = true
+    if (import.meta.env.DEV) debugPanel = openDebugPanel()
+  }
 
   const timer = new Timer()
   timer.connect(document)
-  await renderer.setAnimationLoop((time) => {
+  let drawnAt = -Infinity
+  const loop = (time: number): void => {
+    if (previewing || (!prepared && time - drawnAt < RENDER.preparingInterval * 1000)) return
+    drawnAt = time
     timer.update(time)
     const delta = timer.getDelta()
     const elapsed = timer.getElapsed()
@@ -217,11 +284,51 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     hud.update(atmosphere)
     debugPanel?.update()
     sound.update(elapsed, game.state, atmosphere, frame)
-    program.render(elapsed, frame)
+    // 振り向くなどして TV が映らない間は、番組を撮らない
+    if (!atmosphere.tvHidden && tv.isInView(camera)) program.render(elapsed, frame)
     renderer.render(scene, camera)
-  })
+  }
+  await renderer.setAnimationLoop(loop)
+  const preparing = prepare()
 
-  return async () => {
+  let measuring = false
+  /** DEV 専用: 進行を止めて場面ごとの負荷を測り、表をコンソールへ出す。終わるとタイトルへ戻る。 */
+  async function measure(group: BenchmarkGroup): Promise<void> {
+    if (!import.meta.env.DEV || measuring) return
+    measuring = true
+    game.toTitle()
+    try {
+      const { runBenchmark } = await import('./core/benchmark.ts')
+      const report = await runBenchmark(group, game.state, {
+        renderer,
+        setCamera(shot) {
+          debug.camera = shot
+        },
+        draw(view, time) {
+          timer.update(time)
+          const elapsed = timer.getElapsed()
+          const atmosphere = computeAtmosphere(view.state, elapsed)
+          // 視線の追従は待たず、演出の向きへそのまま向ける
+          input.reset()
+          camera.rotation.y = atmosphere.view.yaw
+          camera.rotation.x += atmosphere.view.pitch
+          stage(atmosphere, elapsed)
+          if (!atmosphere.tvHidden && tv.isInView(camera)) program.render(elapsed, toBroadcastFrame(view, atmosphere, input.gaze()))
+          renderer.render(scene, camera)
+        },
+      })
+      console.info(report)
+    } finally {
+      input.reset()
+      await renderer.setAnimationLoop(loop)
+      measuring = false
+    }
+  }
+
+  const teardown = async (): Promise<void> => {
+    cancel.abort()
+    // 作りかけの物を残さないよう、準備が終わるか打ち切られるのを待つ。失敗は下で知らせる
+    await Promise.allSettled([preparing])
     await renderer.setAnimationLoop(null)
     window.removeEventListener('resize', resize)
     timer.dispose()
@@ -234,17 +341,29 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     await renderer.dispose()
     renderer.domElement.remove()
   }
+  let disposing: Promise<void> | null = null
+  const dispose = (): Promise<void> => (disposing ??= teardown())
+  preparing.catch(async (error: unknown) => {
+    if (cancel.signal.aborted) return
+    await dispose()
+    showFatal(container, error)
+  })
+  return dispose
+}
+
+function showFatal(container: HTMLElement, error: unknown): void {
+  console.error(error)
+  const message = document.createElement('p')
+  message.className = 'fatal-error'
+  message.textContent = '描画を初期化できませんでした。GPU ドライバーとブラウザを確認してください。'
+  container.replaceChildren(message)
 }
 
 const container = document.querySelector<HTMLDivElement>('#app')
 if (!container) throw new Error('#app が見つかりません')
 
 const app = start(container).catch((error: unknown) => {
-  console.error(error)
-  const message = document.createElement('p')
-  message.className = 'fatal-error'
-  message.textContent = '描画を初期化できませんでした。GPU ドライバーとブラウザを確認してください。'
-  container.replaceChildren(message)
+  showFatal(container, error)
   return null
 })
 

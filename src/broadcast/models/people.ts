@@ -11,7 +11,7 @@ import {
   SphereGeometry,
 } from 'three/webgpu'
 import { ANOMALY_TIMING } from '../broadcastConfig.ts'
-import { addMesh, loft, type Ring, sampleRings, type SurfaceLibrary, type Vec3 } from '../kit.ts'
+import { addMesh, loft, mergeStatic, type Ring, sampleRings, type SurfaceLibrary, type Vec3 } from '../kit.ts'
 import { createLoadedAnchor, createLoadedPaleFigure, createLoadedTurningMan } from './characters.ts'
 import { createHead, type Head } from './head.ts'
 
@@ -306,13 +306,13 @@ interface Limb {
   joint: Group
 }
 
-const limb = (parent: Group, at: Vec3, upper: Ring[], lower: Ring[], jointY: number, upperMaterial: Material, lowerMaterial: Material): Limb => {
+const limb = (parent: Group, at: Vec3, upper: Ring[], lower: Ring[], jointY: number, upperMaterial: Material, lowerMaterial: Material, segments?: number): Limb => {
   const root = new Group()
   root.position.set(...at)
-  addMesh(root, loft(upper, 0.5, 0.006), upperMaterial)
+  addMesh(root, loft(upper, 0.5, 0.006, segments), upperMaterial)
   const joint = new Group()
   joint.position.y = jointY
-  addMesh(joint, loft(lower, 0.5, 0.005), lowerMaterial)
+  addMesh(joint, loft(lower, 0.5, 0.005, segments), lowerMaterial)
   root.add(joint)
   parent.add(root)
   return { root, joint }
@@ -448,6 +448,8 @@ export function createPedestrian(library: SurfaceLibrary, options: PedestrianOpt
   const external = options === TURNING_PEDESTRIAN ? createLoadedTurningMan() : null
   if (external) return external
   const { coat, umbrella, detail } = options
+  // 群衆の1人は小さくしか映らないため、大きく映す人物の半分の細かさで足りる
+  const segments = detail > 64 ? 40 : 20
   const object = new Group()
   const body = new Group()
   object.add(body)
@@ -470,10 +472,11 @@ export function createPedestrian(library: SurfaceLibrary, options: PedestrianOpt
       ],
       0.3,
       0.006,
+      segments,
     ),
     cloth,
   )
-  addMesh(body, loft([ring(0, 1.4, -0.012, 0.055), ring(0, 1.47, -0.008, 0.052), ring(0, 1.56, 0, 0.054)], 0.2), skin)
+  addMesh(body, loft([ring(0, 1.4, -0.012, 0.055), ring(0, 1.47, -0.008, 0.052), ring(0, 1.56, 0, 0.054)], 0.2, 0, segments), skin)
 
   const legs = [-1, 1].map((s) => {
     const leg = limb(
@@ -484,6 +487,7 @@ export function createPedestrian(library: SurfaceLibrary, options: PedestrianOpt
       -0.41,
       trousers,
       trousers,
+      segments,
     )
     const shoe = addMesh(leg.joint, new SphereGeometry(1, 16, 12), leather, [0, -0.4, 0.05])
     shoe.scale.set(0.047, 0.038, 0.13)
@@ -498,10 +502,12 @@ export function createPedestrian(library: SurfaceLibrary, options: PedestrianOpt
       -0.29,
       cloth,
       cloth,
+      segments,
     )
     const palm = addMesh(arm.joint, new SphereGeometry(1, 16, 12), skin, [0, -0.27, 0])
     palm.scale.set(0.038, 0.05, 0.02)
     for (let i = 0; i < 4; i++) addMesh(arm.joint, new CapsuleGeometry(0.0085, 0.05, 4, 8), skin, [-0.027 + i * 0.018, -0.34, 0], [0, 0, (i - 1.5) * 0.12])
+    mergeStatic(arm.joint)
     return arm
   })
   const head = createHead(library, false, detail)

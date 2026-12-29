@@ -1,11 +1,14 @@
 import {
   BoxGeometry,
   CylinderGeometry,
+  Frustum,
   Group,
+  Matrix4,
   Mesh,
   MeshBasicNodeMaterial,
   MeshStandardMaterial,
   type Node,
+  type PerspectiveCamera,
   PlaneGeometry,
   PointLight,
   type Scene,
@@ -38,6 +41,10 @@ export interface Tv {
   object: Group
   screen: Mesh
   speakers: readonly Group[]
+  /** 画面の一部でも、カメラに映っているか */
+  isInView(camera: PerspectiveCamera): boolean
+  /** 正面から見たとき、画面が何 px の幅に映るか。viewHeight は描画先の高さ（px） */
+  widthOnView(camera: PerspectiveCamera, viewHeight: number): number
   /** power は画面が部屋を照らす強さ、handprints は画面に付いた手形の濃さ（いずれも 0〜1） */
   update(elapsedSeconds: number, power: number, handprints: number): void
 }
@@ -121,10 +128,22 @@ export function createTv(scene: Scene, picture: Texture, handprint: Texture): Tv
   bounce.position.set(0, centerY + 0.35, TV.centerZ + 0.9)
   scene.add(spot, spot.target, bounce)
 
+  const frustum = new Frustum()
+  const toClip = new Matrix4()
   return {
     object,
     screen,
     speakers,
+    isInView(camera) {
+      if (!object.visible) return false
+      camera.updateMatrixWorld()
+      frustum.setFromProjectionMatrix(toClip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem)
+      return frustum.intersectsObject(screen)
+    },
+    widthOnView(camera, viewHeight) {
+      const distance = camera.position.z - screen.position.z
+      return (TV.screenWidth / (2 * distance * Math.tan((camera.fov * Math.PI) / 360))) * viewHeight
+    },
     update(elapsedSeconds, power, handprints) {
       grime.value = handprints
       const flicker =

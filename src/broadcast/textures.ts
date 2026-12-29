@@ -6,6 +6,7 @@ import {
   SRGBColorSpace,
   type Texture,
 } from 'three/webgpu'
+import { bake } from '../core/profiler.ts'
 import { QUALITY } from './broadcastConfig.ts'
 
 export type Ctx = CanvasRenderingContext2D
@@ -36,6 +37,11 @@ function toTexture(ctx: Ctx, colorSpace: ColorSpace): CanvasTexture {
   texture.wrapT = RepeatWrapping
   texture.colorSpace = colorSpace
   texture.anisotropy = QUALITY.anisotropy
+  // GPU へ送り終えた元の絵は使わないため、メモリを空ける。描き直す絵や、clone() で使い回す絵には使えない
+  texture.onUpdate = () => {
+    ctx.canvas.width = 0
+    ctx.canvas.height = 0
+  }
   return texture
 }
 
@@ -104,13 +110,17 @@ const sharedNoise = new Map<number, { coarse: Float32Array; fine: Float32Array }
 export function getNoise(size: number): { coarse: Float32Array; fine: Float32Array } {
   const made = sharedNoise.get(size)
   if (made) return made
-  const noise = { coarse: createNoise(size, 4, 6, 11), fine: createNoise(size, 64, 4, 23) }
+  const noise = bake('共有ノイズ', () => ({ coarse: createNoise(size, 4, 6, 11), fine: createNoise(size, 64, 4, 23) }))
   sharedNoise.set(size, noise)
   return noise
 }
 
 /** 塗った色と高さから Albedo / Normal / Roughness の3枚を焼き込む。 */
 export function createSurface(options: SurfaceOptions): Surface {
+  return bake('質感（createSurface）', () => paintSurface(options))
+}
+
+function paintSurface(options: SurfaceOptions): Surface {
   const {
     seed,
     mottling = 0.25,
@@ -187,7 +197,7 @@ export function createPicture(
   paint: (ctx: Ctx, width: number, height: number, random: Random) => void,
 ): Texture {
   const ctx = createContext(width, height)
-  paint(ctx, width, height, createRandom(seed))
+  bake('一枚絵（createPicture）', () => paint(ctx, width, height, createRandom(seed)))
   return toTexture(ctx, SRGBColorSpace)
 }
 

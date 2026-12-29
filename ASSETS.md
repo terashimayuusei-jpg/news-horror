@@ -10,7 +10,7 @@
 
 `zombie.glb` の作者・配布元・ライセンスは、ファイルに埋め込まれた情報の転記。素材単体の再配布を避けるため、このリポジトリには含めていない（無い場合はコードで作った仮モデルで動く）。
 
-`newscaster.glb`・`turning_man.glb`・`pale_figure.glb`・`door_intruder.glb` は、上の CC0 素材を加工して作ったもの。顔立ち・姿勢・肌の細部・髪・眉・まつ毛・目・生地の模様はコードで生成した。`turning_man.glb` のコートの裾とアニメーション、`pale_figure.glb` の頭・着物・アニメーション、`door_intruder.glb` の雨合羽・鍵・アニメーションも自作。いずれも実在の人物をもとにしていない。
+`newscaster.glb`・`turning_man.glb`・`pale_figure.glb`・`door_intruder.glb` は、上の CC0 素材を加工して作ったもの。顔立ち・姿勢・肌の細部・髪・眉・まつ毛・目・生地の模様はコードで生成した。`turning_man.glb` のコートの裾とアニメーション、`pale_figure.glb` の頭・着物・アニメーション、`door_intruder.glb` の雨合羽・鍵・アニメーションも自作。いずれも実在の人物をもとにしていない。`pale_figure.glb` を除く3体は、埋め込みのテクスチャを、画面に映る大きさに合わせて縮めてある（形状・骨・動きは元のまま）。
 
 ## 追加したいキャラクター
 

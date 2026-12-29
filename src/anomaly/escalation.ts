@@ -359,6 +359,8 @@ export interface Atmosphere {
   crash: number | null
   /** 画角（平常時への倍率） */
   fov: number
+  /** 迫ってきた顔で TV が隠れている。この間は、番組を撮らない */
+  tvHidden: boolean
   /** 視界の傾き（ラジアン） */
   roll: number
   /** 耳が塞がり、TV の音がこもる度合い（0〜1） */
@@ -436,6 +438,7 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
     staged: null,
     crash: null,
     fov: 1,
+    tvHidden: false,
     roll: 0,
     muffle: 0,
     deafened: false,
@@ -608,6 +611,7 @@ function applyEnding(a: Atmosphere, ending: Ending, t: number, time: number): vo
       const peer = smooth(line.glance, line.shatter - 0.3, t) * (1 - smooth(line.shatter + 0.05, line.land + 0.2, t))
       const retreat = smooth(line.shatter + 0.1, line.settle, t)
       const hit = smooth(line.lunge + 0.1, line.lunge + 0.25, t)
+      a.tvHidden = hit === 1
       const shake = hit * 0.012
       a.eyeOffset = [
         peer * 0.4 + Math.sin(time * 71) * shake,

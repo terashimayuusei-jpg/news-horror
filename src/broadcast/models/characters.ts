@@ -3,7 +3,7 @@ import {
   Bone,
   Box3,
   BufferAttribute,
-  type BufferGeometry,
+  BufferGeometry,
   Color,
   CylinderGeometry,
   DoubleSide,
@@ -27,6 +27,7 @@ import {
 import { attribute, color, float, luminance, mix, normalMap, positionGeometry, smoothstep, step, texture, vec2, vec3, vec4, vertexColor } from 'three/tsl'
 import { type GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
+import { bake } from '../../core/profiler.ts'
 import { ANOMALY_TIMING } from '../broadcastConfig.ts'
 import { addMesh, glow, smooth, type Vec3 } from '../kit.ts'
 import { createPicture } from '../textures.ts'
@@ -92,6 +93,48 @@ const WORKER = {
 
 const loaded = new Map<CharacterId, GLTF>()
 
+/** 小さく映すワイプのカメラだけが映さない、細かい部品のレイヤー */
+export const DETAIL_LAYER = 1
+
+/** 影を落としても見えない、顔の細かい部品の材質 */
+const SHADOWLESS: ReadonlySet<string> = new Set(['brow', 'lash', 'eye', 'teeth', 'tongue', 'button'])
+
+/**
+ * 髪の房を1つおきに2つの Mesh へ分ける。片方だけでも髪型は変わらないため、
+ * もう片方は影を落とさず、ワイプにも映さない（髪だけで、人物1人のポリゴンの4割を占める）
+ */
+function splitHair(root: Object3D): void {
+  const hair: SkinnedMesh[] = []
+  root.traverse((node) => {
+    if (node instanceof SkinnedMesh && [node.material].flat()[0].name === 'hair') hair.push(node)
+  })
+  for (const mesh of hair) {
+    const source: BufferGeometry = mesh.geometry
+    const index = source.getIndex()
+    if (!index) continue
+    // 房ごとに頂点が連番で並んでいる。前の房までの頂点を使わない三角形から、次の房が始まる
+    const halves: [number[], number[]] = [[], []]
+    let locks = 0
+    let last = -1
+    for (let i = 0; i < index.count; i += 3) {
+      const corners = [index.getX(i), index.getX(i + 1), index.getX(i + 2)]
+      if (Math.min(...corners) > last) locks++
+      last = Math.max(last, ...corners)
+      halves[locks % 2].push(...corners)
+    }
+    const [near, far] = halves.map((corners) => {
+      const half = new BufferGeometry()
+      for (const [name, attribute] of Object.entries(source.attributes)) half.setAttribute(name, attribute)
+      return half.setIndex(corners)
+    })
+    const rest = mesh.clone()
+    mesh.geometry = near
+    rest.geometry = far
+    rest.layers.set(DETAIL_LAYER)
+    mesh.parent?.add(rest)
+  }
+}
+
 /** 人物の外部モデルを読み込む。シーンを作る前に呼ぶ。読めなかった人物は、コードで作った仮モデルのまま続ける。 */
 export async function loadCharacters(): Promise<void> {
   const loader = new GLTFLoader()
@@ -99,6 +142,7 @@ export async function loadCharacters(): Promise<void> {
     (Object.keys(FILES) as CharacterId[]).map(async (id) => {
       try {
         const gltf = await loader.loadAsync(`${import.meta.env.BASE_URL}${FILES[id]}`)
+        splitHair(gltf.scene)
         loaded.set(id, gltf)
       } catch (error) {
         console.warn(`${FILES[id]} を使えないため、仮モデルで続行します`, error)
@@ -129,7 +173,7 @@ function createCharacter(id: CharacterId): Character | null {
     if (node instanceof Bone) bones.set(node.name, node)
     if (!(node instanceof Mesh)) return
     meshes.push(node)
-    node.castShadow = true
+    node.castShadow = !SHADOWLESS.has([node.material].flat()[0].name) && node.layers.isEnabled(0)
     node.receiveShadow = true
     // 骨で大きく動くため、元の大きさによる描画の省略とクリック判定は行わない
     node.frustumCulled = false
@@ -455,7 +499,8 @@ export function createLoadedCommentator(): CommentatorModel | null {
     if (onHead) reshapeFace(mesh)
     if (['eye', 'lash', 'teeth', 'tongue'].includes(name)) features.push(mesh)
     if (name === 'skin' && onHead && mesh instanceof SkinnedMesh && material.map) {
-      const blank = new SkinnedMesh(createBlankGeometry(mesh.geometry, createSkinReader(material.map)), createBlankSkin(material, skinTint))
+      const { map } = material
+      const blank = new SkinnedMesh(bake('目と口の消えた顔', () => createBlankGeometry(mesh.geometry, createSkinReader(map))), createBlankSkin(material, skinTint))
       blank.bind(mesh.skeleton, mesh.bindMatrix)
       blank.castShadow = true
       blank.receiveShadow = true

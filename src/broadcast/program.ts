@@ -1,16 +1,19 @@
 import {
   BackSide,
   BoxGeometry,
+  type Camera,
   CanvasTexture,
   Color,
   HalfFloatType,
   LinearFilter,
   LinearMipmapLinearFilter,
+  LinearSRGBColorSpace,
   Mesh,
   MeshBasicNodeMaterial,
   type Node,
   NodeMaterial,
   type PerspectiveCamera,
+  PlaneGeometry,
   PMREMGenerator,
   PointLight,
   QuadMesh,
@@ -28,6 +31,7 @@ import {
   fract,
   luminance,
   mix,
+  positionGeometry,
   sin,
   smoothstep,
   texture,
@@ -38,15 +42,16 @@ import {
   vec4,
 } from 'three/tsl'
 import { bloom } from 'three/addons/tsl/display/BloomNode.js'
+import { markLoad, PROFILING } from '../core/profiler.ts'
 import { ANOMALY_TIMING, FILTER, PROP_HIT, QUALITY } from './broadcastConfig.ts'
 import { COMMENTARIES } from './commentary.ts'
 import { createFieldScene, type FieldScene } from './fieldScenes.ts'
 import { createInsertFootage, type InsertFootage } from './insertScenes.ts'
-import { CAMERA_INDEXES, type Cut, cutAt, disposeSceneResources, projectBox, smooth, SurfaceLibrary } from './kit.ts'
-import { type AnchorPose, createAnchorModel } from './models/people.ts'
+import { CAMERA_INDEXES, type CameraIndex, type Cut, cutAt, disposeSceneResources, nextFrame, projectBox, smooth, SurfaceLibrary } from './kit.ts'
+import { type AnchorModel, type AnchorPose, createAnchorModel } from './models/people.ts'
 import type { ZombieFactory } from './models/zombie.ts'
 import type { InsertId, NewsContent, SceneId } from './newsFeed.ts'
-import { createCommentarySet, createStudio, type StudioShot } from './studioScene.ts'
+import { type CommentarySet, createCommentarySet, createStudio, type Studio, type StudioShot } from './studioScene.ts'
 import { createHandprint } from './textures.ts'
 import { cardLevel } from './titleCards.ts'
 import { type ActiveEffects, type BroadcastFrame, type CanvasPoint, type CommentaryFrame, containsPoint, type InterludeFrame, type NewsFrame, type Rect, REGIONS, REPORTER_RECT, TV_CANVAS_SIZE, TvCanvas } from './tvCanvas.ts'
@@ -63,8 +68,17 @@ export interface BroadcastProgram {
   /** TV 画面に貼る完成映像。左上が原点（V が下向き）。 */
   texture: Texture
   render(elapsedSeconds: number, frame: BroadcastFrame): void
+  /** TV が画面に映る幅（px）に合わせて、3D 映像の解像度を決める */
+  setDisplayWidth(pixels: number): void
   /** その点に、いま異変が起きている小物が映っているか */
   isOnProp(point: CanvasPoint): boolean
+  /**
+   * 放送の準備。build → rehearse の順に1度ずつ呼ぶ。終わるまで、frame.signal が 'on' の映像は描けない。
+   * build: 現場・スタジオ・差し込み映像を作り、映りうる全場面のシェーダーを並行して作る /
+   * rehearse: 全場面を一度ずつ撮り、影などの残りの準備を済ませる
+   */
+  build(): Promise<void>
+  rehearse(): Promise<void>
   /** GPU に積んだ描画がすべて終わるまで待つ */
   settle(): Promise<void>
   dispose(): void
@@ -96,16 +110,67 @@ function createEnvironment(renderer: WebGPURenderer, studio: boolean): RenderTar
   return target
 }
 
+/** 読み込み中に、シェーダー・影・テクスチャの準備のために写す1枚 */
+interface Take {
+  news: NewsContent
+  effects: ActiveEffects
+  lookalike: boolean
+  camera: CameraIndex
+  studio: boolean
+  insert: number | null
+}
+
+/** 本線に写す1枚。exposure と saturation は現像に使う */
+interface Shot {
+  scene: Scene
+  camera: PerspectiveCamera
+  exposure: number
+  saturation: number
+  /** 番組UIの帯に隠れず、映像が見える範囲の下端（番組画面の座標） */
+  bottom: number
+}
+
 /** スタジオの映像の明るさ。ワイプと全画面で揃える */
 const STUDIO_EXPOSURE = 0.9
 
-const nextFrame = (): Promise<void> => new Promise((resolve) => requestAnimationFrame(() => resolve()))
+/** 番組の準備で作る、重いシーンの一式 */
+interface Sets {
+  studio: Studio
+  commentary: CommentarySet
+  /** ANM-12 の後、どの中継にも立つ同じ顔のリポーター。1体を使い回し、撮影するシーンへ移す */
+  reporter: AnchorModel
+  fields: ReadonlyMap<SceneId, FieldScene>
+  crewLights: ReadonlyMap<SceneId, PointLight>
+  footage: InsertFootage
+}
 
 /**
  * リポーターの顔の中心（m、足元から）と、カメラからの距離。
  * 中継用の投光器で白く飛んだり現場の物に重なったりしないよう、カメラの直前に縮小して置く
  */
 const REPORTER = { faceHeight: 1.45, distance: 0.45, light: 0.45 } as const
+
+/** 覆いの内側の余白（番組画面の px）。ワイプの縁に、覆いが見えないようにする */
+const COVER_INSET = 4
+
+/**
+ * ワイプに隠れる所を、奥の物まで計算しないよう最初に塞ぐ、見えない覆い。
+ * 路面の反射（別のカメラで撮る）には出さない
+ */
+function createWipeCover(isShown: (camera: Camera | null) => boolean): Mesh {
+  const { x, y, w, h } = REGIONS.anchor
+  const toClip = (px: number, py: number): [number, number, number] => [(px / TV_CANVAS_SIZE.width) * 2 - 1, 1 - (py / TV_CANVAS_SIZE.height) * 2, 0]
+  const [left, top] = toClip(x + COVER_INSET, y + COVER_INSET)
+  const [right, bottom] = toClip(x + w - COVER_INSET, y + h - COVER_INSET)
+  const geometry = new PlaneGeometry(right - left, top - bottom).translate((left + right) / 2, (top + bottom) / 2, 0)
+  const material = new MeshBasicNodeMaterial({ colorWrite: false, fog: false })
+  const size = uniform(1).onObjectUpdate(({ camera }) => (isShown(camera) ? 1 : 0))
+  material.vertexNode = vec4(positionGeometry.xy.mul(size), 0, 1)
+  const cover = new Mesh(geometry, material)
+  cover.renderOrder = -1
+  cover.frustumCulled = false
+  return cover
+}
 
 /** ANM-04 の赤い横ノイズの強さ。手形が付いた瞬間に跳ね上がり、弱く残る。 */
 function handprintNoise(seconds: number): number {
@@ -119,26 +184,46 @@ function handprintNoise(seconds: number): number {
  * 番組の送出系統。中継現場とスタジオを別々の RenderTarget へ撮影し、
  * 現像（滲み・トーン）→ UI 合成 → 画質フィルターの順に通して1枚の映像にする。
  */
-export async function createBroadcastProgram(
+export function createBroadcastProgram(
   renderer: WebGPURenderer,
   items: readonly { news: NewsContent; effects: ActiveEffects }[],
   createZombie: ZombieFactory,
-): Promise<BroadcastProgram> {
+  cancel: AbortSignal,
+): BroadcastProgram {
+  /** 画面の更新に1度譲る。準備の途中で破棄されたら、そこで打ち切る */
+  const pause = async (label: string): Promise<void> => {
+    await nextFrame()
+    if (PROFILING) await markLoad(label)
+    cancel.throwIfAborted()
+  }
+
   const width = Math.round(TV_CANVAS_SIZE.width * QUALITY.resolutionScale)
   const height = Math.round(TV_CANVAS_SIZE.height * QUALITY.resolutionScale)
   const wipe = REGIONS.anchor
   const targets: RenderTarget[] = []
-  const createTarget = (w: number, h: number, samples = 0): RenderTarget => {
+  /** name は、DEV の計測（profiler.ts）がパスを見分けるのに使う */
+  const createTarget = (w: number, h: number, samples = 0, name = ''): RenderTarget => {
     const target = new RenderTarget(w, h, { type: HalfFloatType, samples })
+    target.texture.name = name
     targets.push(target)
     return target
   }
-  const studioWidth = Math.round(wipe.w * QUALITY.studioScale)
-  const studioHeight = Math.round(wipe.h * QUALITY.studioScale)
-  const fieldShot = createTarget(width, height, QUALITY.msaa)
-  const studioShot = createTarget(studioWidth, studioHeight, QUALITY.msaa)
+  /**
+   * 映像を撮る先。自室の描画先と形式が同じだと、three の内部で描画条件を共有する。
+   * 色空間も揃えておかないと、並行してシェーダーを作ったときに別物と見なされ、描くときに作り直しになる
+   */
+  const createShotTarget = (w: number, h: number, name: string): RenderTarget => {
+    const target = createTarget(w, h, QUALITY.msaa, name)
+    target.texture.colorSpace = LinearSRGBColorSpace
+    return target
+  }
+  // 3D 映像の解像度は setDisplayWidth で決め直す
+  const fieldShot = createShotTarget(width, height, '中継')
+  const studioShot = createShotTarget(wipe.w, wipe.h, 'ワイプ')
+  /** 路面の反射と同じ形式の撮影先。シェーダーを先に作るときだけ使い、何も写さない */
+  const reflectionLike = createTarget(1, 1)
   const fieldGraded = createTarget(width, height)
-  const studioGraded = createTarget(studioWidth, studioHeight)
+  const studioGraded = createTarget(wipe.w, wipe.h)
   const composed = createTarget(width, height)
   const output = createTarget(width, height)
   output.texture.generateMipmaps = true
@@ -147,42 +232,17 @@ export async function createBroadcastProgram(
   output.texture.anisotropy = QUALITY.anisotropy
 
   const library = new SurfaceLibrary()
-  const fieldEnvironment = createEnvironment(renderer, false)
-  const studioEnvironment = createEnvironment(renderer, true)
-  targets.push(fieldEnvironment, studioEnvironment)
-  const studio = createStudio(library, wipe.w / wipe.h)
-  studio.scene.environment = studioEnvironment.texture
-  studio.scene.environmentIntensity = 0.55
-  await nextFrame()
-  const commentarySet = createCommentarySet(library)
-  commentarySet.scene.environment = studioEnvironment.texture
-  commentarySet.scene.environmentIntensity = 0.45
-  await nextFrame()
-  const fields = new Map<SceneId, FieldScene>()
   const handprint = createHandprint()
-  // ANM-12 の後、どの中継にも立つ同じ顔のリポーター。1体を使い回し、撮影するシーンへ移す
-  const reporter = createAnchorModel(library, 128)
-  reporter.object.traverse((part) => {
-    part.castShadow = false
-  })
-  const crewLights = new Map<SceneId, PointLight>()
-  for (const id of new Set(items.map(({ news }) => news.scene))) {
-    const field = createFieldScene(id, { library, createZombie, handprint })
-    field.scene.environment = fieldEnvironment.texture
-    field.scene.environmentIntensity = 0.5
-    fields.set(id, field)
-    // 照明の数が変わらないよう、普段は明るさ 0 で置いておく
-    const crewLight = new PointLight(0xfff0e0, 0, 1.5, 1.6)
-    field.scene.add(crewLight)
-    crewLights.set(id, crewLight)
-    // 生成中も画面が固まりきらないよう、1シーンごとに譲る
-    await nextFrame()
-  }
+  let sets: Sets | null = null
+  /** ワイプの裏を覆って撮るカメラ。横ずれで裏の映像が見える異変の間は、覆わない */
+  let covered: Camera | null = null
+  const createCover = (): Mesh => createWipeCover((camera) => camera === covered)
 
-  const footage = createInsertFootage(library, new Set(items.flatMap(({ news }) => news.inserts)))
-  footage.scene.environment = fieldEnvironment.texture
-  footage.scene.environmentIntensity = 0.5
-  await nextFrame()
+  /** 生成の済んだセット。放送中とその準備のときだけ使う */
+  const onSet = (): Sets => {
+    if (!sets) throw new Error('番組のセットが、まだ用意されていません')
+    return sets
+  }
 
   const ui = new TvCanvas(QUALITY.resolutionScale)
   const uiTexture = new CanvasTexture(ui.canvas)
@@ -254,6 +314,7 @@ export async function createBroadcastProgram(
 
   /** 手ブレに関わらず、画面の決まった位置に上半身が映るよう立たせる。 */
   const placeReporter = (camera: PerspectiveCamera, light: PointLight): void => {
+    const { reporter } = onSet()
     const { faceHeight, distance } = REPORTER
     const metersPerPixel = (Math.tan((camera.fov * Math.PI) / 360) * 2 * distance) / TV_CANVAS_SIZE.height
     // 画角で大きさが変わらないよう、体のほうを縮尺で合わせる
@@ -273,6 +334,7 @@ export async function createBroadcastProgram(
 
   /** 差し込み映像を写す準備をする。 */
   const cueInsert = (news: NewsContent, order: number, time: number, cut: Cut): InsertFootage => {
+    const { footage } = onSet()
     footage.update(insertOf(news, order), Math.floor(order / news.inserts.length), time, cut)
     tearing.value = 0
     return footage
@@ -280,6 +342,7 @@ export async function createBroadcastProgram(
 
   /** 中継現場を写す準備をする。 */
   const cueField = (field: FieldScene, frame: NewsFrame, time: number, cut: Cut, pose: AnchorPose): FieldScene => {
+    const { reporter, crewLights } = onSet()
     field.update({ time, cut, effectSeconds: frame.effectSeconds, shot: frame.news.shot ?? null, effect: frame.effects.video ?? null, broadcastSeconds: frame.broadcastSeconds })
     tearing.value = frame.effects.video === 'handprints' ? handprintNoise(frame.effectSeconds) : 0
     tearSeed.value = Math.floor(time * 13) % 89
@@ -298,54 +361,82 @@ export async function createBroadcastProgram(
   }
 
   /** 本線の映像を撮って現像する。 */
-  const shootMain = (scene: Scene, camera: PerspectiveCamera, exposure: number, saturation: number): void => {
+  const shootMain = ({ scene, camera, exposure, saturation, bottom }: Shot): void => {
     fieldGrade.exposure.value = exposure
     fieldGrade.saturation.value = saturation
+    fieldShot.scissor.set(0, 0, fieldShot.width, Math.ceil((bottom / TV_CANVAS_SIZE.height) * fieldShot.height))
+    fieldShot.scissorTest = true
     renderer.setRenderTarget(fieldShot)
     renderer.render(scene, camera)
+    fieldShot.scissorTest = false
     renderer.setRenderTarget(fieldGraded)
     fieldGrade.quad.render(renderer)
   }
 
-  const bloomRatio = (): number => {
-    // 反射と滲みはウィンドウの大きさを基準にするため、番組の解像度へ換算して負荷を一定に保つ
+  /** 滲みの広がりは解像度で変わるため、3D 映像の解像度に関わらず一定に保つ */
+  const fixBloom = (): void => {
+    // 滲みの解像度はウィンドウの大きさを基準に決まるので、番組の解像度へ換算する
     const ratio = width / renderer.getDrawingBufferSize(windowSize).width
     fieldGrade.haze.setResolutionScale(ratio * QUALITY.bloomScale)
     studioGrade.haze.setResolutionScale(ratio * QUALITY.bloomScale * 0.5)
-    return ratio
   }
 
   const poseStudio = ({ effects, effectSeconds, viewer }: BroadcastFrame, time: number): AnchorPose =>
-    studio.update({ time, effectSeconds, effect: effects.anchor ?? null, viewer })
+    onSet().studio.update({ time, effectSeconds, effect: effects.anchor ?? null, viewer })
 
-  /** スタジオを画面いっぱいに映す。中継とワイプは映らないため撮らない。 */
-  const shootStudio = (frame: BroadcastFrame, time: number, shot: Exclude<StudioShot, 'wipe'>): void => {
-    bloomRatio()
+  /** スタジオを画面いっぱいに映す準備をする。中継とワイプは映らないため撮らない。 */
+  const cueStudio = (frame: BroadcastFrame, time: number, shot: Exclude<StudioShot, 'wipe'>): Shot => {
+    fixBloom()
     poseStudio(frame, time)
     tearing.value = 0
     wipeShown.value = 0
-    shootMain(studio.scene, studio.cameras[shot], STUDIO_EXPOSURE, 1)
+    const { studio } = onSet()
+    return { scene: studio.scene, camera: studio.cameras[shot], exposure: STUDIO_EXPOSURE, saturation: 1, bottom: shot === 'full' ? REGIONS.headline.y : TV_CANVAS_SIZE.height }
   }
 
-  /** 解説者とフリップを映す。ワイプは出さない。 */
-  const shootCommentary = ({ commentary, effects, effectSeconds, slotSeconds, viewer }: CommentaryFrame, time: number): void => {
-    bloomRatio()
-    commentarySet.update({ time, slotSeconds, effectSeconds, effect: effects.anchor ?? null, chartEffect: effects.chart ?? null, chart: commentary.chart, viewer })
+  /** 解説者とフリップを映す準備をする。ワイプは出さない。 */
+  const cueCommentary = ({ commentary, effects, effectSeconds, slotSeconds, viewer }: CommentaryFrame, time: number): Shot => {
+    fixBloom()
+    const set = onSet().commentary
+    set.update({ time, slotSeconds, effectSeconds, effect: effects.anchor ?? null, chartEffect: effects.chart ?? null, chart: commentary.chart, viewer })
     tearing.value = 0
     wipeShown.value = 0
-    shootMain(commentarySet.scene, commentarySet.camera, STUDIO_EXPOSURE, 1)
+    return { scene: set.scene, camera: set.camera, exposure: STUDIO_EXPOSURE, saturation: 1, bottom: TV_CANVAS_SIZE.height }
   }
 
-  const shoot = (field: FieldScene, frame: NewsFrame, time: number, cut: Cut): void => {
+  /** ニュースの本線を映す準備をする。posed は、中継に立つリポーターが真似るキャスターの姿勢。省くと、今の姿勢を求める。 */
+  const cueNews = (field: FieldScene, frame: NewsFrame, time: number, cut: Cut, posed?: AnchorPose): Shot => {
+    if (cut.studio) return cueStudio(frame, time, 'full')
+    // 濡れた路面のない現場でも、滲みの解像度は必ず合わせ直す
+    fixBloom()
+    const reflected = fieldShot.width * QUALITY.reflectionScale
+    field.setReflectionScale?.(reflected / renderer.getDrawingBufferSize(windowSize).width, Math.log2(fieldShot.width / width))
+    wipeShown.value = 1
+    const pose = posed ?? poseStudio(frame, time)
+    const { scene, view, exposure, saturation } = cut.insert === null ? cueField(field, frame, time, cut, pose) : cueInsert(frame.news, cut.insert, time, cut)
+    covered = tearing.value > 0 ? null : view.camera
+    return { scene, camera: view.camera, exposure, saturation, bottom: REGIONS.headline.y }
+  }
+
+  /** 直前に撮ったワイプ。同じ映像が続く間は、ワイプと路面の反射を1フレームおきに、交互に撮り直す */
+  let lastWipe: { view: string; pose: AnchorPose; fresh: boolean } | null = null
+
+  const shootNews = (field: FieldScene, frame: NewsFrame, time: number, cut: Cut): void => {
     if (cut.studio) {
-      shootStudio(frame, time, 'full')
+      lastWipe = null
+      shootMain(cueNews(field, frame, time, cut))
       return
     }
-    field.setReflectionScale?.(bloomRatio() * QUALITY.reflectionScale)
-    wipeShown.value = 1
-    const pose = poseStudio(frame, time)
-    const { scene, view, exposure, saturation } = cut.insert === null ? cueField(field, frame, time, cut, pose) : cueInsert(frame.news, cut.insert, time, cut)
-    shootMain(scene, view.camera, exposure, saturation)
+    const view = `${frame.news.id}/${cut.insert ?? ''}/${cut.camera}/${frame.effects.video ?? ''}`
+    const steady = lastWipe?.view === view ? lastWipe : null
+    const held = steady?.fresh ? steady : null
+    const pose = held?.pose ?? poseStudio(frame, time)
+    lastWipe = { view, pose, fresh: held === null }
+    field.holdReflection?.(steady !== null && held === null)
+    shootMain(cueNews(field, frame, time, cut, pose))
+    field.holdReflection?.(false)
+    if (held) return
+    const { studio } = onSet()
     renderer.setRenderTarget(studioShot)
     renderer.render(studio.scene, studio.cameras.wipe)
     renderer.setRenderTarget(studioGraded)
@@ -399,12 +490,12 @@ export async function createBroadcastProgram(
     const cut = directedCut(news.id, slotSeconds)
     ui.layout = cut.studio ? 'studio' : 'relay'
     if (import.meta.env.DEV) ui.debug.layout = cutAt(news.id, slotSeconds).studio ? 'studio' : 'relay'
-    const shown: NewsFrame = cut.insert === null ? frame : { ...frame, news: { ...news, caption: { kind: 'file', place: footage.place(insertOf(news, cut.insert)) } } }
+    const shown: NewsFrame = cut.insert === null ? frame : { ...frame, news: { ...news, caption: { kind: 'file', place: onSet().footage.place(insertOf(news, cut.insert)) } } }
     drawUi(time, shown, `${news.id}/${ui.layout}/${cut.insert}`)
     if (frame.signal !== 'on') return
-    const field = fields.get(news.scene)
+    const field = onSet().fields.get(news.scene)
     if (!field) throw new Error(`準備されていない中継シーン: ${news.scene}`)
-    shoot(field, frame, time, cut)
+    shootNews(field, frame, time, cut)
     trackProp(field, frame, cut)
   }
 
@@ -419,14 +510,23 @@ export async function createBroadcastProgram(
     ui.layout = 'commentary'
     ui.debug.layout = 'commentary'
     drawUi(time, frame, frame.commentary.id)
-    if (frame.signal === 'on') shootCommentary(frame, time)
+    if (frame.signal === 'on') shootMain(cueCommentary(frame, time))
   }
 
   const renderInterlude = (time: number, frame: InterludeFrame): void => {
     ui.debug.layout = null
     forgetProp()
     drawUi(time, frame, frame.interlude.kind)
-    if (frame.signal === 'on' && cardLevel(frame.interlude) < 1) shootStudio(frame, time, 'wide')
+    if (frame.signal === 'on' && cardLevel(frame.interlude) < 1) shootMain(cueStudio(frame, time, 'wide'))
+  }
+
+  const setDisplayWidth = (pixels: number): void => {
+    const scale = Math.min((pixels * QUALITY.shotDensity) / TV_CANVAS_SIZE.width, QUALITY.resolutionScale)
+    for (const target of [fieldShot, fieldGraded]) target.setSize(Math.round(TV_CANVAS_SIZE.width * scale), Math.round(TV_CANVAS_SIZE.height * scale))
+    // 大きさを変えると中身が消えるため、ワイプは次のフレームで必ず撮り直す
+    lastWipe = null
+    const wipeScale = scale * QUALITY.studioScale
+    for (const target of [studioShot, studioGraded]) target.setSize(Math.round(wipe.w * wipeScale), Math.round(wipe.h * wipeScale))
   }
 
   const render = (now: number, frame: BroadcastFrame): void => {
@@ -448,12 +548,13 @@ export async function createBroadcastProgram(
 
   // 初めて映る瞬間に止まらないよう、全構図・全カメラ・差し込み映像を一度ずつ撮影しておく。
   // 固定した影に異変の物体が焼き付かないよう、各シーンは異変のない状態から撮る
-  const firstLive = [...fields.keys()].flatMap((id) => items.find(({ news }) => news.scene === id && news.caption.kind === 'live') ?? [])
+  const sceneIds = [...new Set(items.map(({ news }) => news.scene))]
+  const firstLive = sceneIds.flatMap((id) => items.find(({ news }) => news.scene === id && news.caption.kind === 'live') ?? [])
   // 構図（現場と shot の組）ごとに、2カメ・3カメからも撮る
   const framings = new Map(items.map(({ news }) => [`${news.scene}/${news.shot ?? ''}`, news]))
   const insertNews = new Map(items.flatMap(({ news }) => news.inserts.map((id) => [id, news] as const)))
   const plain = { effects: {}, lookalike: false, studio: false, insert: null }
-  const takes = [
+  const takes: readonly Take[] = [
     ...[...framings.values()].flatMap((news) => CAMERA_INDEXES.map((camera) => ({ ...plain, news, camera }))),
     ...[...insertNews].map(([id, news]) => ({ ...plain, news, camera: CAMERA_INDEXES[0], insert: news.inserts.indexOf(id) })),
     ...items
@@ -474,22 +575,134 @@ export async function createBroadcastProgram(
     interrupt: null,
     viewer: { x: 0, y: 0 },
   } as const
-  for (const { news, effects, lookalike, camera, studio: lead, insert } of takes) {
-    const field = fields.get(news.scene)
+  /** takes の1枚を映す準備をする。 */
+  const cueTake = ({ news, effects, lookalike, camera, studio: lead, insert }: Take): { field: FieldScene; frame: NewsFrame; cut: Cut } => {
+    const field = onSet().fields.get(news.scene)
     if (!field) throw new Error(`準備されていない中継シーン: ${news.scene}`)
-    shoot(field, { ...still, interlude: null, commentary: null, news, formerHeadline: news.headline, effects, slotSeconds: 0, page: 0, lookalike }, 0, { studio: lead, camera, seconds: 0, insert })
-    renderer.setRenderTarget(null)
-    await nextFrame()
+    return {
+      field,
+      frame: { ...still, interlude: null, commentary: null, news, formerHeadline: news.headline, effects, slotSeconds: 0, page: 0, lookalike },
+      cut: { studio: lead, camera, seconds: 0, insert },
+    }
   }
-  shootStudio({ ...still, effects: {}, lookalike: false, interlude: { kind: 'opening', seconds: 0, upcoming: [] } }, 0, 'wide')
-  renderer.setRenderTarget(null)
-  await nextFrame()
+  const [firstCommentary] = COMMENTARIES
   // 解説は、普段の顔と、目と口の消えた顔（別の形と材質）を撮る
-  for (const effects of [{}, { anchor: 'blankCommentator' }] as const) {
-    const [commentary] = COMMENTARIES
-    shootCommentary({ ...still, interlude: null, commentary, formerHeadline: commentary.headline, effects, slotSeconds: 0, page: 0, lookalike: false }, 0)
+  const commentaryTakes: readonly CommentaryFrame[] = [{}, { anchor: 'blankCommentator' as const }].map((effects) => ({
+    ...still, interlude: null, commentary: firstCommentary, formerHeadline: firstCommentary.headline, effects, slotSeconds: 0, page: 0, lookalike: false,
+  }))
+
+  /** 撮影先 target へ写すときのシェーダーを作る。写す物の一覧は、呼んだ時点の見た目で決まる。 */
+  const compileShot = ({ scene, camera }: Pick<Shot, 'scene' | 'camera'>, target: RenderTarget): Promise<void> => {
+    renderer.setRenderTarget(target)
+    const done = renderer.compileAsync(scene, camera)
     renderer.setRenderTarget(null)
-    await nextFrame()
+    return done
+  }
+
+  /** この現場のニュースで映りうるすべての場面（差し込み映像と異変を含む）のシェーダーを作る。 */
+  const compileScene = async (id: SceneId): Promise<void> => {
+    const running: Promise<void>[] = []
+    let mirrored: Shot | null = null
+    for (const take of takes) {
+      if (take.news.scene !== id) continue
+      if (cancel.aborted) break
+      const { field, frame, cut } = cueTake(take)
+      const shot = cueNews(field, frame, 0, cut)
+      const mirror = shot.scene === field.scene ? field.mirror : undefined
+      if (mirror) {
+        // 路面のシェーダーを作ると反射の撮影が走るため、反射に映る物を先に済ませる
+        mirror.visible = false
+        running.push(compileShot(shot, reflectionLike))
+        mirrored = shot
+      }
+      running.push(compileShot(shot, fieldShot))
+      if (mirror) mirror.visible = true
+      await nextFrame()
+    }
+    await Promise.all(running)
+    if (mirrored) await compileShot(mirrored, fieldShot)
+  }
+
+  const build = async (): Promise<void> => {
+    const fieldEnvironment = createEnvironment(renderer, false)
+    const studioEnvironment = createEnvironment(renderer, true)
+    targets.push(fieldEnvironment, studioEnvironment)
+    const studio = createStudio(library, wipe.w / wipe.h)
+    studio.scene.environment = studioEnvironment.texture
+    studio.scene.environmentIntensity = 0.55
+    const reporter = createAnchorModel(library, 128)
+    reporter.object.traverse((part) => {
+      part.castShadow = false
+    })
+    await pause('スタジオ 生成')
+    const commentary = createCommentarySet(library)
+    commentary.scene.environment = studioEnvironment.texture
+    commentary.scene.environmentIntensity = 0.45
+    await pause('解説 生成')
+    const footage = createInsertFootage(library, new Set(items.flatMap(({ news }) => news.inserts)))
+    footage.scene.environment = fieldEnvironment.texture
+    footage.scene.environmentIntensity = 0.5
+    footage.scene.add(createCover())
+    await pause('差し込み映像 生成')
+    const fields = new Map<SceneId, FieldScene>()
+    const crewLights = new Map<SceneId, PointLight>()
+    sets = { studio, commentary, reporter, fields, crewLights, footage }
+
+    // シェーダーの作成は GPU 側で進むため、次の現場を作っている間に重ねる
+    const compiling = commentaryTakes.map((frame) => compileShot(cueCommentary(frame, 0), fieldShot))
+    try {
+      for (const id of sceneIds) {
+        const field = createFieldScene(id, { library, createZombie, handprint })
+        field.scene.environment = fieldEnvironment.texture
+        field.scene.environmentIntensity = 0.5
+        field.scene.add(createCover())
+        fields.set(id, field)
+        // 照明の数が変わらないよう、普段は明るさ 0 で置いておく
+        const crewLight = new PointLight(0xfff0e0, 0, 1.5, 1.6)
+        field.scene.add(crewLight)
+        crewLights.set(id, crewLight)
+        await pause(`中継 ${id} 生成`)
+        compiling.push(compileScene(id))
+      }
+    } finally {
+      await Promise.all(compiling)
+    }
+    await pause('シェーダーの作成')
+  }
+
+  /** 絵は使わないため、画素の計算を省いて写す。影と反射は、いつもどおり描かれる */
+  const rehearseShot = ({ scene, camera }: Shot): void => {
+    renderer.setRenderTarget(fieldShot)
+    renderer.render(scene, camera)
+    renderer.setRenderTarget(null)
+  }
+
+  const rehearse = async (): Promise<void> => {
+    // ワイプ・現像・UI 合成は、最初の1枚で済む
+    const first = cueTake(takes[0])
+    shootNews(first.field, first.frame, 0, first.cut)
+    renderer.setRenderTarget(null)
+    await pause('最初の撮影（ワイプ・現像）')
+    fieldShot.scissor.set(0, 0, 1, 1)
+    fieldShot.scissorTest = true
+    try {
+      for (const take of takes) {
+        const { news, effects, camera, studio: lead, insert } = take
+        // シェーダーは build で3台ぶん作ってある。異変の影は、1台で撮れば足りる
+        if (effects.video && camera !== CAMERA_INDEXES[0]) continue
+        const { field, frame, cut } = cueTake(take)
+        rehearseShot(cueNews(field, frame, 0, cut))
+        await pause(lead ? 'スタジオ 撮影' : insert === null ? `中継 ${news.scene} 撮影${effects.video ? '（異変）' : ''}` : '差し込み映像 撮影')
+      }
+      rehearseShot(cueStudio({ ...still, effects: {}, lookalike: false, interlude: { kind: 'opening', seconds: 0, upcoming: [] } }, 0, 'wide'))
+      await pause('スタジオ 撮影')
+      for (const frame of commentaryTakes) {
+        rehearseShot(cueCommentary(frame, 0))
+        await pause('解説 撮影')
+      }
+    } finally {
+      fieldShot.scissorTest = false
+    }
   }
 
   return {
@@ -497,7 +710,10 @@ export async function createBroadcastProgram(
     library,
     handprint,
     texture: output.texture,
+    build,
+    rehearse,
     render,
+    setDisplayWidth,
     isOnProp(point) {
       if (propRect && containsPoint(propRect, point)) return true
       const justCut = lastCut !== null && lastCut.seconds < PROP_HIT.cutGraceSeconds
@@ -508,13 +724,13 @@ export async function createBroadcastProgram(
       await renderer.readRenderTargetPixelsAsync(output, 0, 0, 1, 1)
     },
     dispose() {
-      for (const field of fields.values()) {
-        field.dispose()
-        disposeSceneResources(field.scene)
+      if (sets) {
+        for (const field of sets.fields.values()) {
+          field.dispose()
+          disposeSceneResources(field.scene)
+        }
+        for (const { scene } of [sets.footage, sets.studio, sets.commentary]) disposeSceneResources(scene)
       }
-      disposeSceneResources(footage.scene)
-      disposeSceneResources(studio.scene)
-      disposeSceneResources(commentarySet.scene)
       for (const { material, haze } of [fieldGrade, studioGrade]) {
         haze.dispose()
         material.dispose()

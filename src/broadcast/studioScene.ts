@@ -18,8 +18,8 @@ import {
 } from 'three/webgpu'
 import { ANCHOR_MOTION, ANOMALY_TIMING, COMMENTATOR_MOTION, QUALITY } from './broadcastConfig.ts'
 import { type Chart, CHART_SIZE, drawChart } from './commentary.ts'
-import { addMesh, clamp01, createSpot, glow, mergeStatic, smooth, type SurfaceLibrary, type Vec3, worldBox } from './kit.ts'
-import { type CommentatorModel, createLoadedCommentator } from './models/characters.ts'
+import { addMesh, clamp01, createSpot, freezeShadows, glow, mergeStatic, smooth, type SurfaceLibrary, type Vec3, worldBox } from './kit.ts'
+import { type CommentatorModel, createLoadedCommentator, DETAIL_LAYER } from './models/characters.ts'
 import { type AnchorModel, type AnchorPose, createAnchorModel, createFacelessFigure } from './models/people.ts'
 import { createDrips } from './models/phenomena.ts'
 import { createPicture, createRandom } from './textures.ts'
@@ -226,6 +226,9 @@ export function createStudio(library: SurfaceLibrary, aspect: number): Studio {
   const wash = createSpot(scene, 0x3a74ff, 5, [0, 0.6, -1.2], [0, 0.6, -2.6], 1.5, 7, false)
   wash.penumbra = 0.3
   wash.decay = 2
+  // 影は1フレームに1灯ずつ、交互に描き直す
+  const shadowed = freezeShadows(scene)
+  let turn = 0
   const lights = [key, fill, rim, bounce, wash].map((light) => ({ light, intensity: light.intensity }))
 
   const { width, height } = TV_CANVAS_SIZE
@@ -234,6 +237,8 @@ export function createStudio(library: SurfaceLibrary, aspect: number): Studio {
     full: new PerspectiveCamera(23, width / height, 0.1, 40),
     wide: new PerspectiveCamera(29, width / height, 0.1, 40),
   }
+  cameras.full.layers.enable(DETAIL_LAYER)
+  cameras.wide.layers.enable(DETAIL_LAYER)
   // 見出しと本文の帯に隠れない、上寄りの範囲の中央に被写体を置く
   cameras.full.setViewOffset(width, height, 0, 104, width, height)
   const speech = createSpeechMotion()
@@ -244,6 +249,8 @@ export function createStudio(library: SurfaceLibrary, aspect: number): Studio {
     scene,
     cameras,
     update({ time, effectSeconds, effect, viewer }) {
+      turn = (turn + 1) % shadowed.length
+      shadowed[turn].shadow.needsUpdate = true
       const { blink, mouth } = speech(time)
       const { anchorDelay, anchorSeconds, stareDelay, stareSeconds, twinLag, ghostAppear, ghostTouch, ghostFlickerSeconds } = ANOMALY_TIMING
       const warp = effect === 'distortedAnchor' ? smooth(0, 1, clamp01((effectSeconds - anchorDelay) / anchorSeconds)) : 0
@@ -466,6 +473,7 @@ export function createCommentarySet(library: SurfaceLibrary): CommentarySet {
 
   const { width, height } = TV_CANVAS_SIZE
   const camera = new PerspectiveCamera(fov, width / height, 0.1, 40)
+  camera.layers.enable(DETAIL_LAYER)
   const speech = createSpeechMotion()
   let drawn = ''
 

@@ -93,7 +93,7 @@ import {
   createBlockWall,
   createConeBar,
   createHouse,
-  createLantern,
+  createLanterns,
   createRain,
   createShop,
   createStreetLamp,
@@ -130,8 +130,10 @@ export interface FieldScene {
   /** 小物の異変が起きる物の範囲（シーン内の位置）。画面上の判定は、放送に出ているカメラで投影して求める */
   props?: Readonly<Partial<Record<TvEffect, Box3>>>
   update(state: FieldState): void
-  /** 反射を使うシーンだけが持つ */
-  setReflectionScale?(scale: number): void
+  /** 濡れた路面と、その反射の解像度。反射を使うシーンだけが持つ */
+  mirror?: Mesh
+  setReflectionScale?(scale: number, sharpen: number): void
+  holdReflection?(held: boolean): void
   dispose(): void
 }
 
@@ -163,7 +165,8 @@ function addSky(scene: Scene, zenith: number, horizon: number, cloud: number): S
   const noon = mix(mix(color(0x86b4dc), color(0x2f74c4), smoothstep(0, 0.5, up)), color(0xffffff), clouds.min(1).mul(0.7))
   material.colorNode = mix(burning, noon, day)
   const sky = new Mesh(new SphereGeometry(700, 48, 24), material)
-  sky.renderOrder = -1
+  // 建物などに隠れる所の雲を計算せずに済むよう、不透明な物の最後に描く
+  sky.renderOrder = 1
   scene.add(sky)
   return {
     set(levels) {
@@ -437,7 +440,7 @@ function createShoppingStreet(library: SurfaceLibrary): FieldScene {
 
   // 通りを横切る提灯の列
   const cord = new MeshStandardNodeMaterial({ color: 0x0c0a09, roughness: 0.7 })
-  const lanterns: { object: Group; phase: number }[] = []
+  const hung: { at: Vec3; turn: number; label: number; phase: number }[] = []
   const lamps: Vec3[] = []
   const lanternLights: PointLight[] = []
   for (let row = 0; row < 9; row++) {
@@ -445,13 +448,7 @@ function createShoppingStreet(library: SurfaceLibrary): FieldScene {
     addCable(scene, [-4.3, 5, z], [4.3, 5, z], 0.55, 0.012, cord)
     for (let i = 0; i < 7; i++) {
       const t = (i + 0.5) / 7
-      const lantern = createLantern(library, i + row)
-      mergeStatic(lantern)
-      markDynamic(lantern)
-      lantern.position.set(-4.3 + t * 8.6, 5 - 0.55 * 4 * t * (1 - t), z)
-      lantern.rotation.y = i * 1.3 + row
-      scene.add(lantern)
-      lanterns.push({ object: lantern, phase: i * 0.7 + row * 1.9 })
+      hung.push({ at: [-4.3 + t * 8.6, 5 - 0.55 * 4 * t * (1 - t), z], turn: i * 1.3 + row, label: i + row, phase: i * 0.7 + row * 1.9 })
     }
     if (row < 5) {
       const light = new PointLight(0xff7a48, 17, 13, 1.7)
@@ -461,6 +458,8 @@ function createShoppingStreet(library: SurfaceLibrary): FieldScene {
     }
     lamps.push([0, 4.2, z])
   }
+  const lanterns = createLanterns(library, hung)
+  scene.add(lanterns.object)
   const street = createStreetLamp(0xdfeaff, 60, 5.6)
   street.object.position.set(-3.5, 5.7, -11.5)
   scene.add(street.object)
@@ -493,13 +492,11 @@ function createShoppingStreet(library: SurfaceLibrary): FieldScene {
   sun.shadow.normalBias = 0.04
   scene.add(sun, sun.target)
   const glowing: { material: MeshStandardNodeMaterial; intensity: number }[] = []
-  for (const { object } of lanterns) {
-    object.traverse((part) => {
-      if (part instanceof Mesh && part.material instanceof MeshStandardNodeMaterial && part.material.emissiveIntensity > 1) {
-        glowing.push({ material: part.material, intensity: part.material.emissiveIntensity })
-      }
-    })
-  }
+  lanterns.object.traverse((part) => {
+    if (part instanceof Mesh && part.material instanceof MeshStandardNodeMaterial && part.material.emissiveIntensity > 1) {
+      glowing.push({ material: part.material, intensity: part.material.emissiveIntensity })
+    }
+  })
   const fog = new FogExp2(0x0d0a0e, 0.022)
   scene.fog = fog
   const [fogNight, fogDay] = [new Color(0x0d0a0e), new Color(0x8fb0c8)]
@@ -558,12 +555,11 @@ function createShoppingStreet(library: SurfaceLibrary): FieldScene {
         lead.person.turnHead(turn * (Math.PI * 2 - lead.facing + toCamera))
         lead.person.head.setExpression({ blink: 0, mouth: 0, warp: turn * 0.1, gaze: 0 })
       }
-      for (const { object, phase } of lanterns) {
-        object.rotation.z = Math.sin(time * 1.3 + phase) * 0.07 + Math.sin(time * 0.47 + phase * 0.3) * 0.05
-        object.rotation.x = Math.sin(time * 1.05 + phase * 1.7) * 0.05
-      }
+      lanterns.sway(time)
     },
+    mirror: ground.mirror,
     setReflectionScale: ground.setReflectionScale,
+    holdReflection: ground.holdReflection,
     dispose: () => ground.dispose(),
   }
   return field
@@ -676,6 +672,9 @@ function createResidential(library: SurfaceLibrary, createZombie: ZombieFactory)
     new FieldCamera(44, [-0.6, 1.3, -9], [-1.2, 3.6, -17.6], 0.8),
     new FieldCamera(28, [-1.2, 1.7, -4.8], [0.4, 2.6, -17.6], 0.5),
   ]
+  const shadowed = freezeShadows(scene)
+  let staged = ''
+  let turn = 0
   const field: FieldScene = {
     scene,
     view: patrolViews[0],
@@ -687,6 +686,12 @@ function createResidential(library: SurfaceLibrary, createZombie: ZombieFactory)
       const lurking = effect === 'ownRoom'
       const surveying = shot === 'apartment'
       const upward = lurking || surveying
+      // 影は、立っている物が替わった時だけ描き直す。人影が歩く間は、1フレームに1灯ずつ順に描き直す
+      const staging = `${upward}/${effect}`
+      if (staging !== staged) for (const { shadow } of shadowed) shadow.needsUpdate = true
+      staged = staging
+      turn = (turn + 1) % shadowed.length
+      if (visible) shadowed[turn].shadow.needsUpdate = true
       field.view = lurking ? lurkView : (surveying ? surveyViews : patrolViews)[cut.camera]
       field.view.update(time, lurking ? effectSeconds : cut.seconds)
       field.saturation = upward ? 0.8 : 0.45
@@ -712,7 +717,9 @@ function createResidential(library: SurfaceLibrary, createZombie: ZombieFactory)
       zombie.object.rotation.y = 0.42
       zombie.setWalk(walk)
     },
+    mirror: ground.mirror,
     setReflectionScale: ground.setReflectionScale,
+    holdReflection: ground.holdReflection,
     dispose: () => ground.dispose(),
   }
   return field
@@ -1241,7 +1248,6 @@ export function createFieldScene(id: SceneId, resources: FieldResources): FieldS
   // 反射の弱い素材が真っ黒に潰れないための最低限の明るさ
   field.scene.add(new AmbientLight(0x8090b0, 0.12))
   mergeStatic(field.scene)
-  // 人影が歩く住宅街だけは、影を毎フレーム描き直す
-  if (id !== 'residential') freezeShadows(field.scene)
+  freezeShadows(field.scene)
   return field
 }

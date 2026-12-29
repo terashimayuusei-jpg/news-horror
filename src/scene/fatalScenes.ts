@@ -24,6 +24,7 @@ import { createHangingShade } from '../broadcast/models/props.ts'
 import { createGhostTrain, TRAIN } from '../broadcast/models/train.ts'
 import { createFire, type Flame } from './fire.ts'
 import { createHallucination } from './hallucination.ts'
+import { createNoiseVolume, type NoiseVolume } from './noiseVolume.ts'
 import { DOOR, ROOM } from './room.ts'
 import { createWallBreak } from './wallBreak.ts'
 
@@ -109,10 +110,10 @@ function asGhost<T extends Object3D>(object: T): T {
 }
 
 /** ANM-34: 模様が流れ、目が開き、顔が浮き出て、迫ってくる壁。 */
-function createWallEyes(glare: PointLight): FatalScene {
+function createWallEyes(glare: PointLight, noiseAt: NoiseVolume): FatalScene {
   const line = TIMELINE.wallEyes
   const { color: tint, intensity, offset } = STAGE.wallEyes
-  const walls = createHallucination()
+  const walls = createHallucination(noiseAt)
   return {
     object: walls.object,
     update(t, time, camera) {
@@ -243,9 +244,9 @@ function createCeilingShade(): FatalScene {
 }
 
 /** ANM-55: ドアの下から入り、部屋へ回る炎。 */
-function createRoomFire(glare: PointLight): FatalScene {
+function createRoomFire(glare: PointLight, noiseAt: NoiseVolume): FatalScene {
   const line = TIMELINE.roomFire
-  const fire = createFire(FLAMES)
+  const fire = createFire(FLAMES, noiseAt)
   return {
     object: fire.object,
     update(t, time, camera) {
@@ -268,7 +269,7 @@ function createRoomFire(glare: PointLight): FatalScene {
 }
 
 /** ANM-59: 視界の上下から皮膚が伸び、糸を引きながら塞がるまぶた。 */
-function createSealedFace(): FatalScene {
+function createSealedFace(noiseAt: NoiseVolume): FatalScene {
   const line = TIMELINE.sealedFace
   const closed = uniform(0)
   const strain = uniform(0)
@@ -277,19 +278,20 @@ function createSealedFace(): FatalScene {
   const p = screenUV.mul(2).sub(1)
   // 目の前すぎて、ピントが合わない。大きな起伏だけが分かる
   const swell = mx_fractal_noise_float(vec3(p.mul(vec2(1.5, 1.3)), 4), 3)
-  const pore = mx_fractal_noise_float(vec3(p.mul(vec2(7, 5)), 9), 3)
+  // 焼いたノイズの繰り返しが画面に並ばないよう、斜めに切る
+  const pore = noiseAt(vec3(p.mul(vec2(7, 5)), p.x.mul(3).add(9)), 3)
   const gap = p.x.mul(p.x).mul(0.55).oneMinus().mul(closed.oneMinus()).mul(1.75).sub(closed.mul(0.12))
   const edge = p.y.abs().sub(gap).add(swell.mul(0.1))
   const lid = smoothstep(-0.1, 0.09, edge)
   // 上下のまぶたの間に張る、濡れた皮膚の膜と糸。根元が太く、中ほどで細くなる
   const bridge = p.y.div(gap.max(0.05)).abs().min(1)
-  const fiber = mx_fractal_noise_float(vec2(p.x.mul(6.5).add(sin(p.y.mul(2.6).add(p.x.mul(3))).mul(0.22)), p.y.mul(0.35)), 3)
+  const fiber = noiseAt(vec3(p.x.mul(6.5).add(sin(p.y.mul(2.6).add(p.x.mul(3))).mul(0.22)), p.y.mul(0.35), p.x.mul(2.3)), 3)
   const strands = smoothstep(0.26, 0.5, fiber.add(closed.mul(0.24)).add(bridge.pow(2).mul(0.2)).sub(strain.mul(0.12))).mul(smoothstep(0.3, 0.55, closed))
   // 光が透ける薄い皮膚。裏の血の色が縁ほど明るく出て、奥は影に沈む
   const depth = smoothstep(0, 1.1, edge)
   const blood = mix(vec3(0.15, 0.04, 0.028), vec3(0.014, 0.0055, 0.005), depth.pow(0.5))
   const bruise = mix(vec3(1, 1, 1), vec3(0.55, 0.42, 0.62), smoothstep(-0.1, 0.45, swell))
-  const veins = smoothstep(0.16, 0, mx_fractal_noise_float(vec3(p.mul(vec2(1.5, 1.1)).add(swell.mul(0.2)), 11), 3).abs()).mul(0.28)
+  const veins = smoothstep(0.16, 0, noiseAt(vec3(p.mul(vec2(1.5, 1.1)).add(swell.mul(0.2)), 11), 3).abs()).mul(0.28)
   // テレビの光を返す、涙で濡れた縁
   const slope = vec2(swell.dFdx(), swell.dFdy()).mul(55)
   const wet = smoothstep(0.13, 0.03, edge.sub(0.05).abs()).mul(smoothstep(0.15, 0.75, slope.y.negate().mul(p.y.sign()).add(pore.mul(0.7)).add(0.3)))
@@ -327,13 +329,14 @@ export interface FatalScenes {
 
 /** 専用の見せ場がある結末を、まとめて受け持つ。glare は haunting.ts と共有する照明（灯を増やすと全体が重くなるため）。 */
 export function createFatalScenes(scene: Scene, library: SurfaceLibrary, glare: PointLight): FatalScenes {
+  const noiseAt = createNoiseVolume()
   const scenes: Record<StagedEnding, FatalScene> = {
-    wallEyes: createWallEyes(glare),
+    wallEyes: createWallEyes(glare, noiseAt),
     signWorker: createSignWorker(library, glare),
     lastTrain: createLastTrain(library, glare),
     ceilingShade: createCeilingShade(),
-    roomFire: createRoomFire(glare),
-    sealedFace: createSealedFace(),
+    roomFire: createRoomFire(glare, noiseAt),
+    sealedFace: createSealedFace(noiseAt),
   }
   const entries = Object.entries(scenes)
   for (const [, { object }] of entries) scene.add(asGhost(object))

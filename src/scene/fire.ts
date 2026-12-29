@@ -14,9 +14,11 @@ import {
   RedFormat,
   type Texture,
 } from 'three/webgpu'
-import { attribute, color, cos, float, floor, fract, hash, instanceIndex, mix, mod, mx_fractal_noise_float, positionGeometry, positionWorld, sin, smoothstep, step, texture, time as timeNode, uniform, uv, vec2, vec3 } from 'three/tsl'
+import { attribute, color, cos, float, floor, fract, hash, instanceIndex, mix, mod, positionGeometry, positionWorld, sin, smoothstep, step, texture, time as timeNode, uniform, uv, vec2, vec3 } from 'three/tsl'
 import { addMesh, clamp01, smooth, type Vec3 } from '../broadcast/kit.ts'
 import { createRandom } from '../broadcast/textures.ts'
+import { bake } from '../core/profiler.ts'
+import type { NoiseVolume } from './noiseVolume.ts'
 import { ROOM } from './room.ts'
 
 /** 炎の計算と見た目。格子を細かくすると、読み込みが遅くなる */
@@ -161,9 +163,9 @@ function bakeFlames(): Texture {
 }
 
 /** ANM-55: 燃え広がる炎と、壁の焦げ・火の粉・天井から降りてくる煙。 */
-export function createFire(flames: readonly Flame[]): Fire {
+export function createFire(flames: readonly Flame[], noiseAt: NoiseVolume): Fire {
   const object = new Group()
-  const sheet = bakeFlames()
+  const sheet = bake('炎の流体', bakeFlames)
   const [columns, rows] = FIRE.sheet
   const [w, h] = FIRE.grid
   const age = uniform(0)
@@ -172,7 +174,7 @@ export function createFire(flames: readonly Flame[]): Fire {
   const material = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending, fog: false })
   const seed = attribute<'float'>('seed', 'float')
   const at = uv()
-  const waver = mx_fractal_noise_float(vec3(at.x.mul(7), at.y.mul(6).sub(timeNode.mul(3.2)), seed.mul(17)), 3)
+  const waver = noiseAt(vec3(at.x.mul(7), at.y.mul(6).sub(timeNode.mul(3.2)), seed.mul(17)), 3)
   const bent = at.add(vec2(waver.mul(0.018), waver.mul(0.02)).mul(smoothstep(0, 0.35, at.y)))
   const flipped = mix(bent.x, bent.x.oneMinus(), step(0.5, fract(seed.mul(7.31))))
   const inner = vec2(flipped.clamp(1.5 / w, 1 - 1.5 / w), bent.y.clamp(1.5 / h, 1 - 1.5 / h))
@@ -201,7 +203,7 @@ export function createFire(flames: readonly Flame[]): Fire {
   // 燃え移った壁の煤。火元から上へ、なめらかに黒ずんで、ところどころが燻る
   const char = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false })
   const spot = positionWorld
-  const flake = mx_fractal_noise_float(vec3(spot.x.mul(3.1), spot.y.mul(1.5), spot.z.mul(3.1)), 5)
+  const flake = noiseAt(vec3(spot.x.mul(3.1), spot.y.mul(1.5), spot.z.mul(3.1)), 5)
   const eaten = age.mul(0.4).sub(spot.y.mul(0.3)).sub(attribute<'float'>('late', 'float')).sub(positionGeometry.x.abs().mul(0.85)).add(flake.mul(0.32))
   char.opacityNode = smoothstep(-0.1, 0.75, eaten).mul(0.94)
   char.colorNode = color(0x050403)
@@ -237,7 +239,7 @@ export function createFire(flames: readonly Flame[]): Fire {
   const thick = uniform(0)
   const smoke = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false })
   const drift = vec3(spot.x.mul(1.3).add(timeNode.mul(0.16)), spot.y.mul(1.7).sub(timeNode.mul(0.3)), spot.z.mul(1.3).add(timeNode.mul(0.11)))
-  const billow = mx_fractal_noise_float(drift.add(mx_fractal_noise_float(drift.mul(1.7), 2).mul(0.5)), 5)
+  const billow = noiseAt(drift.add(noiseAt(drift.mul(1.7), 2).mul(0.5)), 5)
   const level = spot.y.sub(float(2.5).sub(thick.mul(2.1))).add(billow.mul(0.5))
   const fringe = smoothstep(0, 0.16, at.x).mul(smoothstep(1, 0.84, at.x))
   smoke.opacityNode = smoothstep(-0.1, 0.75, level).mul(0.82).mul(smoothstep(0, 0.12, thick)).mul(fringe)

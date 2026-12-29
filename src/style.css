@@ -188,7 +188,12 @@ body {
   cursor: pointer;
 }
 
-.hud-actions button:hover,
+.hud-actions button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.hud-actions button:enabled:hover,
 .hud-actions button:focus-visible {
   border-color: #d8dce4;
   background: rgb(44 54 74 / 85%);

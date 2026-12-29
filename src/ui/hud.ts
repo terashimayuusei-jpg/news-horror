@@ -5,6 +5,7 @@ import { CAMERA_INDEXES } from '../broadcast/kit.ts'
 import { NEWS } from '../broadcast/newsFeed.ts'
 import type { DebugCamera } from '../broadcast/tvCanvas.ts'
 import { type Game, GAME, isScripted, type Phase } from '../core/gameState.ts'
+import type { BenchmarkGroup } from '../core/benchmark.ts'
 import type { TvClick } from '../core/input.ts'
 
 const HUD = {
@@ -64,7 +65,8 @@ export interface Hud {
   dispose(): void
 }
 
-export function createHud(game: Game): Hud {
+/** isReady は、放送の準備が済んだか。済む前に開始を選ばれたら、済むまで待って始める。 */
+export function createHud(game: Game, isReady: () => boolean): Hud {
   const { state } = game
   const edge = createElement('div', 'hud-edge')
   const blackout = createElement('div', 'hud-blackout')
@@ -93,6 +95,20 @@ export function createHud(game: Game): Hud {
     return `指摘した異変 ${state.corrects} / ${anomalies}　　誤指摘 ${state.mistakes}　　侵食 ${state.damage.haunts.length}`
   }
 
+  let waiting = false
+  const startButton = createButton('', () => {
+    waiting = true
+    startWhenReady()
+  })
+  const startWhenReady = (): void => {
+    if (waiting && isReady()) {
+      waiting = false
+      game.start()
+    }
+    startButton.disabled = waiting
+    setText(startButton, waiting ? '受信中……' : 'ニュースを観る')
+  }
+
   /** 画面全体を覆う案内。放送中は何も出さない。 */
   const screenContent = (phase: Phase): HTMLElement[] => {
     switch (phase) {
@@ -101,7 +117,7 @@ export function createHud(game: Game): Hud {
           createElement('h1', '', TITLE.name),
           createElement('p', '', TITLE.lead),
           list('hud-rules', TITLE.rules),
-          actions(createButton('ニュースを観る', () => game.start())),
+          actions(startButton),
         ]
       case 'finished':
         return [actions(createButton('寝る', () => game.sleep()))]
@@ -154,6 +170,7 @@ export function createHud(game: Game): Hud {
 
   return {
     update(atmosphere) {
+      startWhenReady()
       const { phase } = state
       if (phase !== shownPhase) {
         shownPhase = phase
@@ -190,6 +207,7 @@ export function createDebugPanel(
   game: Game,
   onToggleRegions: () => void,
   onSelectCamera: (camera: DebugCamera) => void,
+  onBenchmark: (group: BenchmarkGroup) => void,
 ): DebugPanel {
   const panel = document.createElement('div')
   panel.className = 'debug-panel'
@@ -221,6 +239,12 @@ export function createDebugPanel(
       ...CAMERA_INDEXES.map((index) => [`${index + 1}カメ`, () => onSelectCamera(index)] as const),
       ['スタジオ', () => onSelectCamera('studio')],
       ['差し込み', () => onSelectCamera('insert')],
+    ]),
+    row('負荷', [
+      ['中継・スタジオ', () => onBenchmark('relay')],
+      ['差し込み', () => onBenchmark('insert')],
+      ['映像の異変', () => onBenchmark('anomaly')],
+      ['結末', () => onBenchmark('ending')],
     ]),
     row('進行', [
       ['枠を終える', () => game.debugEndSlot()],

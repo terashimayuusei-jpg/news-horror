@@ -1,5 +1,6 @@
 import { AdditiveBlending, CanvasTexture, CircleGeometry, Group, MeshBasicNodeMaterial, PlaneGeometry, SRGBColorSpace, type Texture } from 'three/webgpu'
 import { color, uv } from 'three/tsl'
+import { bake } from '../../core/profiler.ts'
 import { ANOMALY_TIMING } from '../broadcastConfig.ts'
 import { addMesh, clamp01, markDynamic, smooth } from '../kit.ts'
 import { createRandom, getNoise } from '../textures.ts'
@@ -202,9 +203,9 @@ export function createMoonPicture(size: number, face: boolean, terrain: Readonly
 export function createMoon(radius: number): Moon {
   const object = markDynamic(new Group())
   const target = new Group()
-  const terrain = createTerrain(1024)
+  const terrain = bake('月', () => createTerrain(1024))
   const [plain, face] = [false, true].map((grinning) => {
-    const material = new MeshBasicNodeMaterial({ map: createMoonPicture(1024, grinning, terrain), fog: false })
+    const material = new MeshBasicNodeMaterial({ map: bake('月', () => createMoonPicture(1024, grinning, terrain)), fog: false })
     return addMesh(target, new CircleGeometry(radius, 96), material)
   })
   // 薄い雲と空気に滲む光
