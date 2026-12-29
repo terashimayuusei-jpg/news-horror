@@ -201,88 +201,128 @@ export function createPicture(
   return toTexture(ctx, SRGBColorSpace)
 }
 
-/** 濡れた右手の黒い手形。背景は透明で、上 6 割が手、下が垂れた滴。 */
+/** 右手が触れた所（px）。指は節ごとの肉球で、間は軽くしか触れない */
+const HAND = {
+  fingers: [
+    { from: [166, 268], to: [92, 104], width: 44 },
+    { from: [222, 240], to: [194, 44], width: 48 },
+    { from: [282, 240], to: [304, 38], width: 48 },
+    { from: [338, 266], to: [402, 98], width: 40 },
+    { from: [140, 384], to: [40, 268], width: 54 },
+  ],
+  /** 肉球の始まり・終わり（付け根から先への割合）と太さ */
+  pads: [[0.1, 0.27, 0.88], [0.45, 0.61, 0.95], [0.82, 0.98, 1.06]],
+  /** 掌: 中心・半径・傾き。指の付け根・親指の丘・小指側の丘・手首側 */
+  palm: [[196, 296, 50, 36, -0.3], [256, 284, 62, 36, 0], [316, 300, 48, 38, 0.3], [184, 376, 62, 84, 0.5], [312, 378, 54, 86, -0.18], [252, 436, 86, 32, 0.02]],
+} as const
+
+/** 濡れた右手の黒い手形。背景は透明で、上 6 割が手、下が垂れた滴。押された縁に液が溜まり、照りが乗る。 */
 export function createHandprint(): Texture {
   return createPicture(512, 768, 404, (ctx, w, h, random) => {
+    const { fingers, pads, palm } = HAND
+    const capsules = fingers.flatMap(({ from, to, width }) => {
+      const at = (t: number): [number, number] => [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t]
+      return [
+        ...pads.map(([start, end, scale]) => ({ a: at(start), b: at(end), radius: (width * scale) / 2, light: 1 })),
+        { a: at(0), b: at(1), radius: width * 0.36, light: 0.42 },
+      ]
+    })
+    // 皺は液が付かずに抜ける
+    const creases = createContext(w, h)
+    creases.fillStyle = '#000'
+    creases.fillRect(0, 0, w, h)
+    creases.strokeStyle = '#fff'
+    creases.lineCap = 'round'
+    for (const [x0, y0, cx, cy, x1, y1, width] of [
+      [150, 344, 240, 296, 362, 330, 5], [160, 356, 262, 352, 336, 420, 5], [222, 306, 168, 384, 232, 462, 6],
+      [262, 330, 300, 352, 352, 352, 2.5], [206, 330, 232, 380, 236, 410, 2.5], [286, 392, 312, 410, 350, 404, 2],
+    ] as const) {
+      creases.lineWidth = width
+      creases.beginPath()
+      creases.moveTo(x0, y0)
+      creases.quadraticCurveTo(cx, cy, x1, y1)
+      creases.stroke()
+    }
+    const folded = creases.getImageData(0, 0, w, h).data
+    const { coarse, fine } = getNoise(512)
+    const image = ctx.createImageData(w, h)
+    for (let y = 0; y < 500; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x
+        // 縁までの深さ（px）。強く触れた所と、軽く触れた所を分けて求める
+        let [firm, faint] = [-99, -99]
+        for (const { a, b, radius, light } of capsules) {
+          const [dx, dy, px, py] = [b[0] - a[0], b[1] - a[1], x - a[0], y - a[1]]
+          const t = Math.min(Math.max((px * dx + py * dy) / (dx * dx + dy * dy), 0), 1)
+          const depth = radius - Math.hypot(px - dx * t, py - dy * t)
+          if (light === 1) firm = Math.max(firm, depth)
+          else faint = Math.max(faint, depth)
+        }
+        for (const [cx, cy, rx, ry, angle] of palm) {
+          const [dx, dy] = [x - cx, y - cy]
+          const [u, v] = [dx * Math.cos(angle) + dy * Math.sin(angle), dy * Math.cos(angle) - dx * Math.sin(angle)]
+          firm = Math.max(firm, (1 - Math.hypot(u / rx, v / ry)) * Math.min(rx, ry))
+        }
+        const heart = (1 - Math.hypot((x - 252) / 104, (y - 362) / 104)) * 104
+        faint = Math.max(faint, heart)
+        const broad = coarse[((y * 2) % 512) * 512 + ((x * 2) % 512)] - 0.5
+        const grit = fine[(y % 512) * 512 + x] - 0.5
+        const wobble = broad * 18 + grit * 7
+        const [deep, light] = [firm + wobble, faint + wobble * 1.4]
+        const inside = Math.min(Math.max(deep / 2.5, 0), 1)
+        // 押し出された液が、縁に筋になって溜まる。中ほどは薄く、皮膚の筋が残る
+        const edge = Math.exp(-(((deep - 5) / 4.5) ** 2))
+        const ridges = 0.5 + 0.5 * Math.sin(firm * 1.45 + broad * 16)
+        const dry = Math.min(Math.max((broad * 1.4 + grit * 1.6 - 0.1) * 5, 0), 1)
+        const film = Math.max(0.93 - ridges * 0.1 - dry * 0.45, 0.3)
+        const pressed = inside * Math.min(film + edge * 0.3, 1)
+        const brushed = Math.min(Math.max(light / 9, 0), 1) * Math.min(Math.max(0.66 + broad * 1.4 + grit * 1.3, 0.2), 0.88)
+        image.data[i * 4 + 3] = Math.max(pressed, brushed) * (1 - (folded[i * 4] / 255) * 0.5) * 250
+      }
+    }
+    ctx.putImageData(image, 0, 0)
+
+    // 滴: 細い筋を残して垂れ、先に玉ができる
+    const drips: [number, number, number][] = fingers.map(({ to }) => [to[0] + (random() - 0.5) * 14, to[1] + 22, 4 + random() * 4])
+    for (let i = 0; i < 10; i++) drips.push([162 + random() * 184, 436 + random() * 24, 3 + random() ** 2 * 8])
     ctx.lineCap = 'round'
-    ctx.lineJoin = 'round'
-    const ink = (alpha: number): string => `rgba(6, 4, 5, ${alpha})`
-    // 指: 付け根から先へ、節ごとに太さと濃さを変えて押し付ける
-    const fingers = [
-      { from: [168, 262], to: [92, 100], width: 47 },
-      { from: [222, 236], to: [196, 40], width: 50 },
-      { from: [280, 236], to: [302, 34], width: 50 },
-      { from: [334, 262], to: [400, 92], width: 43 },
-      { from: [142, 372], to: [36, 262], width: 54 },
-    ] as const
-    const drips: [number, number, number][] = []
-    for (const { from, to, width } of fingers) {
-      const dx = to[0] - from[0]
-      const dy = to[1] - from[1]
-      for (const [start, end, scale] of [[0.08, 0.32, 0.86], [0.42, 0.66, 0.94], [0.78, 1, 1]] as const) {
-        ctx.strokeStyle = ink(0.9)
-        ctx.lineWidth = width * scale
+    for (const [x, y, width] of drips) {
+      const end = Math.min(y + 150 + random() * 340, h - 22)
+      const sway = (random() - 0.5) * 18
+      const pathX = (t: number): number => x + sway * Math.sin(t * Math.PI * 1.6) + Math.sin(t * 23 + x) * 1.1
+      for (let t = 0; t < 1; t += 0.012) {
+        // 流れた後は薄く残り、途中で細くなる
+        const thick = width * (0.55 + 0.45 * (1 - t) ** 2 + 0.16 * Math.sin(t * 17 + x))
+        ctx.strokeStyle = `rgba(0, 0, 0, ${0.62 + 0.3 * t})`
+        ctx.lineWidth = thick
         ctx.beginPath()
-        ctx.moveTo(from[0] + dx * start, from[1] + dy * start)
-        ctx.lineTo(from[0] + dx * end, from[1] + dy * end)
+        ctx.moveTo(pathX(t), y + (end - y) * t)
+        ctx.lineTo(pathX(t + 0.012), y + (end - y) * (t + 0.012))
         ctx.stroke()
       }
-      ctx.strokeStyle = ink(0.55)
-      ctx.lineWidth = width * 0.66
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.97)'
       ctx.beginPath()
-      ctx.moveTo(from[0], from[1])
-      ctx.lineTo(to[0], to[1])
-      ctx.stroke()
-      drips.push([to[0] + (random() - 0.5) * 14, to[1] + 10, 5 + random() * 5])
-    }
-    // 掌: 指の付け根・親指の丘・小指側の丘
-    ctx.fillStyle = ink(0.92)
-    for (const [x, y, rx, ry, angle] of [[250, 284, 116, 48, 0.02], [190, 366, 72, 86, 0.45], [312, 372, 66, 92, -0.2], [250, 420, 92, 42, 0]] as const) {
-      ctx.beginPath()
-      ctx.ellipse(x, y, rx, ry, angle, 0, Math.PI * 2)
+      ctx.ellipse(pathX(1), end, width * 0.82 + 1, width * 1.45 + 2, 0, 0, Math.PI * 2)
       ctx.fill()
     }
-    ctx.fillStyle = ink(0.6)
-    ctx.beginPath()
-    ctx.ellipse(252, 346, 86, 80, 0, 0, Math.PI * 2)
-    ctx.fill()
-    // 皮膚の筋とかすれで、べた塗りを崩す
-    ctx.globalCompositeOperation = 'destination-out'
-    for (let i = 0; i < 1500; i++) {
-      ctx.fillStyle = `rgba(0, 0, 0, ${random() * 0.4})`
-      ctx.beginPath()
-      ctx.arc(random() * w, random() * 480, random() ** 3 * 8 + 0.6, 0, Math.PI * 2)
-      ctx.fill()
+
+    // 液の厚みを高さと見なし、左上の光を受ける縁に照りを付ける
+    const wet = ctx.getImageData(0, 0, w, h)
+    const thickness = Float32Array.from({ length: w * h }, (_, i) => wet.data[i * 4 + 3] / 255)
+    const level = (x: number, y: number): number => thickness[Math.min(Math.max(y, 0), h - 1) * w + Math.min(Math.max(x, 0), w - 1)]
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x
+        if (thickness[i] === 0) continue
+        const slope = level(x + 3, y + 3) + level(x + 2, y + 4) - level(x - 3, y - 3) - level(x - 2, y - 4)
+        const shine = Math.min(Math.max(slope * 0.5, 0), 1) ** 1.8
+        const back = Math.min(Math.max(-slope * 0.4, 0), 1) ** 2
+        wet.data[i * 4] = 9 + shine * 128 + back * 40
+        wet.data[i * 4 + 1] = 6 + shine * 138 + back * 42
+        wet.data[i * 4 + 2] = 7 + shine * 154 + back * 50
+      }
     }
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.45)'
-    for (const [x0, y0, cx, cy, x1, y1] of [[150, 330, 250, 300, 350, 318], [168, 352, 262, 350, 322, 408], [214, 300, 176, 380, 222, 452]] as const) {
-      ctx.lineWidth = 5
-      ctx.beginPath()
-      ctx.moveTo(x0, y0)
-      ctx.quadraticCurveTo(cx, cy, x1, y1)
-      ctx.stroke()
-    }
-    ctx.globalCompositeOperation = 'source-over'
-    // 滴: 途中で細くなり、先に玉ができる
-    for (let i = 0; i < 9; i++) drips.push([160 + random() * 190, 420 + random() * 30, 4 + random() * 7])
-    for (const [x, y, width] of drips) {
-      const end = Math.min(y + 180 + random() * 330, h - 20)
-      const sway = (random() - 0.5) * 16
-      ctx.strokeStyle = ink(0.86)
-      ctx.lineWidth = width
-      ctx.beginPath()
-      ctx.moveTo(x, y)
-      ctx.bezierCurveTo(x + sway, y + (end - y) * 0.3, x - sway, y + (end - y) * 0.7, x + sway * 0.4, end)
-      ctx.stroke()
-      ctx.fillStyle = ink(0.95)
-      ctx.beginPath()
-      ctx.ellipse(x + sway * 0.4, end, width * 0.8, width * 1.3, 0, 0, Math.PI * 2)
-      ctx.fill()
-      ctx.fillStyle = 'rgba(190, 200, 214, 0.5)'
-      ctx.beginPath()
-      ctx.arc(x + sway * 0.4 - width * 0.25, end - width * 0.4, width * 0.22, 0, Math.PI * 2)
-      ctx.fill()
-    }
+    ctx.putImageData(wet, 0, 0)
   })
 }
 

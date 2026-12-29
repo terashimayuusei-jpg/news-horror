@@ -1,13 +1,10 @@
 import {
-  BufferGeometry,
   type Camera,
-  DoubleSide,
-  Float32BufferAttribute,
   Group,
   InstancedMesh,
+  Matrix4,
   Mesh,
   MeshBasicNodeMaterial,
-  MeshStandardNodeMaterial,
   type Object3D,
   PlaneGeometry,
   PointLight,
@@ -16,14 +13,17 @@ import {
   type Texture,
   Vector3,
 } from 'three/webgpu'
-import { color, float, max, mx_fractal_noise_float, smoothstep, step, uniform, uv, vec2, vec3 } from 'three/tsl'
+import { cameraPosition, color, cos, exp, float, max, mix, positionWorld, reflect, smoothstep, step, texture, uniform, uv, vec2, vec3 } from 'three/tsl'
 import { type Atmosphere, ESCALATION, TIMELINE } from '../anomaly/escalation.ts'
 import { addMesh, clamp01, loft, type Ring, smooth, type SurfaceLibrary } from '../broadcast/kit.ts'
 import { createDoorIntruder } from '../broadcast/models/characters.ts'
+import { createDropGeometry, createDropMaterial } from '../broadcast/models/phenomena.ts'
 import { createFacelessFigure, createPedestrian, TURNING_PEDESTRIAN } from '../broadcast/models/people.ts'
 import type { ZombieFactory } from '../broadcast/models/zombie.ts'
 import { createFatalScenes } from './fatalScenes.ts'
+import { createNoiseVolume } from './noiseVolume.ts'
 import { DOOR, ROOM, WINDOW } from './room.ts'
+import { createWindowBreak } from './windowBreak.ts'
 
 const HAUNTING = {
   /** 侵入者の足元の Z。廊下の奥からプレイヤーの目の前まで */
@@ -46,7 +46,6 @@ const HAUNTING = {
   lungeGlare: 1,
   /** 窓の外にいる間、窓際を照らす強さ */
   windowGlare: 0.35,
-  shards: 110,
   /** 窓に張り付く人物。原点の高さと、離れて立つ位置・顔を押し付ける位置の Z */
   peeperX: WINDOW.x + 0.11,
   peeperY: 0.1,
@@ -66,6 +65,9 @@ const HAUNTING = {
   /** 天井から水滴が落ちる位置（X, Z）と、水溜まりが広がりきった大きさ（m） */
   leakAt: [0.12, -1.02],
   puddleSize: [1.9, 1.35],
+  /** 水面に落ちた水滴が跳ねる粒の数と、跳ねている秒数 */
+  splash: 9,
+  splashSeconds: 0.32,
   /** 影が立ち上がる位置（TV の手前）と、覆いかぶさる位置 */
   shadowFrom: -1.62,
   shadowTo: -0.45,
@@ -112,46 +114,63 @@ function createShadowFigure(): Group {
   return figure
 }
 
-function random01(n: number): number {
-  const v = Math.sin(n * 127.1) * 43758.5453
-  return v - Math.floor(v)
+/** at の時刻ごとに1段ずつ広がる、ひびの進み（0〜1） */
+function crackLevel(at: readonly number[], t: number): number {
+  return at.reduce((sum, start) => sum + smooth(start, start + 0.09, t), 0) / at.length
 }
 
-/** 割れて部屋の内側へ飛び散る窓ガラス。経過秒だけから全片の位置を決める。 */
-function createShards(): { mesh: InstancedMesh; scatter(seconds: number, brightness: number): void } {
-  const geometry = new BufferGeometry()
-  geometry.setAttribute('position', new Float32BufferAttribute([-0.05, -0.04, 0, 0.055, -0.02, 0, -0.01, 0.06, 0], 3))
-  const material = new MeshBasicNodeMaterial({ color: 0x6f8ba6, transparent: true, opacity: 0.34, side: DoubleSide, depthWrite: false })
-  const mesh = new InstancedMesh(geometry, material, HAUNTING.shards)
-  mesh.frustumCulled = false
-  const piece = new Group()
-  return {
-    mesh,
-    scatter(seconds, brightness) {
-      material.opacity = 0.34 * brightness
-      for (let i = 0; i < HAUNTING.shards; i++) {
-        const r = (k: number): number => random01(i * 7 + k)
-        const y = WINDOW.y + (r(1) - 0.5) * WINDOW.height + (r(2) * 1.6 - 0.2) * seconds - 4.9 * seconds ** 2
-        const landed = y < 0.01
-        // 床に落ちた片は、そこで止める
-        const flight = landed ? Math.min(seconds, 0.45 + r(3) * 0.25) : seconds
-        piece.position.set(
-          Math.min(WINDOW.x + (r(4) - 0.5) * WINDOW.width + (r(5) - 0.6) * 1.6 * flight, ROOM.width / 2 - 0.03),
-          Math.max(y, 0.01),
-          ROOM.backZ + 0.05 + (0.6 + r(6) * 2.6) * flight,
-        )
-        piece.rotation.set(landed ? Math.PI / 2 : r(3) * 6 + flight * 9 * r(1), landed ? 0 : r(2) * 6 + flight * 7, r(4) * 6)
-        piece.scale.setScalar(0.2 + r(5) ** 2 * 0.8)
-        piece.updateMatrix()
-        mesh.setMatrixAt(i, piece.matrix)
-      }
-      mesh.instanceMatrix.needsUpdate = true
-    },
-  }
+/**
+ * 床に広がる黒い水溜まり。水面に TV の画面が映り、水滴が落ちるたびに波紋で揺れる。
+ * pool は広がり（0〜1）、ripple は水滴が落ちてからの秒数、lit は TV が映っているか
+ */
+function createPuddle(screen: Mesh<PlaneGeometry>, picture: Texture) {
+  const noiseAt = createNoiseVolume()
+  const [pool, ripple, lit] = [uniform(0), uniform(0), uniform(1)]
+  const [leakX, leakZ] = HAUNTING.leakAt
+  const at = uv()
+  const wave = noiseAt(vec3(at.x.mul(4), at.y.mul(3), 9), 4).mul(0.17)
+  /** 縁からの深さ。内側が正 */
+  const depth = pool.sub(at.sub(0.5).length().mul(2).add(wave))
+  const away = positionWorld.xz.sub(vec2(leakX, leakZ))
+  const far = away.length().max(0.001)
+  const outward = away.div(far)
+  // 表面張力で丸く盛り上がった縁と、中心から広がる波紋と、わずかな揺らぎ
+  const brim = exp(depth.sub(0.02).div(0.035).pow(2).negate()).mul(0.55)
+  const front = ripple.mul(0.55)
+  const ring = cos(far.sub(front).mul(95)).mul(exp(far.sub(front).abs().mul(-13))).mul(exp(ripple.mul(-1.7))).mul(0.16)
+  const swell = noiseAt(vec3(positionWorld.xz.mul(5), ripple.mul(0.4)), 2).mul(0.03)
+  const tilt = outward.mul(brim.add(ring)).add(swell)
+  const normal = vec3(tilt.x, 1, tilt.y).normalize()
+  const sight = positionWorld.sub(cameraPosition).normalize()
+  const bounced = reflect(sight, normal)
+  const { width, height } = screen.geometry.parameters
+  const { x, y, z } = screen.position
+  const hit = positionWorld.add(bounced.mul(positionWorld.z.sub(z).div(bounced.z.min(-0.05).negate())))
+  const seen = vec2(hit.x.sub(x).div(width).add(0.5), hit.y.sub(y).div(height).add(0.5))
+  const within = smoothstep(0.52, 0.48, seen.x.sub(0.5).abs()).mul(smoothstep(0.52, 0.48, seen.y.sub(0.5).abs()))
+  const mirrored = texture(picture, vec2(seen.x, seen.y.oneMinus()).clamp(0, 1)).level(float(2.4)).rgb
+  const fresnel = sight.dot(normal).negate().clamp(0, 1).oneMinus().pow(4).mul(0.9).add(0.07)
+  const material = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false })
+  material.colorNode = mirrored.mul(within).mul(fresnel).mul(lit).add(color(0x020203))
+  // 水の外側では、床が湿って暗くなる
+  const wet = smoothstep(0, 0.035, depth).mul(0.95)
+  material.opacityNode = max(wet, smoothstep(-0.13, 0.02, depth).mul(0.5)).mul(smoothstep(0, 0.1, pool))
+  const mesh = new Mesh(new PlaneGeometry(...HAUNTING.puddleSize), material)
+  mesh.rotation.x = -Math.PI / 2
+  mesh.position.set(leakX, 0.004, leakZ)
+  mesh.raycast = () => {}
+  return { mesh, pool, ripple, lit }
 }
 
-/** 自室に現れる怪異と、侵食で壁に広がる染み。wallpaper は部屋の壁紙の絵。 */
-export function createHaunting(scene: Scene, library: SurfaceLibrary, createZombie: ZombieFactory, wallpaper: Texture): Haunting {
+/** 自室に現れる怪異と、侵食で壁に広がる染み。wallpaper は部屋の壁紙の絵、screen と picture は TV の画面とその映像。 */
+export function createHaunting(
+  scene: Scene,
+  library: SurfaceLibrary,
+  createZombie: ZombieFactory,
+  wallpaper: Texture,
+  screen: Mesh<PlaneGeometry>,
+  picture: Texture,
+): Haunting {
   const intruder = createZombie(library)
   // 玄関から入ってくる男。外部モデルが無いときは、窓の侵入者が代わりに入ってくる
   const doorIntruder = createDoorIntruder()
@@ -162,8 +181,8 @@ export function createHaunting(scene: Scene, library: SurfaceLibrary, createZomb
     })
   }
   if (doorIntruder) scene.add(doorIntruder.object)
-  const shards = createShards()
-  scene.add(shards.mesh)
+  const windowBreak = createWindowBreak()
+  scene.add(windowBreak.object)
   const shadow = createShadowFigure()
   const glare = new PointLight(HAUNTING.glareColor, 0, 3.5, 2)
   // ANM-07 で振り向いた人物と同じ姿。玄関の影と、窓に張り付く人物を兼ねる
@@ -182,11 +201,8 @@ export function createHaunting(scene: Scene, library: SurfaceLibrary, createZomb
     const { object } = intruder
     const { tumble, standAt, tumbleTurns } = HAUNTING
     const broken = t >= line.shatter
-    setPresent(shards.mesh, broken)
-    if (broken) {
-      shards.mesh.position.y = 0
-      shards.scatter(t - line.shatter, brightness)
-    }
+    // 叩くたびにひびが伸びるが、破られるまでは広がりきらない
+    windowBreak.update(crackLevel(line.bangs, t) * 0.7, broken ? t - line.shatter : null, brightness)
 
     const rise = smooth(line.rise, line.stand, t)
     const aware = smooth(line.aware, line.aware + 0.22, t)
@@ -262,58 +278,78 @@ export function createHaunting(scene: Scene, library: SurfaceLibrary, createZomb
       // ガラスに触れると潰れ、叩くたびに目と口が窪んでいく
       pale.setFace(smooth(line.press, line.shatter, t), smooth(line.press - 0.2, line.press, t) * (1 - enter))
     }
-    const broken = t >= line.shatter
-    setPresent(shards.mesh, broken)
-    if (broken) {
-      shards.mesh.position.y = 0
-      shards.scatter(t - line.shatter, brightness)
-    }
+    windowBreak.update(crackLevel(line.cracks, t), t >= line.shatter ? t - line.shatter : null, brightness)
     // 顔の高さから照らし、体は暗がりに沈める
     glare.intensity = paleGlare * smooth(line.appear, line.press, t)
     glare.position.set(WINDOW.x - 0.1, WINDOW.y + 0.3, ROOM.backZ + 0.3 + enter * 0.75)
   }
 
   // TV の裏の壁から滲み出し、下へ垂れる黒い染み
+  const noiseAt = createNoiseVolume()
   const spread = uniform(0)
   const at = uv()
-  const blot = mx_fractal_noise_float(vec3(at.x.mul(5), at.y.mul(1.6), 3), 5).mul(0.5).add(0.5)
-  const fromEdge = at.sub(0.5).length().mul(0.55)
-  const cover = blot.add(fromEdge)
+  // 所々の細い筋だけ、模様を下へずらして、垂れた跡にする
+  const run = smoothstep(0.12, 0.62, noiseAt(vec3(at.x.mul(38), at.y.mul(0.5), 7), 2)).mul(spread.mul(0.17).add(0.03))
+  const blot = noiseAt(vec3(at.x.mul(5), at.y.add(run).mul(1.6), 3), 5).mul(0.5).add(0.5)
+  const cover = blot.add(at.sub(0.5).length().mul(0.55))
   const stainMaterial = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false })
-  stainMaterial.colorNode = color(0x050303)
   const threshold = float(1.15).sub(spread.mul(1.05))
+  // 液の溜まった所は黒く、その先は壁紙が湿って薄く透ける
+  const soaked = smoothstep(threshold, threshold.add(0.045), cover)
+  const damp = smoothstep(threshold.sub(0.075), threshold.add(0.02), cover)
+  stainMaterial.colorNode = mix(color(0x0b0605), color(0x030202), soaked)
   // 窓の開口部には染みを広げない
   const fromWindow = at.mul(vec2(ROOM.width, ROOM.height)).sub(vec2(WINDOW.x + ROOM.width / 2, WINDOW.y)).abs()
   const onWall = max(step(WINDOW.width / 2, fromWindow.x), step(WINDOW.height / 2, fromWindow.y))
-  stainMaterial.opacityNode = smoothstep(threshold, threshold.add(0.16), cover).mul(0.92).mul(onWall)
+  stainMaterial.opacityNode = max(damp.mul(0.5), soaked.mul(blot.mul(0.12).add(0.86))).mul(onWall)
   const stain = new Mesh(new PlaneGeometry(ROOM.width, ROOM.height), stainMaterial)
   stain.position.set(0, ROOM.height / 2, ROOM.backZ + 0.005)
   scene.add(stain)
 
   // 天井から落ちる水滴と、床に広がる黒い水溜まり。TV へのクリックは遮らない
-  const pool = uniform(0)
-  const poolMaterial = new MeshStandardNodeMaterial({ color: 0x020203, roughness: 0.06, transparent: true, depthWrite: false })
-  const wave = mx_fractal_noise_float(vec3(at.x.mul(4), at.y.mul(3), 9), 4).mul(0.16)
-  const poolEdge = at.sub(0.5).length().mul(2).add(wave)
-  poolMaterial.opacityNode = smoothstep(pool, pool.sub(0.07), poolEdge).mul(0.94).mul(smoothstep(0, 0.1, pool))
   const [leakX, leakZ] = HAUNTING.leakAt
-  const puddle = new Mesh(new PlaneGeometry(...HAUNTING.puddleSize), poolMaterial)
-  puddle.rotation.x = -Math.PI / 2
-  puddle.position.set(leakX, 0.004, leakZ)
-  puddle.raycast = () => {}
-  const drop = new Mesh(new SphereGeometry(0.006, 10, 8), new MeshBasicNodeMaterial({ color: 0x9fb2c8 }))
-  drop.scale.y = 3.2
-  drop.raycast = () => {}
-  scene.add(puddle, drop)
+  const puddle = createPuddle(screen, picture)
+  const [dropShape, dropSurface] = [createDropGeometry(), createDropMaterial(0.6)]
+  const drop = new Mesh(dropShape, dropSurface)
+  const splash = new InstancedMesh(dropShape, dropSurface, HAUNTING.splash)
+  for (const mesh of [drop, splash]) {
+    // 天井の水滴は準備の画角に入らないので、画角の外でも描いて、シェーダーを先に作らせる
+    mesh.frustumCulled = false
+    mesh.raycast = () => {}
+  }
+  scene.add(puddle.mesh, drop, splash)
+  const placed = new Matrix4()
+
+  /** t は水滴の1巡の中の秒数。落ちて、水面で跳ね、波紋が広がる */
+  const updateLeak = (leak: number, t: number, lit: boolean): void => {
+    const { dripEvery, dripFall } = ESCALATION
+    puddle.mesh.visible = leak > 0
+    puddle.pool.value = leak * 0.8
+    puddle.ripple.value = t < dripFall ? t + dripEvery - dripFall : t - dripFall
+    puddle.lit.value = lit ? 1 : 0
+    const falling = t / dripFall
+    drop.visible = leak > 0 && falling < 1
+    drop.position.set(leakX, ROOM.height * (1 - falling ** 2), leakZ)
+    drop.scale.set(0.0062, 0.0062 * (1 + falling * 2.2), 0.0062)
+    const age = t - dripFall
+    // 跳ねていない間は、消さずに大きさを 0 にする。初めて跳ねる瞬間に止まらないよう、準備の撮影に含めるため
+    splash.visible = leak > 0
+    if (!splash.visible) return
+    const leaping = age >= 0 && age < HAUNTING.splashSeconds
+    for (let i = 0; i < HAUNTING.splash; i++) {
+      const turn = (i / HAUNTING.splash) * Math.PI * 2 + (i % 3) * 0.2
+      const speed = 0.28 + ((i * 0.37) % 1) * 0.2
+      const height = (0.95 + ((i * 0.61) % 1) * 0.6) * age - 4.9 * age ** 2
+      const size = !leaping || height < 0 ? 0 : 0.0021 + ((i * 0.53) % 1) * 0.0016
+      placed.makeScale(size, size, size).setPosition(leakX + Math.cos(turn) * speed * age, 0.006 + height, leakZ + Math.sin(turn) * speed * age)
+      splash.setMatrixAt(i, placed)
+    }
+    splash.instanceMatrix.needsUpdate = true
+  }
 
   return {
     update(atmosphere, elapsedSeconds, camera) {
-      const { leak } = atmosphere
-      pool.value = leak * 0.8
-      puddle.visible = leak > 0
-      const falling = (elapsedSeconds % ESCALATION.dripEvery) / ESCALATION.dripFall
-      drop.visible = leak > 0 && falling < 1
-      drop.position.set(leakX, ROOM.height * (1 - falling ** 2), leakZ)
+      updateLeak(atmosphere.leak, elapsedSeconds % ESCALATION.dripEvery, atmosphere.crash === null)
 
       spread.value = atmosphere.stain
       stain.visible = atmosphere.stain > 0 && atmosphere.crash === null
@@ -324,7 +360,7 @@ export function createHaunting(scene: Scene, library: SurfaceLibrary, createZomb
       setPresent(intruder.object, (approach !== null && !doorIntruder) || breakIn !== null)
       if (doorIntruder) setPresent(doorIntruder.object, approach !== null)
       if (breakIn === null) {
-        setPresent(shards.mesh, false)
+        windowBreak.update(0, null, 1)
         glare.intensity = approach === null ? 0 : HAUNTING.glareIntensity
         glare.position.set(-0.35, 0.95, -0.1)
       } else {

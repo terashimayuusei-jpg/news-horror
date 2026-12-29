@@ -120,7 +120,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     cancel.signal,
   )
   const tv = createTv(scene, program.texture, program.handprint, room.surfaces)
-  const haunting = createHaunting(scene, program.library, createZombie, room.surfaces.wallpaper)
+  const haunting = createHaunting(scene, program.library, createZombie, room.surfaces.wallpaper, tv.screen, program.texture)
   if (PROFILING) await markLoad('自室の怪異・結末 生成')
   const sound = createSoundManager()
 
@@ -214,6 +214,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     { yaw: 0, scene: { shadow: 0.5, stain: 1, leak: 1 } },
     { yaw: 0, scene: { breakIn: TIMELINE.windowIntruder.aware } },
     { yaw: ESCALATION.windowView.yaw, scene: { peeper: TIMELINE.windowPeeper.press } },
+    { yaw: ESCALATION.windowView.yaw, scene: { paleFace: TIMELINE.windowFace.cracks[2] } },
     { yaw: ESCALATION.windowView.yaw, scene: { paleFace: TIMELINE.windowFace.shatter } },
     { yaw: 0, scene: { staged: { ending: 'wallEyes', seconds: TIMELINE.wallEyes.stare } } },
     { yaw: ESCALATION.behindYaw, pitch: 0.27, scene: { door: 1, staged: { ending: 'signWorker', seconds: TIMELINE.signWorker.swing } } },

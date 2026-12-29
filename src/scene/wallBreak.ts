@@ -41,10 +41,10 @@ export interface WallBreak {
   update(cracks: number, light: number, seconds: number | null): void
 }
 
-type Point = readonly [number, number]
+export type Point = readonly [number, number]
 
 /** 凸多角形を、直線の片側（n・p <= d）で切り取る。 */
-function clip(polygon: readonly Point[], nx: number, ny: number, d: number): Point[] {
+export function clip(polygon: readonly Point[], nx: number, ny: number, d: number): Point[] {
   const result: Point[] = []
   for (const [i, a] of polygon.entries()) {
     const b = polygon[(i + 1) % polygon.length]

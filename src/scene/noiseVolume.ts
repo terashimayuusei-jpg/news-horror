@@ -54,15 +54,69 @@ function bakeVolume(): Data3DTexture {
   return volume
 }
 
+/** 煙の瘤の模様。1辺の升目の数と、焼く細かさ */
+const [PUFF_CELLS, PUFF_SIZE] = [4, 64]
+
+/** 継ぎ目なく繰り返す、丸い瘤が寄り集まった模様（0〜1。瘤の頂ほど大きく、谷ほど小さい）。 */
+function bakePuffs(): Data3DTexture {
+  const random = createRandom(62)
+  const total = new Float32Array(PUFF_SIZE ** 3)
+  // 大きな瘤の上に、小さな瘤を重ねる
+  for (const [cells, weight] of [[PUFF_CELLS, 0.62], [PUFF_CELLS * 2, 0.26], [PUFF_CELLS * 4, 0.12]] as const) {
+    const centers = Float32Array.from({ length: cells ** 3 * 3 }, random)
+    const wrap = (i: number): number => (i + cells) % cells
+    for (let z = 0, voxel = 0; z < PUFF_SIZE; z++) {
+      for (let y = 0; y < PUFF_SIZE; y++) {
+        for (let x = 0; x < PUFF_SIZE; x++, voxel++) {
+          const [px, py, pz] = [((x + 0.5) / PUFF_SIZE) * cells, ((y + 0.5) / PUFF_SIZE) * cells, ((z + 0.5) / PUFF_SIZE) * cells]
+          const [cx, cy, cz] = [Math.floor(px), Math.floor(py), Math.floor(pz)]
+          let nearest = 9
+          for (let k = cz - 1; k <= cz + 1; k++) {
+            for (let j = cy - 1; j <= cy + 1; j++) {
+              for (let i = cx - 1; i <= cx + 1; i++) {
+                const at = (wrap(i) + wrap(j) * cells + wrap(k) * cells ** 2) * 3
+                const distance = (i + centers[at] - px) ** 2 + (j + centers[at + 1] - py) ** 2 + (k + centers[at + 2] - pz) ** 2
+                if (distance < nearest) nearest = distance
+              }
+            }
+          }
+          total[voxel] += Math.max(1 - nearest, 0) * weight
+        }
+      }
+    }
+  }
+  const texture = new Data3DTexture(Uint8Array.from(total, (value) => value * 255), PUFF_SIZE, PUFF_SIZE, PUFF_SIZE)
+  texture.format = RedFormat
+  texture.minFilter = LinearFilter
+  texture.magFilter = LinearFilter
+  texture.wrapS = RepeatWrapping
+  texture.wrapT = RepeatWrapping
+  texture.wrapR = RepeatWrapping
+  texture.unpackAlignment = 1
+  texture.needsUpdate = true
+  return texture
+}
+
+let puffs: Data3DTexture | null = null
+
+/** at の位置の、煙の瘤の高さ（0〜1）。1 進むごとに、大きな瘤が1つ並ぶ */
+export function createPuffVolume(): (at: Node<'vec3'>) => Node<'float'> {
+  const volume = (puffs ??= bake('煙の瘤', bakePuffs))
+  return (at) => texture3D(volume, at.div(PUFF_CELLS)).level(float(0)).r
+}
+
 /** at の位置のノイズを、細かさを2倍ずつ変えて octaves 回重ねた値 */
 export type NoiseVolume = (at: Node<'vec3'>, octaves: number) => Node<'float'>
+
+/** 焼いたノイズ。番組と自室で使い回す */
+let shared: Data3DTexture | null = null
 
 /**
  * mx_fractal_noise_float の代わりに、焼いたノイズを octaves 回重ねる関数を作る。
  * 画面いっぱいに映る物は、毎フレーム計算すると重いため、こちらを使う
  */
 export function createNoiseVolume(): NoiseVolume {
-  const volume = bake('立体のノイズ', bakeVolume)
+  const volume = (shared ??= bake('立体のノイズ', bakeVolume))
   return (at, octaves) => {
     let total: Node<'float'> = float(0)
     for (let i = 0; i < octaves; i++) {

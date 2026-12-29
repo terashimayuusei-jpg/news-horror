@@ -18,7 +18,7 @@ import {
   type Texture,
   TorusGeometry,
 } from 'three/webgpu'
-import { color, float, mix, rotate, step, texture, uniform, uv, vec2 } from 'three/tsl'
+import { float, mix, rotate, step, texture, uniform, uv, vec2 } from 'three/tsl'
 import { QUALITY } from '../broadcast/broadcastConfig.ts'
 import { addMesh, mergeStatic } from '../broadcast/kit.ts'
 import { ROOM } from './room.ts'
@@ -48,7 +48,7 @@ const TV_LIGHT = {
 export interface Tv {
   /** 筐体・画面・スピーカー。照明は含まない */
   object: Group
-  screen: Mesh
+  screen: Mesh<PlaneGeometry>
   speakers: readonly Group[]
   /** 画面の一部でも、カメラに映っているか */
   isInView(camera: PerspectiveCamera): boolean
@@ -65,6 +65,8 @@ const PRINTS = [
 ] as const
 /** 手形の大きさ（m） */
 const PRINT_SIZE = [0.17, 0.255] as const
+/** 手形の絵の縮小段階（映る大きさに合わせる）と、縁の照り・液の膜の明るさ */
+const [PRINT_LEVEL, PRINT_SHEEN, PRINT_FILM] = [1.8, 0.55, 0.02]
 
 /** picture は番組の完成映像（broadcast/program.ts の出力）、handprint は手形の一枚絵。 */
 export function createTv(scene: Scene, picture: Texture, handprint: Texture, { plastic, metal }: RoomSurfaces): Tv {
@@ -105,13 +107,15 @@ export function createTv(scene: Scene, picture: Texture, handprint: Texture, { p
   // RenderTarget は左上が原点のため、V を反転して貼る
   const screenMaterial = new MeshBasicNodeMaterial({ fog: false })
   // 手形は別の板にせず画面の材質に重ね、クリック判定を遮らないようにする
-  const grime = uniform(0)
+  const [grime, lit] = [uniform(0), uniform(1)]
   let shown: Node<'vec3'> = texture(picture, uv().flipY()).rgb
   for (const { x, y, roll, mirror } of PRINTS) {
     const at = uv().sub(vec2(x, y)).mul(vec2(TV.screenWidth, TV.screenHeight))
     const local = rotate(at, float(-roll)).div(vec2(PRINT_SIZE[0] * mirror, PRINT_SIZE[1])).add(0.5)
     const inside = step(0, local.x).mul(step(local.x, 1)).mul(step(0, local.y)).mul(step(local.y, 1))
-    shown = mix(shown, color(0x040304), texture(handprint, local).level(float(0)).a.mul(inside).mul(grime).mul(0.88))
+    const print = texture(handprint, local).level(float(PRINT_LEVEL))
+    // 黒いだけだと夜景に紛れるので、画面の光が液の縁で散って、うっすら光る
+    shown = mix(shown, print.rgb.mul(PRINT_SHEEN).add(PRINT_FILM).mul(lit), print.a.mul(inside).mul(grime).mul(0.92))
   }
   screenMaterial.colorNode = shown
   const screen = new Mesh(new PlaneGeometry(TV.screenWidth, TV.screenHeight), screenMaterial)
@@ -175,6 +179,7 @@ export function createTv(scene: Scene, picture: Texture, handprint: Texture, { p
     },
     update(elapsedSeconds, power, handprints) {
       grime.value = handprints
+      lit.value = power
       pilot.color.copy(power > 0 ? lampOn : lampOff)
       const flicker =
         power * (1 + TV_LIGHT.flicker * Math.sin(elapsedSeconds * 5.3) * Math.sin(elapsedSeconds * 1.7))
