@@ -26,8 +26,6 @@ export interface CityOptions {
   depth: number
   /** 建物の高さの倍率。1 で住宅混じりの市街地 */
   scale: number
-  /** 奥の看板を隠さないよう、屋上に物を足さない場所（X, Z） */
-  bare?: readonly [number, number]
 }
 
 const BLOCK = 21
@@ -35,7 +33,7 @@ const ROAD_EVERY = 3
 
 /** 夜の市街地。-Z 方向へ広がり、手前ほど低い。窓明かり・街灯・車列・航空障害灯つき。 */
 export function createCity(library: SurfaceLibrary, options: CityOptions): City {
-  const { seed, depth, scale, bare } = options
+  const { seed, depth, scale } = options
   const random = createRandom(seed)
   // 屋上の設備だけの乱数。建物の並びは random で決まるので、ここを変えても動かない
   const detail = createRandom(seed + 300)
@@ -84,7 +82,6 @@ export function createCity(library: SurfaceLibrary, options: CityOptions): City 
         roofs.push(worldBox(1.4, 1.2, 1.1, 4).translate(px - w * 0.35 + i * 2, height + 1.2, pz + d * 0.25))
       }
       if (height > 52) beacons.push(new Vector3(px - w / 2, height + 2, pz + d / 2), new Vector3(px + w / 2, height + 2, pz + d / 2))
-      if (bare && Math.hypot(px - bare[0], pz - bare[1]) < BLOCK / 2) continue
       // 塔屋の笠・立ち上がりの壁・給水塔・アンテナ・配管
       roofs.push(worldBox(w * 0.38, 0.3, d * 0.34, 4).translate(px + w * 0.15, height + 3.7, pz - d * 0.1))
       for (const s of [-1, 1]) {

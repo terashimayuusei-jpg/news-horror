@@ -41,50 +41,6 @@ function extruded(outline: readonly (readonly [number, number])[], depth: number
   return projectUv(new ExtrudeGeometry(shape, { depth, bevelEnabled: false }).translate(0, 0, -depth / 2), tile)
 }
 
-/** 屋上の天体望遠鏡。原点は架台の足元。 */
-export function createTelescope(library: SurfaceLibrary): Group {
-  const telescope = new Group()
-  const white = library.material('paintedMetal', 0xd9dde0, 0.1)
-  const dark = library.material('paintedMetal', 0x2a2e33, 0.5)
-  addMesh(telescope, new CylinderGeometry(0.13, 0.17, 1.3, 32), white, [0, 0.65, 0])
-  addMesh(telescope, new CylinderGeometry(0.17, 0.17, 0.1, 32), dark, [0, 1.33, 0])
-  // 台座のボルトと、配線の箱
-  addMesh(telescope, new CylinderGeometry(0.27, 0.27, 0.03, 32), dark, [0, 0.015, 0])
-  for (let i = 0; i < 6; i++) addMesh(telescope, new CylinderGeometry(0.018, 0.018, 0.03, 6), white, [Math.cos(i * 1.047) * 0.22, 0.04, Math.sin(i * 1.047) * 0.22])
-  addMesh(telescope, roundedBox([0.13, 0.2, 0.08], 0.01), dark, [0, 0.95, 0.17])
-  // 赤道儀と釣り合いおもり
-  const mount = new Group()
-  mount.position.y = 1.5
-  mount.rotation.z = -0.35
-  addMesh(mount, worldBox(0.2, 0.32, 0.22), dark)
-  addRod(mount, [0, 0, 0], [-0.5, -0.1, 0], 0.02, dark)
-  addMesh(mount, new CylinderGeometry(0.09, 0.09, 0.12, 24), dark, [-0.42, -0.085, 0], [0, 0, Math.PI / 2])
-  telescope.add(mount)
-  // 鏡筒は左上の夜空へ向ける
-  const tube = new Group()
-  tube.position.set(0.12, 1.76, 0)
-  tube.rotation.set(-0.35, 0, 0.62)
-  addMesh(tube, new CylinderGeometry(0.135, 0.135, 1.25, 40), white, [0, 0.15, 0])
-  addMesh(tube, new CylinderGeometry(0.158, 0.158, 0.3, 40, 1, true), dark, [0, 0.9, 0])
-  addMesh(tube, new CylinderGeometry(0.1, 0.135, 0.12, 40), dark, [0, -0.53, 0])
-  addMesh(tube, new CylinderGeometry(0.035, 0.035, 0.2, 20), dark, [0, -0.68, 0])
-  addMesh(tube, new CylinderGeometry(0.03, 0.03, 0.5, 20), dark, [-0.12, 0.05, 0.14])
-  for (const y of [-0.2, 0.45]) {
-    addMesh(tube, new CylinderGeometry(0.146, 0.146, 0.05, 40, 1, true), dark, [0, y, 0])
-    addMesh(tube, worldBox(0.05, 0.05, 0.05), dark, [0.155, y, 0])
-    // ファインダーの脚
-    addMesh(tube, worldBox(0.02, 0.03, 0.06), dark, [-0.085, y * 0.45 + 0.02, 0.12], [0, 0.7, 0])
-  }
-  // 架台との合わせ板・鏡筒の継ぎ目・ピントのつまみ・ファインダーの対物側
-  addMesh(tube, worldBox(0.03, 0.8, 0.07), dark, [0.15, 0.12, 0])
-  for (const y of [-0.46, 0.74]) addMesh(tube, new CylinderGeometry(0.1375, 0.1375, 0.012, 40, 1, true), dark, [0, y, 0])
-  addMesh(tube, new CylinderGeometry(0.018, 0.018, 0.17, 16), dark, [0, -0.6, 0.02], [0, 0, Math.PI / 2])
-  addMesh(tube, new CylinderGeometry(0.038, 0.034, 0.12, 20), white, [-0.12, 0.33, 0.14])
-  addMesh(tube, new CylinderGeometry(0.024, 0.024, 0.05, 16), white, [-0.12, -0.22, 0.14])
-  telescope.add(tube)
-  return telescope
-}
-
 /** 自分が住むアパート。正面は +Z、原点は正面下端の中央。自室は 2 階の左から2つ目。 */
 export const OWN_WINDOW = { x: -1.15, y: 4.45, width: 0.74, height: 1.2 } as const
 

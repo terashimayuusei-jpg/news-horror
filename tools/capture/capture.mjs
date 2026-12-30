@@ -74,7 +74,7 @@ const capture = {
         // 決まったニュースや結末だけを撮るときは、その現場と、部屋の TV に映す見本のニュースの現場だけを準備する
         const near = '[...[...NEWS, ...LIGHT_NEWS].filter(({ id }) => new URLSearchParams(location.search).get("only").split(",").concat("NRM-24").includes(id)).map(({ scene }) => scene)].includes(news.scene)'
         const chosen = !groups.every((group) => ['news', 'ending'].includes(group)) ? sized : patch(
-          patch(sized, '...[...NEWS, ...LIGHT_NEWS].map((news) => ({ news, effects: {} })),', `...[...NEWS, ...LIGHT_NEWS].filter((news) => ${near}).map((news) => ({ news, effects: {} })),`),
+          patch(sized, '...[...NEWS, ...LIGHT_NEWS, FINALE, { ...FINALE, ...FINALE_TARGET }].map((news) => ({ news, effects: {} })),', `...[...NEWS, ...LIGHT_NEWS].filter((news) => ${near}).map((news) => ({ news, effects: {} })),`),
           'return news ? [{ news, effects: effectsOf(anomaly) }] : []', `return news && ${near} ? [{ news, effects: effectsOf(anomaly) }] : []`)
         return patch(
           chosen,

@@ -83,8 +83,6 @@ function viewOf(base: Readonly<GameState>, slot: Slot, slotSeconds: number, anom
 const newsSlot = (content: NewsContent, anomaly: Anomaly | null = null, presented = true): ScriptSlot => ({ kind: 'news', content, presented, seconds: 60, pageSeconds: 7, anomalies: anomaly ? [anomaly] : [] })
 const commentarySlot = (content: CommentaryContent): ScriptSlot => ({ kind: 'commentary', content, seconds: 60, pageSeconds: 7, anomalies: [] })
 
-const framingOf = ({ scene, shot }: NewsContent): string => (shot ? `${scene}/${shot}` : scene)
-
 function createScenarios(group: BenchmarkGroup, base: Readonly<GameState>): Scenario[] {
   const { warmup, frames, step, effectSeconds } = BENCHMARK
   const steady = (name: string, camera: DebugCamera, slot: Slot, start: number, anomaly: Anomaly | null = null): Scenario => ({
@@ -97,7 +95,7 @@ function createScenarios(group: BenchmarkGroup, base: Readonly<GameState>): Scen
   })
   switch (group) {
     case 'relay': {
-      const framings = new Map(NEWS.map((news) => [framingOf(news), news]))
+      const framings = new Map(NEWS.map((news) => [news.scene, news]))
       return [
         ...[...framings].flatMap(([name, news]) => CAMERA_INDEXES.map((camera) => steady(`中継 ${name} ${camera + 1}カメ`, camera, newsSlot(news), 10))),
         ...[...framings].map(([name, news]) => steady(`映像と字幕 ${name}`, CAMERA_INDEXES[0], newsSlot(news, null, false), 10)),
@@ -122,7 +120,7 @@ function createScenarios(group: BenchmarkGroup, base: Readonly<GameState>): Scen
       return ANOMALIES.filter(({ target }) => target === 'video').flatMap((anomaly) => {
         const news = NEWS.find(anomaly.fits)
         if (!news) return []
-        return CAMERA_INDEXES.map((camera) => steady(`${anomaly.id} ${framingOf(news)} ${camera + 1}カメ`, camera, newsSlot(news, anomaly), 10, anomaly))
+        return CAMERA_INDEXES.map((camera) => steady(`${anomaly.id} ${news.scene} ${camera + 1}カメ`, camera, newsSlot(news, anomaly), 10, anomaly))
       })
     case 'ending': {
       const fatal = ANOMALIES.flatMap((anomaly) => (anomaly.outcome.kind === 'player_fatal' ? [{ ending: anomaly.outcome.ending as Ending, anomaly }] : []))

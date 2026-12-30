@@ -639,11 +639,11 @@ export interface LanternRow {
 }
 
 /** 通りに吊るした提灯。同じ文字の物どうしを1回で描く。phase は揺れるタイミングのずれ。 */
-export function createLanterns(library: SurfaceLibrary, places: readonly { at: Vec3; turn: number; label: number; phase: number }[]): LanternRow {
+export function createLanterns(library: SurfaceLibrary, places: readonly { at: Vec3; turn: number; label: number; phase: number }[], labels: readonly string[] = LANTERN_LABELS): LanternRow {
   const object = markDynamic(new Group())
-  const batches = LANTERN_LABELS.map((_, label) => {
-    const members = places.filter((place) => place.label % LANTERN_LABELS.length === label)
-    const model = createLantern(library, label)
+  const batches = labels.map((text, label) => {
+    const members = places.filter((place) => place.label % labels.length === label)
+    const model = createLantern(library, text)
     mergeStatic(model)
     const meshes = model.children.flatMap((part) => {
       if (!(part instanceof Mesh)) return []
@@ -674,47 +674,47 @@ export function createLanterns(library: SurfaceLibrary, places: readonly { at: V
 }
 
 const LANTERN_LABELS = ['歳末', '大売出', '祝'] as const
-const lanternPictures = new WeakMap<SurfaceLibrary, Texture[]>()
+const lanternPictures = new WeakMap<SurfaceLibrary, Map<string, Texture>>()
 
 /** 赤提灯。原点は吊り元。 */
-function createLantern(library: SurfaceLibrary, label: number): Group {
-  let pictures = lanternPictures.get(library)
-  if (!pictures) {
-    pictures = LANTERN_LABELS.map((text, i) =>
-      createPicture(512, 512, 40 + i, (ctx, w, h, random) => {
-        const g = ctx.createLinearGradient(0, 0, 0, h)
-        g.addColorStop(0, '#8a1509')
-        g.addColorStop(0.5, '#ff5a30')
-        g.addColorStop(1, '#8a1509')
-        ctx.fillStyle = g
-        ctx.fillRect(0, 0, w, h)
-        // 和紙の繊維
-        for (let k = 0; k < 900; k++) {
-          ctx.strokeStyle = `rgba(255, 214, 170, ${random() * 0.2})`
-          ctx.lineWidth = 1
-          const x = random() * w
-          const y = random() * h
-          ctx.beginPath()
-          ctx.moveTo(x, y)
-          ctx.lineTo(x + (random() - 0.5) * 50, y + (random() - 0.5) * 14)
-          ctx.stroke()
-        }
-        ctx.fillStyle = '#1a0504'
-        ctx.textAlign = 'center'
-        ctx.textBaseline = 'middle'
-        const chars = [...text]
-        const step = Math.min(150, 380 / chars.length)
-        ctx.font = `900 ${step * 0.92}px ${MINCHO_FONT}`
-        for (const cx of [128, 384]) {
-          chars.forEach((char, k) => ctx.fillText(char, cx, h / 2 + (k - (chars.length - 1) / 2) * step))
-        }
-        for (let y = 0; y < h; y += 26) {
-          ctx.fillStyle = 'rgba(60, 6, 2, 0.6)'
-          ctx.fillRect(0, y, w, 4)
-        }
-      }),
-    )
-    lanternPictures.set(library, pictures)
+function createLantern(library: SurfaceLibrary, text: string): Group {
+  const pictures = lanternPictures.get(library) ?? new Map<string, Texture>()
+  lanternPictures.set(library, pictures)
+  let picture = pictures.get(text)
+  if (!picture) {
+    picture = createPicture(512, 512, 40 + Math.max(0, (LANTERN_LABELS as readonly string[]).indexOf(text)), (ctx, w, h, random) => {
+      const g = ctx.createLinearGradient(0, 0, 0, h)
+      g.addColorStop(0, '#8a1509')
+      g.addColorStop(0.5, '#ff5a30')
+      g.addColorStop(1, '#8a1509')
+      ctx.fillStyle = g
+      ctx.fillRect(0, 0, w, h)
+      // 和紙の繊維
+      for (let k = 0; k < 900; k++) {
+        ctx.strokeStyle = `rgba(255, 214, 170, ${random() * 0.2})`
+        ctx.lineWidth = 1
+        const x = random() * w
+        const y = random() * h
+        ctx.beginPath()
+        ctx.moveTo(x, y)
+        ctx.lineTo(x + (random() - 0.5) * 50, y + (random() - 0.5) * 14)
+        ctx.stroke()
+      }
+      ctx.fillStyle = '#1a0504'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      const chars = [...text]
+      const step = Math.min(150, 380 / chars.length)
+      ctx.font = `900 ${step * 0.92}px ${MINCHO_FONT}`
+      for (const cx of [128, 384]) {
+        chars.forEach((char, k) => ctx.fillText(char, cx, h / 2 + (k - (chars.length - 1) / 2) * step))
+      }
+      for (let y = 0; y < h; y += 26) {
+        ctx.fillStyle = 'rgba(60, 6, 2, 0.6)'
+        ctx.fillRect(0, y, w, 4)
+      }
+    })
+    pictures.set(text, picture)
   }
   const lantern = new Group()
   const profile = Array.from({ length: 53 }, (_, i) => {
@@ -722,7 +722,7 @@ function createLantern(library: SurfaceLibrary, label: number): Group {
     const bulge = Math.sin(Math.PI * (0.12 + t * 0.76))
     return new Vector2(0.075 + bulge * 0.12 + Math.abs(Math.sin(t * Math.PI * 13)) * 0.006, -0.56 + t * 0.48)
   })
-  const paper = glow(0xffffff, 2.6, pictures[label % pictures.length])
+  const paper = glow(0xffffff, 2.6, picture)
   paper.roughness = 0.8
   const shade = addMesh(lantern, new LatheGeometry(profile, 28), paper)
   shade.castShadow = false

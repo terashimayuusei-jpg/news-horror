@@ -93,10 +93,7 @@ export const SOUND = {
 /** 中継現場ごとの空気の音。中心の高さ（Hz）と、大きさの倍率。 */
 const FIELD_AMBIENCE: Readonly<Record<SceneId, readonly [frequency: number, level: number]>> = {
   cityNight: [420, 0.7],
-  office: [380, 0.7],
-  shoppingStreet: [2600, 0.8],
   residential: [2300, 0.9],
-  park: [600, 0.5],
   cabbageField: [1500, 0.7],
   library: [240, 0.35],
   highland: [780, 0.85],
@@ -137,6 +134,12 @@ const FIELD_AMBIENCE: Readonly<Record<SceneId, readonly [frequency: number, leve
   catHome: [900, 0.5],
   stargazing: [480, 0.6],
   jubilee: [360, 0.4],
+  popupStore: [700, 0.6],
+  fishShop: [900, 0.7],
+  liveHouse: [260, 1],
+  policeBox: [560, 0.6],
+  bakeryShop: [640, 0.6],
+  ramenFair: [820, 0.8],
 }
 
 /** 声に聞こえるための母音の共鳴（Hz）。あ・い・う・え・お */

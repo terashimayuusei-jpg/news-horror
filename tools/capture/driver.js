@@ -195,7 +195,7 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
     },
     /** 中継の全構図 × 3カメラ */
     async relay() {
-      const framings = new Map(NEWS.map((news) => [news.shot ? `${news.scene}-${news.shot}` : news.scene, news]))
+      const framings = new Map(NEWS.map((news) => [news.scene, news]))
       for (const [name, news] of framings) {
         for (const camera of [0, 1, 2]) {
           setCut(camera)
@@ -205,7 +205,7 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
     },
     /** 映像と字幕だけの画面で、全構図・差し込み映像・小物の異変 */
     async footage() {
-      const framings = new Map(NEWS.map((news) => [news.shot ? `${news.scene}-${news.shot}` : news.scene, news]))
+      const framings = new Map(NEWS.map((news) => [news.scene, news]))
       for (const [name, news] of framings) {
         for (const camera of [0, 1, 2]) {
           setCut(camera)

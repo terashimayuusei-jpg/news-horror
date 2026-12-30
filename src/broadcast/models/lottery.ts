@@ -201,8 +201,8 @@ export function createPrizeShelf(library: SurfaceLibrary): Group {
   return shelf
 }
 
-/** 角を絞った布を掛けた、横に長い机。原点は床で、天面の高さは height。 */
-export function createClothedTable(library: SurfaceLibrary, [w, height, d]: Vec3): Group {
+/** 角を絞った布を掛けた、横に長い机。原点は床で、天面の高さは height。notice は、正面に下げる紙の文字。 */
+export function createClothedTable(library: SurfaceLibrary, [w, height, d]: Vec3, notice: string | null = null): Group {
   const table = new Group()
   const cloth = library.material('cloth', 0xa01c22)
   addMesh(table, roundedBox([w, 0.03, d], 0.012, 0.9), cloth, [0, height - 0.015, 0])
@@ -212,10 +212,11 @@ export function createClothedTable(library: SurfaceLibrary, [w, height, d]: Vec3
     return [x, v * (height - 0.02), d / 2 + (1 - v) * (0.03 + 0.03 * Math.sin(x * 11 + fold(x * 2, 1) * 2)) - 0.004]
   }), cloth)
   for (const s of [-1, 1]) addMesh(table, worldBox(0.02, height - 0.02, d, 0.9), cloth, [s * (w / 2 - 0.01), (height - 0.02) / 2, 0])
+  if (notice === null) return table
   const banner = createPicture(1400, 260, 48, (ctx, pw, ph) => {
     ctx.fillStyle = '#d8ceb0'
     ctx.fillRect(0, 0, pw, ph)
-    write(ctx, '1回 抽選券 1枚', 150, pw / 2, ph * 0.54, '#8a1616')
+    write(ctx, notice, 150, pw / 2, ph * 0.54, '#8a1616')
   })
   addMesh(table, new PlaneGeometry(1.1, 0.204), printed(banner), [-0.1, height - 0.2, d / 2 + 0.085], [-0.05, 0, 0])
   return table

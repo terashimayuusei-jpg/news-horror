@@ -25,11 +25,12 @@ import {
   TorusGeometry,
   Vector3,
 } from 'three/webgpu'
-import { createRelief, pipe, projectUv, roundedBox, sheet } from '../scene/shapes.ts'
+import { createRelief, pipe, projectUv, roundedBox, sheet, turned } from '../scene/shapes.ts'
 import { uniform } from 'three/tsl'
 import { ANOMALY_TIMING, QUALITY } from './broadcastConfig.ts'
 import { addSky, baseScene, boundsOf, type FieldScene, place, track } from './fieldKit.ts'
 import { addCable, addMesh, CAMERA_INDEXES, type CameraIndex, type CameraSet, createSpot, FieldCamera, freezeShadows, glow, markDynamic, mergeStatic, smooth, type SurfaceLibrary, type Vec3, worldBox } from './kit.ts'
+import { createBakeryFront, createBakeryOven, createBreadShelf } from './models/bakeryShop.ts'
 import { createBuriedHead, createInterviewee, type IntervieweeId, type IntervieweeModel, SHELF_PALLOR } from './models/characters.ts'
 import { createClinicDesk, createClinicRoom, createExamBed, createLightBox, createNeckStethoscope, createPartition, createStethoscope, LIGHT_BOX } from './models/clinic.ts'
 import { addTethers, BALLOON, type BalloonLook, createHotAirBalloon, createInflator } from './models/balloons.ts'
@@ -46,6 +47,7 @@ import { createDrapedFigure, windFolds } from './models/drapedFigure.ts'
 import { createEyeballs } from './models/eyeballs.ts'
 import { createCabbageField, createCabbageHead, createGreenhouse, createKeiTruck, createMountains, createReporterMic, createSingleCabbage, createTreeLine } from './models/farm.ts'
 import { createFingers } from './models/fingers.ts'
+import { createFishShop } from './models/fishShop.ts'
 import { createFlock, type FlockStage } from './models/flock.ts'
 import { createFogGlass } from './models/fogWriting.ts'
 import { createFoldedMan, FOLDED } from './models/foldedMan.ts'
@@ -56,20 +58,24 @@ import { CAN, createCanopy, createFuelCans, createKeroseneDispenser, createPetro
 import { createBalloonLight, createBridge, createGantry, createPlatform as createStationPlatform, createRevetment, createRiverWater, createWaterGauge, createWorkTruck, TRACK_GAP } from './models/infrastructure.ts'
 import { createDoorCamera, createIntercom, INTERCOM } from './models/intercom.ts'
 import { createHamletGround, createJizoRow, createLivingJizo, createSnowyFarmhouse, createStonePost, createStrawHat, hamletLevel, JIZO } from './models/jizo.ts'
+import { createBread, createLettering, createPlushBears, createRamenBowls } from './models/goods.ts'
 import { createKeyShop, KEY_SHOP } from './models/keyShop.ts'
 import { createDiningTable, createKitchen, createQuakingCupboard, createShakenGlass, CUPBOARD } from './models/kitchen.ts'
 import { createBookCart, createCeilingPanel, createNightNotice, createPottedPlant, createReadingTable, createShelfRow, SHELF, type ShelfGap } from './models/library.ts'
 import { createBareTree, createBrokenBench, createGrassTufts, createMemorial, createParkFence, createStraw } from './models/park.ts'
 import { createDryingRail, createHumidifier, createHygrometer, createKettlePot, createKotatsu, createLivingRoom, createLowShelf, createStove, HUMIDIFIER_TOP, PANES } from './models/livingRoom.ts'
+import { createLiveCrowd, createLiveStage, createSinger, LIVE } from './models/liveHouse.ts'
 import { createBallTray, createClothedTable, createFestiveCurtain, createLotteryDrum, createPrizeBoard, createPrizeShelf, DRUM } from './models/lottery.ts'
 import { createCatBoard, createCatHome } from './models/lostCat.ts'
 import { createMannequin } from './models/mannequin.ts'
 import { createDome, createObservingDesk, createReflector, createStarViews, STAR_MONITOR } from './models/observatory.ts'
 import { createAbandonedRoad, createHillside, createTunnelGate, createTunnelPortal, createTunnelSign, hillLevel } from './models/oldTunnel.ts'
 import { createBridgePost, createNewBridge, createOldBridge } from './models/oldBridge.ts'
-import { createPedestrian, TURNING_PEDESTRIAN } from './models/people.ts'
+import { createBystanders, createPedestrian, TURNING_PEDESTRIAN } from './models/people.ts'
 import { createMoon } from './models/moon.ts'
 import { createLensPrints, createMeteor, createMushroomCloud } from './models/phenomena.ts'
+import { createAwardFrame, createAwardTable, createPoliceBox, createStationFlag } from './models/policeBox.ts'
+import { createBearStage, createCheckout, createSoldOutShelf } from './models/popupStore.ts'
 import { cardFace, cardMaterial, createMailCart, createPigeonholes, createPostCounter, createSortingMachine } from './models/postOffice.ts'
 import { createDeckChair, createLookout, createShootingStars, createSkyCamera, createStarPicnic, createTownLights, lookoutLevel } from './models/stargazing.ts'
 import { createDrainHair, createFoamTube, createFrozenSink, createHouseBack, createIcicleRow, createIcyPail } from './models/plumbing.ts'
@@ -101,6 +107,7 @@ import {
   createWaders,
   type PropModel,
 } from './models/props.ts'
+import { createNoodleStation, createRamenStall } from './models/ramenFair.ts'
 import { createRailLine, createSignalPost } from './models/railMemorial.ts'
 import { createAsphaltRake, createExpressway, createFreshMat, createPaver, createRoadRoller, EXPRESSWAY } from './models/roadwork.ts'
 import { addHangingTowel, addPeg, createRooftop, createWickerBasket, DRYING } from './models/rooftop.ts'
@@ -867,7 +874,7 @@ export function createLotteryHall(library: SurfaceLibrary): FieldScene {
   scene.add(lanterns.object)
   place(scene, createPrizeShelf(library), [-0.1, 0, -1.85])
   place(scene, createPrizeBoard(library), [-1.72, 0, -1.15], 0.24)
-  place(scene, createClothedTable(library, [2.3, LOTTERY.drum[1], 0.9]), [0, 0, 0])
+  place(scene, createClothedTable(library, [2.3, LOTTERY.drum[1], 0.9], '1回 抽選券 1枚'), [0, 0, 0])
   addSun(scene, 0xfff0dc, 2.6, [4.5, 5.2, 8], [0, 0.8, -0.6], 4.5)
   createSpot(scene, 0xffe6c4, 14, [-1.2, 2.8, 1.8], [0, 0.9, -0.2], 0.8, 9)
 
@@ -3928,6 +3935,415 @@ export function createJubileeScene(library: SurfaceLibrary): FieldScene {
       else aimLamp(key, [-1, stage + 2.7, -2.6], [0.4, stage + 1.1, -6.4])
       key.intensity = [150, 50, 44][camera]
       ambient.intensity = [1.9, 1.5, 1.6][camera]
+      refreshShadows(`${camera}`)
+    },
+    dispose() {},
+  }
+  return field
+}
+
+// ---- 異変の起きないニュース（LIGHT_NEWS）の現場 ----
+
+/** 映像ごとの場所を、1つずつまとめて、映す所だけを見せられるようにする。灯は、場所の外に置く。 */
+function addSets(scene: Scene, sets: readonly [Group, Group, Group]): (camera: CameraIndex) => void {
+  for (const set of sets) {
+    mergeStatic(set)
+    scene.add(markDynamic(set))
+  }
+  return (camera) => {
+    for (const [i, set] of sets.entries()) set.visible = i === camera
+  }
+}
+
+/** DMY-01: 人気キャラクターの期間限定の店。大きなくまの前の行列・売り切れた棚・会計の台をつなぐ。 */
+export function createPopupStoreScene(library: SurfaceLibrary): FieldScene {
+  const scene = baseScene(0x2c2422, 0.004)
+  scene.add(new HemisphereLight(0xf0e4dc, 0x7c5c58, 1.7))
+  const addBear = createPlushBears()
+  const [hall, shelves, checkout] = [new Group(), new Group(), new Group()]
+  const wall = library.material('interior', 0xa88c88)
+  for (const [i, set] of [hall, shelves, checkout].entries()) {
+    addMesh(set, worldBox(9, 0.1, 9, 1.2), library.material('interior', 0xa09890, 0.2), [0, -0.05, 0.6])
+    addMesh(set, worldBox(9, 3.3, 0.1, 2.4), wall, [0, 1.65, i === 0 ? -3.1 : -0.9])
+    addMesh(set, worldBox(9, 0.1, 9, 2.4), library.material('interior', 0x9c9894), [0, 3.25, 0.6]).castShadow = false
+    for (const s of [-1, 1]) addMesh(set, worldBox(0.1, 3.3, 9, 2.4), wall, [s * 4.4, 1.65, 0.6])
+    for (const x of [-1.9, 1.1]) for (const z of [-1.2, 1.4]) place(set, createCeilingPanel(library, 1.2), [x, 3.18, z])
+  }
+  place(hall, createBearStage(library, addBear), [-0.7, 0, -3.04])
+  // 会計を待つ列と、列を区切る帯
+  hall.add(createBystanders(library, [[1.05, -1.7, 2.9, 0x5a6a80], [1.2, -0.8, 3.3, 0x8a5a4c], [1.62, -0.74, 3.0, 0x4c5c50], [1.35, 0.2, 3.1, 0x6a4a6a], [1.6, 1.1, 3.25, 0x44484e], [-2.7, -0.5, 2.6, 0x8a7a5c]]))
+  const post = brush(0.34, 0.6)
+  for (const z of [-1.9, -0.5, 0.9]) {
+    post(hall, new CylinderGeometry(0.02, 0.02, 0.9, 12), 0x8c9092, [0.62, 0.45, z])
+    post(hall, new CylinderGeometry(0.14, 0.16, 0.03, 28), 0x55595c, [0.62, 0.015, z])
+    if (z < 0.8) addMesh(hall, worldBox(0.006, 0.05, 1.4), library.material('cloth', 0x8c2c44), [0.62, 0.84, z + 0.7])
+  }
+  place(shelves, createSoldOutShelf(library, addBear), [0, 0, -0.5])
+  const side = createSoldOutShelf(library, addBear)
+  place(shelves, side, [-2.36, 0, -0.42], 0.2)
+  place(checkout, createCheckout(library), [0, 0, 0])
+  // 奥の棚に積んだ、箱と紙袋の束
+  const matte = brush(0.85)
+  for (const y of [1.35, 1.8, 2.25]) {
+    addMesh(checkout, roundedBox([3.4, 0.03, 0.34], 0.006, 0.9), library.material('wood', 0xb8946a), [-0.2, y, -0.68])
+    for (let i = 0; i < 9; i++) matte(checkout, roundedBox([0.28, 0.2 + ((i * 5) % 3) * 0.05, 0.22], 0.008), [0xa89a80, 0x9c3a50, 0xb0a494, 0xa8717c][(i * 3 + Math.round(y * 10)) % 4], [-1.7 + i * 0.36, y + 0.12 + ((i * 5) % 3) * 0.025, -0.68])
+  }
+  checkout.add(createBystanders(library, [[0.98, 0.95, 3.0, 0x5a6a80]]))
+  const show = addSets(scene, [hall, shelves, checkout])
+  const key = createSpot(scene, 0xfff0de, 40, [0, 3, 3], [0, 1, -2], 0.8, 14)
+  const views: CameraSet = [
+    new FieldCamera(46, [1.4, 1.62, 4.5], [-0.7, 1.5, -2.6], 0.6),
+    new FieldCamera(38, [0.55, 1.35, 2.5], [-0.2, 1.05, -0.5], 0.5),
+    new FieldCamera(38, [-0.75, 1.62, 2.5], [-0.35, 1.18, 0], 0.5),
+  ]
+  const refreshShadows = createShadowRefresh(scene)
+  const field: FieldScene = {
+    scene,
+    view: views[0],
+    exposure: 1,
+    saturation: 1,
+    update({ time, cut }) {
+      const { camera } = cut
+      field.view = views[camera]
+      field.view.update(time, cut.seconds)
+      show(camera)
+      if (camera === 0) aimLamp(key, [-2, 3.1, 3], [-0.6, 0.9, -2.2])
+      else aimLamp(key, [-1.4, 3, 2.8], [0, 0.9, -0.3])
+      key.intensity = [52, 30, 30][camera]
+      refreshShadows(`${camera}`)
+    },
+    dispose() {},
+  }
+  return field
+}
+
+/** DMY-02: 商店街の鮮魚店。店先の全景・氷に並んだ切り身・店主への取材をつなぐ。 */
+export function createFishShopScene(library: SurfaceLibrary): FieldScene {
+  const scene = baseScene(0x98a4b0, 0.006)
+  addSky(scene, 0x2f74c4, 0x86b4dc, 0.9).set({ day: 1 })
+  scene.add(new HemisphereLight(0xc4d4ec, 0x7a6a58, 1.5))
+  addSun(scene, 0xffe8c8, 2.6, [-5, 9, 10], [0, 0.8, 0], 7)
+  addMesh(scene, worldBox(40, 0.1, 24, 1.8), library.material('paving', 0x9c9890), [0, -0.05, 6]).castShadow = false
+  place(scene, createFishShop(library), [0, 0, 0])
+  // 2階と、両隣の店
+  addMesh(scene, worldBox(6.4, 3, 4, 2.6), library.material('plaster', 0xa8a294), [0, 5.2, -2.1])
+  for (const x of [-1.5, 1.5]) addMesh(scene, worldBox(1.4, 1.1, 0.06), library.material('paintedMetal', 0x4c5458, 0.4), [x, 5.2, -0.08])
+  for (const [x, name, sign, seed] of [[-6.4, '山田屋 乾物', '#4a3420', 751], [6.5, 'ふじ洋品店', '#2c4a3c', 752]] as const) place(scene, createShop(library, { width: 6, name, sign, lit: false, seed }), [x, 0, 0], -Math.PI / 2)
+  scene.add(createBystanders(library, [[1.75, 1.75, 3.3, 0x6a5a6c], [2.4, 1.9, 2.8, 0x4c5c6c]]))
+  const shoppers = scene.children[scene.children.length - 1]
+  markDynamic(shoppers)
+  const bulb = new PointLight(0xffc888, 15, 9, 1.5)
+  bulb.position.set(-0.3, 2, -0.9)
+  scene.add(bulb)
+  const dealer = addInterview(scene, library, 'fishDealer', [0.92, 0, 1.5], 0.38, [1.34, 1.2, 1.76], 0x2c4a6c)
+
+  const views: CameraSet = [
+    new FieldCamera(44, [2.6, 1.62, 7.2], [-0.2, 1.85, 0], 0.6),
+    new FieldCamera(36, [-0.35, 1.62, 2.7], [-0.85, 0.72, 0.2], 0.45),
+    new FieldCamera(38, [2.3, 1.46, 4], [-0.35, 1.42, 1.3], 0.7),
+  ]
+  // 話を聞く間だけ、カメラの側から顔を起こす
+  const fill = createSpot(scene, 0xfff0e0, 0, [2.6, 2.2, 4.4], [0.92, 1.5, 1.5], 0.3, 8)
+  const refreshShadows = createShadowRefresh(scene)
+  const field: FieldScene = {
+    scene,
+    view: views[0],
+    exposure: 0.95,
+    saturation: 1,
+    update({ time, cut }) {
+      const { camera } = cut
+      field.view = views[camera]
+      field.view.update(time, cut.seconds)
+      shoppers.visible = camera === 0
+      dealer.person.visible = camera === 2
+      fill.intensity = camera === 2 ? 26 : 0
+      dealer.update(time, camera === 2)
+      refreshShadows(`${camera}`)
+    },
+    dispose() {},
+  }
+  return field
+}
+
+/** DMY-04: 人気歌手の年末のライブ。客席の後ろからの全景・歌手の後ろから見た客席・客席の横から見た舞台をつなぐ。 */
+export function createLiveHouseScene(library: SurfaceLibrary): FieldScene {
+  const scene = baseScene(0x07060d, 0.014)
+  scene.add(new HemisphereLight(0x6a5ca8, 0x3a2030, 0.55))
+  const { stage, edge } = LIVE
+  const set = createLiveStage(library)
+  scene.add(set.object)
+  addMesh(scene, worldBox(50, 0.1, 50, 2), library.material('concrete', 0x2c2a32), [0, -0.05, 6]).castShadow = false
+  const random = createRandom(605)
+  const places: Vec3[] = []
+  for (let row = 0; row < 24; row++) for (let i = 0; i < 38; i++) {
+    const [x, z] = [(i - 18.5) * 0.68 + (row % 2) * 0.3 + (random() - 0.5) * 0.2, edge + 1.9 + row * 0.86 + (random() - 0.5) * 0.2]
+    // 花道の周りは空ける
+    if (Math.abs(x) < 1.6 && z < edge + 5.7) continue
+    // 後ろの席ほど高い
+    places.push([x, Math.max(0, z - 5) * 0.16, z])
+  }
+  const crowd = createLiveCrowd(places, 606)
+  scene.add(crowd.object)
+  const singer = createSinger()
+  singer.object.position.set(0, stage, edge + 3.9)
+  scene.add(singer.object)
+  const spot = createSpot(scene, 0xf0e0ff, 260, [-1.5, 9.4, edge - 1.5], [0, stage + 1.1, edge + 3.9], 0.24, 24)
+  const wash = new PointLight(0xc85cff, 60, 22, 1.5)
+  wash.position.set(0, 6, edge - 3)
+  scene.add(wash)
+
+  const views: CameraSet = [
+    new FieldCamera(38, [-1.2, 5.4, 15.4], [0.3, 4.3, edge - 4], 0.6),
+    new FieldCamera(42, [1.15, stage + 1.75, edge + 1.35], [0.1, stage + 1.35, edge + 5.5], 0.7),
+    new FieldCamera(34, [-7.2, 2.9, 1.7], [-0.4, stage + 1.25, edge + 2.6], 0.8),
+  ]
+  const field: FieldScene = {
+    scene,
+    view: views[0],
+    exposure: 1.15,
+    saturation: 1,
+    update({ time, cut }) {
+      field.view = views[cut.camera]
+      field.view.update(time, cut.seconds)
+      set.update(time)
+      crowd.update(time)
+      singer.update(time)
+      spot.intensity = cut.camera === 1 ? 420 : 260
+    },
+    dispose() {},
+  }
+  freezeShadows(scene)
+  return field
+}
+
+/** DMY-05: 迷子を交番へ送り届けた俳優の表彰。駅前の交番・表彰の会場の机・俳優への取材をつなぐ。 */
+export function createPoliceBoxScene(library: SurfaceLibrary): FieldScene {
+  const scene = baseScene(0x98a4b0, 0.005)
+  const ambient = new HemisphereLight(0xc4d4ec, 0x7a6c5c, 1.6)
+  scene.add(ambient)
+  const [square, hall] = [new Group(), new Group()]
+  const heaven = markDynamic(new Group())
+  addSky(heaven, 0x2f74c4, 0x86b4dc, 0.9).set({ day: 1 })
+  square.add(heaven)
+  addMesh(square, worldBox(70, 0.1, 40, 1.8), library.material('paving', 0xa09c94), [0, -0.05, -4]).castShadow = false
+  place(square, createPoliceBox(library), [0, 0, 0])
+  // 駅前のビルと並木
+  const facades = [createFacade(761, '#8a8478', 0, false), createFacade(762, '#6c7680', 0, true)].map((facade) => new MeshStandardNodeMaterial({ ...facade, emissive: 0x000000 }))
+  for (const [i, [x, z, w, h]] of ([[-15, -20, 14, 20], [0, -26, 13, 26], [14, -19, 12, 17], [-29, -28, 14, 28], [28, -30, 16, 30]] as const).entries()) addMesh(square, worldBox(w, h, 10, 26), facades[i % 2], [x, h / 2, z])
+  for (const [x, z, seed] of [[-5.4, -4.2, 763], [5.8, -5, 764], [9.6, -7, 765]] as const) place(square, createBareTree(library, seed, 6), [x, 0, z])
+  const patrol = createBicycle(library, 0xa8acae)
+  place(square, patrol, [2.75, 0, 0.5], 1.25)
+  const curb = library.material('concrete', 0x94908a)
+  addMesh(square, worldBox(26, 0.14, 0.2, 1.2), curb, [0, 0.05, 3.1])
+
+  // 警察署の一室
+  const room = 30
+  addMesh(hall, worldBox(9, 0.1, 8, 1.4), library.material('carpet', 0x5c6470), [room, -0.05, 0.6])
+  addMesh(hall, worldBox(9, 3, 0.1, 2.4), library.material('interior', 0xa49e90), [room, 1.5, -1.9])
+  for (const s of [-1, 1]) addMesh(hall, worldBox(0.1, 3, 8, 2.4), library.material('interior', 0xa49e90), [room + s * 4, 1.5, 0.6])
+  addMesh(hall, worldBox(9, 0.1, 8, 2.4), library.material('interior', 0x9c9a94), [room, 3, 0.6]).castShadow = false
+  for (const x of [-1.8, 1.2]) for (const z of [-0.6, 1.8]) place(hall, createCeilingPanel(library, 1.2), [room + x, 2.93, z])
+  place(hall, createGoldScreen(4), [room + 0.5, 0, -1.35])
+  place(hall, createStationFlag(), [room - 2.1, 2.5, -1.8])
+  place(hall, createAwardTable(library), [room - 1.2, 0, -0.55])
+  place(hall, createPottedPlant(library, createRandom(766)), [room + 2.7, 0, -1.2])
+  mergeStatic(square)
+  mergeStatic(hall)
+  scene.add(markDynamic(square), markDynamic(hall))
+
+  const actor = addInterview(scene, library, 'actor', [room + 0.9, 0, 0.45], -0.2, [room + 1.08, 1.2, 0.98], 0x24304a)
+  const award = createAwardFrame(library)
+  mergeStatic(award)
+  award.position.set(0, 0.13, 0.04)
+  award.rotation.x = -0.24
+  actor.held.add(award)
+
+  const sun = addSun(scene, 0xffecd0, 2.8, [7, 10, 9], [0, 0.8, 0], 8)
+  const key = createSpot(scene, 0xfff0dc, 0, [room - 0.6, 2.8, 3], [room, 1, -0.4], 0.8, 12)
+  const views: CameraSet = [
+    new FieldCamera(42, [2.7, 1.6, 7], [-0.2, 1.75, 0], 0.6),
+    new FieldCamera(36, [room - 0.3, 1.52, 2.3], [room - 1.05, 1.08, -0.55], 0.45),
+    new FieldCamera(38, [room + 0.02, 1.42, 3.05], [room + 0.24, 1.4, 0.25], 0.7),
+  ]
+  const refreshShadows = createShadowRefresh(scene)
+  const field: FieldScene = {
+    scene,
+    view: views[0],
+    exposure: 0.95,
+    saturation: 1,
+    update({ time, cut }) {
+      const { camera } = cut
+      field.view = views[camera]
+      field.view.update(time, cut.seconds)
+      square.visible = camera === 0
+      hall.visible = camera !== 0
+      actor.person.visible = camera === 2
+      actor.update(time, camera === 2)
+      sun.intensity = camera === 0 ? 3.6 : 0
+      key.intensity = camera === 0 ? 0 : 26
+      ambient.intensity = camera === 0 ? 2.4 : 1.5
+      refreshShadows(`${camera}`)
+    },
+    dispose() {},
+  }
+  return field
+}
+
+/** DMY-06: 行列のできるパン店。店の前の行列・新作の並ぶ棚・奥の窯をつなぐ。 */
+export function createBakeryScene(library: SurfaceLibrary): FieldScene {
+  const scene = baseScene(0x98a4b0, 0.006)
+  const ambient = new HemisphereLight(0xc4d0e4, 0x7c6450, 1.5)
+  scene.add(ambient)
+  const [street, shop, kitchen] = [new Group(), new Group(), new Group()]
+  const heaven = markDynamic(new Group())
+  addSky(heaven, 0x2f74c4, 0x9cbcd8, 0.9).set({ day: 1 })
+  street.add(heaven)
+  addMesh(street, worldBox(40, 0.1, 24, 1.8), library.material('paving', 0xa09a90), [0, -0.05, 6]).castShadow = false
+  place(street, createBakeryFront(library), [0, 0, 0])
+  for (const [x, name, sign, seed] of [[-5.9, '喫茶 すずらん', '#3c2c24', 771], [5.9, '高橋時計眼鏡', '#24405c', 772]] as const) place(street, createShop(library, { width: 6, name, sign, lit: false, seed }), [x, 0, -0.1], -Math.PI / 2)
+  street.add(createBystanders(library, [[1.42, 0.75, 3.1, 0x6a5a6c], [1.72, 1.45, -2.7, 0x4c5c6c], [2.35, 1.6, -1.9, 0x7a5444], [2.95, 1.5, -1.6, 0x4a5a48], [3.62, 1.62, -1.7, 0x5a4c60], [4.2, 1.5, -1.5, 0x46505c]]))
+
+  const bread = createBread(library)
+  for (const [set, tone] of [[shop, 0xb4946c], [kitchen, 0x9c9e98]] as const) {
+    addMesh(set, worldBox(9, 0.1, 8, 1.2), set === shop ? library.material('wood', 0x8c6444) : library.material('concrete', 0x7c7c78, 0.1), [0, -0.05, 1])
+    addMesh(set, worldBox(9, 3, 0.1, 2.4), library.material(set === shop ? 'brick' : 'interior', tone), [0, 1.5, -1.3])
+    for (const s of [-1, 1]) addMesh(set, worldBox(0.1, 3, 8, 2.4), library.material('interior', tone), [s * 3.6, 1.5, 1])
+    addMesh(set, worldBox(9, 0.1, 8, 2.4), library.material('interior', 0xa09a8c), [0, 3, 1]).castShadow = false
+  }
+  place(shop, createBreadShelf(library, bread), [0, 0, -0.2])
+  place(kitchen, createBakeryOven(library, bread), [0, 0, -0.05])
+  // 窯をのぞく職人の後ろ姿
+  const baker = createPedestrian(library, { coat: 0xa8a498, umbrella: false, detail: 48 })
+  baker.stand()
+  const white = brush(0.9)
+  white(baker.object, turned([[0.118, 0], [0.126, 0], [0.128, 0.09], [0.09, 0.125], [0, 0.13]], 32), 0xb0aca0, [0, 1.68, -0.005])
+  place(kitchen, baker.object, [-0.95, 0, 0.62], 2.85)
+  const show = addSets(scene, [street, shop, kitchen])
+  const sun = addSun(scene, 0xffe4bc, 2.8, [7, 9, 10], [0, 1, 0], 8)
+  const key = createSpot(scene, 0xffe0b4, 0, [-1.2, 2.8, 2.8], [0, 0.9, 0], 0.8, 12)
+  const heat = new PointLight(0xff7a30, 0, 5, 1.6)
+  heat.position.set(-0.2, 1.1, 0.75)
+  scene.add(heat)
+  // 日陰になる店先を、軒の下から起こす
+  const porch = new PointLight(0xffe0bc, 0, 9, 1.4)
+  porch.position.set(1.4, 2.1, 3.2)
+  scene.add(porch)
+  const views: CameraSet = [
+    new FieldCamera(44, [4.7, 1.62, 6.6], [0.1, 2, 0], 0.6),
+    new FieldCamera(38, [0.75, 1.72, 2.35], [-0.12, 1.12, -0.1], 0.5),
+    new FieldCamera(40, [0.9, 1.55, 3.9], [0.1, 1.22, 0], 0.6),
+  ]
+  const refreshShadows = createShadowRefresh(scene)
+  const field: FieldScene = {
+    scene,
+    view: views[0],
+    exposure: 0.95,
+    saturation: 1,
+    update({ time, cut }) {
+      const { camera } = cut
+      field.view = views[camera]
+      field.view.update(time, cut.seconds)
+      show(camera)
+      sun.intensity = camera === 0 ? 3.6 : 0
+      porch.intensity = camera === 0 ? 14 : 0
+      key.intensity = [0, 26, 24][camera]
+      heat.intensity = camera === 2 ? 6 + Math.sin(time * 3.1) * 0.4 : 0
+      ambient.intensity = [2.3, 1.2, 1.15][camera]
+      refreshShadows(`${camera}`)
+    },
+    dispose() {},
+  }
+  return field
+}
+
+/** DMY-08: 夕方の広場で開かれた、ラーメンの祭り。店の並ぶ会場・湯気の立つ大鍋・台に並んだ丼をつなぐ。 */
+export function createRamenFair(library: SurfaceLibrary): FieldScene {
+  const scene = baseScene(0x4c4a60, 0.01)
+  const ambient = new HemisphereLight(0x98a0c8, 0x6a5040, 1.3)
+  scene.add(ambient)
+  const [plaza, station, counter] = [new Group(), new Group(), new Group()]
+  const heaven = markDynamic(new Group())
+  addSky(heaven, 0x1c2a50, 0xc07c60, 0.8)
+  plaza.add(heaven)
+  addMesh(plaza, worldBox(70, 0.1, 60, 1.8), library.material('paving', 0x94908a), [0, -0.05, -10]).castShadow = false
+  const stalls = [
+    ['札幌 みそラーメン', '濃厚みそ', '#7a2a18'], ['喜多方 しょうゆ', '昔ながらの味', '#24344c'], ['博多 とんこつ', '細めん 硬さ自由', '#6c1c1c'],
+    ['函館 塩ラーメン', '澄んだ塩味', '#24504c'], ['尾道 しょうゆ', '背あぶ入り', '#5a3c18'], ['熊本 とんこつ', '焦がしにんにく', '#3c2c4c'],
+  ] as const
+  for (const [i, [title, soup, tint]] of stalls.entries()) {
+    const back = i < 4
+    place(plaza, createRamenStall(library, { title, soup, tint, seed: 780 + i }), back ? [-6.3 + i * 4, 0, -5.4] : [-7.6 + (i - 4) * 0.3, 0, -1.4 + (i - 4) * 4], back ? 0 : Math.PI / 2 - 0.1)
+  }
+  const party: [number, number, number, number][] = []
+  const random = createRandom(790)
+  const coats = [0x4c5c6c, 0x7a5444, 0x4a5a48, 0x6a5a6c, 0x3c4048, 0x8a7a5c, 0x5a3c44]
+  for (let i = 0; i < 15; i++) {
+    const lane = i % 3
+    party.push([-2.5 + lane * 4 + (random() - 0.5) * 0.5, -4.3 + Math.floor(i / 3) * 0.86 + random() * 0.3, Math.PI + (random() - 0.5) * 0.7, coats[i % coats.length]])
+  }
+  plaza.add(createBystanders(library, party))
+  // 会場の入口に渡した、横断幕
+  addMesh(plaza, sheet(40, 3, [1, 1], 1, (u, v) => [(u - 0.5) * 7.4 - 0.9, 3.75 + v * 0.84 - 0.16 * Math.sin(u * Math.PI), -3.2 + 0.03 * Math.sin(u * 26)]), new MeshStandardNodeMaterial({ map: createLettering([7.4, 0.84], '#7a1c18', '#b8b09a', ['ご当地ラーメン祭り']), roughness: 0.85, side: DoubleSide }))
+  for (const x of [-4.65, 2.85]) addMesh(plaza, new CylinderGeometry(0.045, 0.05, 4.8, 12), library.material('paintedMetal', 0x8a8e90, 0.5), [x, 2.4, -3.2])
+  const facades = [createFacade(791, '#5a5650', 0.36, false), createFacade(792, '#4c5662', 0.42, true)].map((facade) => new MeshStandardNodeMaterial({ ...facade, emissive: 0xffffff, emissiveIntensity: 1.2 }))
+  for (const [i, [x, z, w, h]] of ([[-17, -34, 14, 20], [-2, -40, 15, 28], [14, -36, 13, 22], [30, -44, 16, 32], [-34, -42, 16, 30]] as const).entries()) addMesh(plaza, worldBox(w, h, 10, 26), facades[i % 2], [x, h / 2, z])
+
+  // 店の中: 麺をゆでる台と、奥の幕
+  for (const set of [station, counter]) {
+    addMesh(set, worldBox(8, 0.1, 6, 1.6), library.material('paving', 0x7c7872), [0, -0.05, 0.6])
+    addMesh(set, sheet(50, 4, [6, 2.8], 1.2, (u, v) => [(u - 0.5) * 6, v * 2.8, -1.25 + 0.03 * Math.sin(u * 60)]), library.material('canvas', 0x7a3428))
+  }
+  place(station, createNoodleStation(library), [0, 0, 0])
+  const steam = createSmoke([1.15, 1.35], 4, 0xb4b2aa, 0.5)
+  steam.position.set(-0.35, 1.16, 0)
+  station.add(steam)
+  // 仕上がった丼を並べた台
+  addMesh(counter, roundedBox([4.4, 0.05, 0.8], 0.012, 0.9), library.material('wood', 0xa07c54), [0, 0.88, 0])
+  addMesh(counter, worldBox(4.3, 0.84, 0.7, 1), library.material('wood', 0x5a3c28), [0, 0.42, 0])
+  const serve = createRamenBowls()
+  for (let i = 0; i < 5; i++) {
+    const bowl = serve()
+    bowl.position.set(-1.05 + i * 0.44, 0.905, 0.12 - (i % 2) * 0.05)
+    bowl.rotation.y = 0.5 + i * 0.35
+    counter.add(bowl)
+  }
+  const matte = brush(0.8)
+  matte(counter, turned([[0, 0], [0.05, 0], [0.055, 0.12], [0.048, 0.12], [0.044, 0.01], [0, 0.01]], 24), 0x6a2018, [1.22, 0.905, -0.1])
+  for (let i = 0; i < 12; i++) matte(counter, new CylinderGeometry(0.0035, 0.0045, 0.22, 6), 0xa88a5c, [1.22 + Math.sin(i * 2.4) * 0.028, 1.02, -0.1 + Math.cos(i * 2.4) * 0.028], [Math.cos(i * 2.4) * 0.16, 0, -Math.sin(i * 2.4) * 0.16])
+  const veil = createSmoke([2.4, 0.7], 2, 0xb4b2aa, 0.34)
+  veil.position.set(-0.2, 1.02, -0.1)
+  counter.add(veil)
+  const show = addSets(scene, [plaza, station, counter])
+
+  const lanterns = createLanterns(library, Array.from({ length: 18 }, (_, i) => ({ at: [-7.4 + (i % 9) * 1.7, 3.3 - Math.sin(((i % 9) / 8) * Math.PI) * 0.3, i < 9 ? -4.4 : -1.2] as Vec3, turn: i * 1.3, label: i, phase: i * 0.9 })), ['らーめん', '歓迎', '祭'])
+  scene.add(lanterns.object)
+  const key = createSpot(scene, 0xffd8a8, 60, [0, 5, 2], [-1, 1, -4], 0.8, 22)
+  const glowing = new PointLight(0xffb468, 24, 12, 1.5)
+  glowing.position.set(-1.5, 2.6, -3.6)
+  scene.add(glowing)
+  const views: CameraSet = [
+    new FieldCamera(46, [1, 2.05, 5.4], [-1, 2.25, -5], 0.6),
+    new FieldCamera(38, [0.45, 1.85, 2.1], [-0.25, 1.24, -0.1], 0.5),
+    new FieldCamera(36, [-1.75, 1.55, 1.35], [-0.72, 0.97, 0.05], 0.5),
+  ]
+  const refreshShadows = createShadowRefresh(scene)
+  const field: FieldScene = {
+    scene,
+    view: views[0],
+    exposure: 1.05,
+    saturation: 1,
+    update({ time, cut }) {
+      const { camera } = cut
+      field.view = views[camera]
+      field.view.update(time, cut.seconds)
+      show(camera)
+      lanterns.object.visible = camera === 0
+      lanterns.sway(time * 0.7)
+      if (camera === 0) aimLamp(key, [2.5, 6, 3.5], [-1, 0.9, -4.6])
+      else aimLamp(key, [-1.3, 2.7, 2.2], [0, 0.95, 0])
+      key.intensity = [90, 24, 24][camera]
+      glowing.intensity = camera === 0 ? 24 : 0
+      ambient.intensity = [1.35, 1.1, 1.1][camera]
       refreshShadows(`${camera}`)
     },
     dispose() {},

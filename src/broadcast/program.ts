@@ -371,7 +371,7 @@ export function createBroadcastProgram(
   /** 中継現場を写す準備をする。 */
   const cueField = (field: FieldScene, frame: NewsFrame, time: number, cut: Cut, pose: AnchorPose): FieldScene => {
     const { reporter, crewLights } = onSet()
-    field.update({ time, cut, effectSeconds: frame.effectSeconds, shot: frame.news.shot ?? null, effect: frame.effects.video ?? null, broadcastSeconds: frame.broadcastSeconds })
+    field.update({ time, cut, effectSeconds: frame.effectSeconds, effect: frame.effects.video ?? null, broadcastSeconds: frame.broadcastSeconds })
     tearing.value = frame.effects.video === 'handprints' ? handprintNoise(frame.effectSeconds) : 0
     tearSeed.value = Math.floor(time * 13) % 89
     const crewLight = crewLights.get(frame.news.scene)
@@ -575,14 +575,17 @@ export function createBroadcastProgram(
     renderer.setRenderTarget(null)
   }
 
-  // 初めて映る瞬間に止まらないよう、全構図・全カメラを一度ずつ撮影しておく。差し込み映像は、その日の分だけを別に準備する。
+  // 初めて映る瞬間に止まらないよう、全現場・全カメラを一度ずつ撮影しておく。差し込み映像は、その日の分だけを別に準備する。
   // 固定した影に異変の物体が焼き付かないよう、各シーンは異変のない状態から撮る
   const sceneIds = [...new Set(items.map(({ news }) => news.scene))]
-  /** 1つのニュースだけで使う取材現場は、流す日にだけ作る。ほかの現場は、毎日のように使うので、初めに作る */
-  const permanentIds = sceneIds.filter((id) => id === items[0].news.scene || items.every(({ news }) => news.scene !== id || !news.cuts))
+  /**
+   * 取材現場は、流す日にだけ作る。初めに作っておくのは、先頭のニュースの現場（スタジオの準備でも使う）と、
+   * cuts のない緊急ニュースの現場（三日目は作る物が多く、間に合わなくなる）
+   */
+  const permanentIds = sceneIds.filter((id) => id === items[0].news.scene || items.some(({ news }) => news.scene === id && !news.cuts))
   const firstLive = sceneIds.flatMap((id) => items.find(({ news }) => news.scene === id && news.caption.kind === 'live') ?? [])
-  // 構図（現場と shot の組）ごとに、2カメ・3カメからも撮る
-  const framings = new Map(items.map(({ news }) => [`${news.scene}/${news.shot ?? ''}`, news]))
+  // 現場ごとに、2カメ・3カメからも撮る
+  const framings = new Map(items.map(({ news }) => [news.scene, news]))
   const plain = { effects: {}, lookalike: false, studio: false }
   const takes: readonly Take[] = [
     ...[...framings.values()].flatMap((news) => CAMERA_INDEXES.map((camera) => ({ ...plain, news, camera }))),

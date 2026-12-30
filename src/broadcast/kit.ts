@@ -429,7 +429,6 @@ export function relaySecondsOf({ id, cuts }: CutSource, presented: boolean, page
  * 枠の経過時間から決まるカット割り。スタジオの全画面 → そのニュース専用の絵（差し込み映像の1種目）→ 中継の順に始まる。
  * presented が false（キャスターの出ないニュース）なら、スタジオは映らない。
  * ニュースごとに決まった並びで、同じカメラも差し込み映像も続かない。用意した差し込み映像は、必ず1度ずつ見せる。
- * 差し込み映像が1種なら短いニュースなので、カットを短くし、差し込みは最初の1度きりにする。
  * 異変の手がかりにならないよう、異変の有無や時刻は渡さない。
  * cuts を書いたニュースは、原稿の1文（pageSeconds）ごとに、決めた映像へ替わる。スタジオは、最初の1文の途中（CAMERA.directedLead）まで映る。
  */
@@ -443,7 +442,6 @@ export function cutAt({ id, inserts: footage, cuts }: CutSource, slotSeconds: nu
     return shot === 'insert' ? { studio: false, camera: 0, seconds: seconds - lead, insert: 0 } : { studio: false, camera: shot, seconds: seconds - lead, insert: null }
   }
   const { random, lengthIn } = createCutDice(id)
-  const short = footage.length === 1
   let camera: CameraIndex = 0
   const lead = lengthIn(CAMERA.leadSeconds)
   const onAirAt = presented ? lead : 0
@@ -452,10 +450,10 @@ export function cutAt({ id, inserts: footage, cuts }: CutSource, slotSeconds: nu
   if (slotSeconds < start) return { studio: false, camera, seconds: slotSeconds - onAirAt, insert: 0 }
   let inserts = 1
   for (;;) {
-    const length = lengthIn(short ? CAMERA.shortCutSeconds : CAMERA.cutSeconds)
+    const length = lengthIn(CAMERA.cutSeconds)
     if (slotSeconds < start + length) return { studio: false, camera, seconds: slotSeconds - start, insert: null }
     start += length
-    if (inserts < footage.length || (!short && random() < CAMERA.insertChance)) {
+    if (inserts < footage.length || random() < CAMERA.insertChance) {
       const insertLength = lengthIn(CAMERA.insertSeconds)
       if (slotSeconds < start + insertLength) return { studio: false, camera, seconds: slotSeconds - start, insert: inserts }
       start += insertLength

@@ -19,7 +19,7 @@ import { createBroadcastProgram } from './broadcast/program.ts'
 import { DETAIL_LAYER, loadCharacters } from './broadcast/models/characters.ts'
 import { loadZombieFactory } from './broadcast/models/zombie.ts'
 import type { BroadcastFrame, CanvasPoint, Signal } from './broadcast/tvCanvas.ts'
-import { FINALE_TARGET } from './broadcast/interruptions.ts'
+import { FINALE, FINALE_TARGET } from './broadcast/interruptions.ts'
 import { assertOwnPictures, LIGHT_NEWS, NEWS, type NewsContent } from './broadcast/newsFeed.ts'
 import type { BenchmarkGroup, GameView } from './core/benchmark.ts'
 import { createGame, GAME, isScripted, type Slot } from './core/gameState.ts'
@@ -126,7 +126,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
   const program = createBroadcastProgram(
     renderer,
     [
-      ...[...NEWS, ...LIGHT_NEWS].map((news) => ({ news, effects: {} })),
+      ...[...NEWS, ...LIGHT_NEWS, FINALE, { ...FINALE, ...FINALE_TARGET }].map((news) => ({ news, effects: {} })),
       ...ANOMALIES.flatMap((anomaly) => {
         const news = NEWS.find(anomaly.fits)
         return news ? [{ news, effects: effectsOf(anomaly) }] : []

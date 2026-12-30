@@ -12,7 +12,6 @@ import {
 } from 'three/webgpu'
 import { color, float, fract, mix, mx_cell_noise_float, mx_fractal_noise_float, positionLocal, smoothstep, time as timeNode, uniform, vec3 } from 'three/tsl'
 import type { Cut, FieldCamera, Vec3 } from './kit.ts'
-import type { ShotId } from './newsFeed.ts'
 import type { TvEffect } from './tvCanvas.ts'
 
 export interface FieldState {
@@ -20,13 +19,12 @@ export interface FieldState {
   cut: Cut
   /** 今の異変が現れてからの秒数 */
   effectSeconds: number
-  shot: ShotId | null
   effect: TvEffect | null
   /** 番組が始まってからの秒数。街頭時計を画面右上の時刻に合わせる */
   broadcastSeconds: number
 }
 
-/** view は放送に出ているカメラ。view・exposure・saturation は、カット割り・構図・異変に応じて update が切り替える。 */
+/** view は放送に出ているカメラ。view・exposure・saturation は、カット割りと異変に応じて update が切り替える。 */
 export interface FieldScene {
   scene: Scene
   view: FieldCamera

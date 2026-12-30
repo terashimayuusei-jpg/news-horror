@@ -1300,6 +1300,36 @@ const INTERVIEWEES = {
     glasses: null,
     hands: [{ at: [0.05, 0.82, 0.16], aim: [-0.02, 0.72, 0.19] }, { at: [-0.05, 0.83, 0.17], aim: [0.02, 0.73, 0.2] }],
   },
+  // 迷子を送り届けた俳優。ほかの人より、顔立ちを細く整える
+  actor: {
+    coat: { tint: 0x2c3c5c, gain: 8 },
+    trousers: { tint: 0x23262e, gain: 5 },
+    hair: { tint: 0x2c1f18, gain: 3 },
+    tie: { tint: 0x7a2c34, gain: 2.4 },
+    brow: 0x281e18,
+    skin: 0xf6dcca,
+    headScale: [0.94, 1.02, 0.98],
+    face: { jaw: -0.12, nose: -0.08 },
+    hat: null,
+    scarf: null,
+    glasses: null,
+    hands: [{ at: [0.2, 1.08, 0.22], aim: [0.17, 1.12, 0.36] }, { at: [-0.2, 1.09, 0.22], aim: [-0.17, 1.13, 0.36] }],
+  },
+  fishDealer: {
+    coat: { tint: 0x54707c, gain: 9 },
+    trousers: { tint: 0x30343a, gain: 5 },
+    hair: { tint: 0x6a6660, gain: 4 },
+    tie: null,
+    brow: 0x5c5650,
+    skin: 0xf4d0b4,
+    headScale: [1.01, 1, 1.02],
+    face: { jaw: 0.14, nose: 0.54 },
+    hat: { shape: 'cap', tint: 0x1c3c5c },
+    scarf: 0xa09c90,
+    apron: 0x24382c,
+    glasses: 0x3a3c40,
+    hands: [{ at: [0.07, 0.94, 0.19], aim: [-0.02, 0.91, 0.25] }, { at: [-0.07, 0.95, 0.2], aim: [0.02, 0.92, 0.26] }],
+  },
 } as const satisfies Record<string, IntervieweeLook>
 
 export type IntervieweeId = keyof typeof INTERVIEWEES

@@ -4,7 +4,7 @@ import { INTERLUDE } from '../broadcast/broadcastConfig.ts'
 import { cutAt, leadSecondsOf, relaySecondsOf } from '../broadcast/kit.ts'
 import { COMMENTARIES, type CommentaryContent } from '../broadcast/commentary.ts'
 import { BLUE_SCREENS, type BlueScreen, BULLETINS, type BulletinLines, FINALE, RETRACTION } from '../broadcast/interruptions.ts'
-import { type InsertId, isShort, LIGHT_NEWS, NEWS, type NewsContent, pageCount } from '../broadcast/newsFeed.ts'
+import { type InsertId, LIGHT_NEWS, NEWS, type NewsContent, pageCount } from '../broadcast/newsFeed.ts'
 import type { InterludeKind } from '../broadcast/titleCards.ts'
 import { bulletinRect, type BulletinView, type CanvasPoint, CLOCK_RECT, containsPoint, FOOTAGE_REPORTER_RECT, hitTest, newsLayout, PHOTO_RECT, REPORTER_RECT, type RegionId, TICKER_RECT } from '../broadcast/tvCanvas.ts'
 
@@ -12,19 +12,16 @@ export const GAME = {
   /** 放送を見届ける日数 */
   days: 3,
   /** 1日の番組の、普通のニュースの本数 */
-  mainSlots: 11,
-  /** 1日の番組の、短いニュースの本数。shortRiskySlots を除いた残りは、異変の起きないダミー（LIGHT_NEWS） */
-  shortSlots: 2,
-  /** 短いニュースのうち、異変が起きうるものの本数と、そこに異変が現れる確率。「短いニュースは安全」と読まれないようにする。いまは該当するニュースがないため 0 */
-  shortRiskySlots: 0,
-  shortAnomalyChance: 0.9,
+  mainSlots: 10,
+  /** 1日の番組の、異変の起きないダミー（LIGHT_NEWS）の本数 */
+  lightSlots: 2,
   /** 何本目のニュースの後にアイキャッチを挟むか */
   eyecatchAfter: [6],
   /** 何本目のニュースの後に解説を挟むか。アイキャッチと重なるときは、その前に入る */
-  commentaryAfter: 10,
+  commentaryAfter: 9,
   /** 解説に、異変が最大0回・1回・2回現れる比率。必ず異変があると読まれないよう、正常な解説も混ぜる */
   commentaryCountWeights: [3, 4, 3],
-  /** アイキャッチで予告する、この後のニュースの本数。普通のニュースを優先する */
+  /** アイキャッチで予告する、この後のニュースの本数。異変の起きうるニュースを優先する */
   upcomingHeadlines: 2,
   /** キャスターの出るニュース（スタジオで始まり、ワイプが付く）の割合。残りは、映像と字幕だけで流れる */
   presentedShare: 0.3,
@@ -32,9 +29,9 @@ export const GAME = {
    * 1日の普通のニュースのうち、異変が1つもない枠の数（最小・最大。一日目は、必ず正常な最初の枠を含む）。
    * ダミーと合わせて、正常な枠が1日の3割ほどになるようにしてある
    */
-  normalSlots: [1, 3],
+  normalSlots: [1, 2],
   /**
-   * 異変のある枠で、異変が最大1回・2回・3回現れる比率。同時には出さず、指摘された後に次が現れる。短いニュースでは1回だけ。
+   * 異変のある枠で、異変が最大1回・2回・3回現れる比率。同時には出さず、指摘された後に次が現れる。
    * 残り時間が足りなければ、次は現れないまま終わる
    */
   anomalyCountWeights: [5, 3, 2],
@@ -286,7 +283,7 @@ function createSlot(content: NewsContent | CommentaryContent, anomalies: readonl
 
 /** next はこの後に続くニュース。 */
 function createInterlude(kind: InterludeKind, next: readonly NewsContent[] = []): InterludeSlot {
-  const upcoming = [...next].sort((a, b) => Number(isShort(a)) - Number(isShort(b))).slice(0, GAME.upcomingHeadlines)
+  const upcoming = [...next].sort((a, b) => Number(LIGHT_NEWS.includes(a)) - Number(LIGHT_NEWS.includes(b))).slice(0, GAME.upcomingHeadlines)
   return { kind, seconds: INTERLUDE.seconds[kind], upcoming: upcoming.map(({ headline }) => headline) }
 }
 
@@ -327,20 +324,19 @@ function pickAnomalySlot(
 
 /** 進行表に組む前の1枠。どのニュースから選び、異変を最大いくつ重ねるか。 */
 interface SlotPlan {
-  source: 'main' | 'short' | 'light'
+  source: 'main' | 'light'
   count: number
 }
 
-/** 1日のニュースの並び。番組は普通のニュースで始まり、その後に短いニュースを混ぜる。 */
+/** 1日のニュースの並び。番組は普通のニュースで始まり、その後にダミーを混ぜる。 */
 function planNewsSlots(day: number): SlotPlan[] {
   const [minNormal, maxNormal] = GAME.normalSlots
   const normals = minNormal + Math.floor(Math.random() * (maxNormal - minNormal + 1))
   const repeat = (length: number, plan: (i: number) => SlotPlan): SlotPlan[] => Array.from({ length }, (_, i) => plan(i))
   const mains = repeat(GAME.mainSlots, (i) => ({ source: 'main', count: i < normals ? 0 : 1 + pickWeighted(GAME.anomalyCountWeights) }))
-  const risky = repeat(GAME.shortRiskySlots, () => ({ source: 'short', count: Math.random() < GAME.shortAnomalyChance ? 1 : 0 }))
-  const lights = repeat(GAME.shortSlots - GAME.shortRiskySlots, () => ({ source: 'light', count: 0 }))
+  const lights = repeat(GAME.lightSlots, () => ({ source: 'light', count: 0 }))
   const [first, ...rest] = day === 0 ? mains : shuffle(mains)
-  return [first, ...shuffle([...rest, ...risky, ...lights])]
+  return [first, ...shuffle([...rest, ...lights])]
 }
 
 /**
@@ -351,7 +347,7 @@ function planNewsSlots(day: number): SlotPlan[] {
 function createNewsSlots(day: number, aired: readonly string[]): ScriptSlot[] {
   const plans = planNewsSlots(day)
   let unusedNews: readonly NewsContent[] = [...NEWS, ...LIGHT_NEWS].filter(({ id }) => !aired.includes(id))
-  const sourceOf = (news: NewsContent): SlotPlan['source'] => (LIGHT_NEWS.includes(news) ? 'light' : isShort(news) ? 'short' : 'main')
+  const sourceOf = (news: NewsContent): SlotPlan['source'] => (LIGHT_NEWS.includes(news) ? 'light' : 'main')
   const risky = unusedNews.filter((news) => sourceOf(news) !== 'light')
   /** 目安の難易度に近い順。ばらつきを混ぜ、日や枠で決まりきらないようにする */
   const nearest = (items: readonly Anomaly[], rank: number, spread: number): Anomaly[] =>
@@ -554,7 +550,6 @@ export function createGame({ onEvent, onFound, log, isReady }: GameOptions): Gam
     if (isBodyAnomaly(first)) return shuffle(bodyAppearances(slot, first))[0]
     const start = needsRelay(first) ? relayStartOf(slot) : 0
     const latest = seconds - GAME.anomalyMinSeconds
-    // スタジオで始まる短いニュースでは、中継の残りが少ない。映ると同時に現れ、枠の終わりまで続く
     if (latest <= start + 1 || Math.random() < GAME.appearAtStartChance) return start
     return randomIn([start + 1, latest])
   }

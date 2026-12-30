@@ -29,7 +29,7 @@ import {
   Vector2,
   Vector3,
 } from 'three/webgpu'
-import { color, float, materialEmissive, mix, normalView, smoothstep, step, texture, uniform, uv, vec2 } from 'three/tsl'
+import { color, float, mix, normalView, smoothstep, step, texture, uniform, uv, vec2 } from 'three/tsl'
 import { ANOMALY_TIMING } from '../broadcastConfig.ts'
 import { addMesh, clamp01, glow, loft, markDynamic, mergeStatic, type Ring, smooth, type SurfaceLibrary, type Vec3, worldBox } from '../kit.ts'
 import { createRelief, roundedBox, sheet, turned } from '../../scene/shapes.ts'
@@ -196,68 +196,6 @@ export function createNobori(library: SurfaceLibrary, text: string, corrupted = 
   addMesh(object, new CylinderGeometry(0.17, 0.2, 0.12, 24), library.material('concrete', 0x8b8a88), [0, 0.06, 0])
   mergeStatic(object)
   return { object, target, setCorrupted }
-}
-
-/** 店先のたぬきの置物。笠を背に掛け、徳利と通い帳を提げている。正面は +Z、原点は足元。 */
-export function createTanuki(): Group {
-  const tanuki = new Group()
-  // 釉薬の塗り分けは頂点の色で行い、1つの材質にまとめる
-  const clay = new MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.32 })
-  const [brown, umber, cream, ink] = [0x74451f, 0x3a2112, 0xe6d9bd, 0x120d0a].map((tone) => new Color(tone))
-  const relief = createRelief(71)
-  // 焼きムラ。低い所ほど釉が溜まって暗い
-  const glaze = (x: number, y: number, z: number): Color => brown.clone().lerp(umber, clamp01(0.3 + 0.35 * relief(x * 11 + z * 7, y * 9) - y * 0.25))
-  const part = (geometry: BufferGeometry, tone: Parameters<typeof tinted>[1], position?: Vec3, rotation?: Vec3): Mesh => addMesh(tanuki, tinted(geometry, tone), clay, position, rotation)
-  const ball = (tone: Parameters<typeof tinted>[1], position: Vec3, scale: Vec3, turn = 0, detail = 12): void => {
-    part(new SphereGeometry(1, detail, Math.round(detail * 0.7)).scale(...scale), tone, position, [0, 0, turn])
-  }
-  // 胴: 下がふくらみ、腹だけ白い
-  part(
-    loft([
-      { center: [0, 0.03, 0], rx: 0.17, rz: 0.14 }, { center: [0, 0.14, 0.01], rx: 0.245, rz: 0.21 }, { center: [0, 0.3, 0.025], rx: 0.27, rz: 0.245 },
-      { center: [0, 0.46, 0.015], rx: 0.235, rz: 0.2 }, { center: [0, 0.6, 0], rx: 0.17, rz: 0.145 }, { center: [0, 0.7, 0], rx: 0.13, rz: 0.12 },
-    ], 0.4, 0, 24),
-    (x, y, z) => glaze(x, y, z).lerp(cream, z > 0 ? 1 - smooth(0.85, 1.02, Math.hypot(x / 0.2, (y - 0.35) / 0.255)) : 0),
-  )
-  // 頭: 目の周りだけが少し暗く、頬は白い。険しい顔に見えないよう、眉は小さな丸にとどめる
-  part(new SphereGeometry(1, 24, 18).scale(0.185, 0.16, 0.16), (x, y, z) => {
-    const side = Math.abs(x)
-    const patch = 1 - smooth(0.7, 1.05, Math.hypot((side - 0.085 - (0.01 - y) * 0.35) / 0.06, (y - 0.005) / 0.055))
-    const brow = 1 - smooth(0.7, 1.1, Math.hypot((side - 0.058) / 0.026, (y - 0.092) / 0.02))
-    const cheek = 1 - smooth(0.75, 1.05, Math.hypot((side - 0.06) / 0.1, (y + 0.075) / 0.06))
-    const front = z > 0 ? 1 : 0
-    return glaze(x, y, z).lerp(cream, Math.max(brow, cheek) * front).lerp(umber, patch * front * 0.6)
-  }, [0, 0.77, 0.01])
-  ball(cream, [0, 0.725, 0.145], [0.075, 0.052, 0.07])
-  ball(ink, [0, 0.755, 0.21], [0.027, 0.019, 0.018], 0, 12)
-  part(new TorusGeometry(0.034, 0.005, 5, 12, Math.PI), ink, [0, 0.728, 0.203], [0.25, 0, Math.PI])
-  for (const s of [-1, 1]) {
-    ball(cream, [s * 0.066, 0.79, 0.14], [0.042, 0.046, 0.026], 0, 16)
-    ball(ink, [s * 0.06, 0.788, 0.157], [0.024, 0.029, 0.014], 0, 14)
-    ball(glaze, [s * 0.128, 0.9, 0], [0.052, 0.06, 0.026], -s * 0.5)
-    ball(umber, [s * 0.126, 0.896, 0.017], [0.031, 0.038, 0.016], -s * 0.5, 12)
-    // 足と爪先
-    ball(glaze, [s * 0.125, 0.05, 0.13], [0.092, 0.052, 0.125])
-    for (const toe of [-0.045, 0, 0.045]) ball(umber, [s * 0.125 + toe, 0.036, 0.236], [0.02, 0.024, 0.024], 0, 6)
-    // 腕。右手に徳利、左手に通い帳
-    part(loft([
-      { center: [s * 0.13, 0.62, 0], rx: 0.055, rz: 0.055 }, { center: [s * 0.235, 0.52, 0.05], rx: 0.058, rz: 0.055 },
-      { center: [s * 0.275, 0.42, 0.13], rx: 0.048, rz: 0.045 }, { center: [s * 0.25, 0.39, 0.2], rx: 0.04, rz: 0.04 }, { center: [s * 0.24, 0.385, 0.235], rx: 0.012, rz: 0.012 },
-    ], 0.4, 0, 8), glaze)
-  }
-  const bottle = [[0, 0], [0.05, 0], [0.066, 0.025], [0.068, 0.075], [0.05, 0.115], [0.022, 0.145], [0.018, 0.17], [0.027, 0.185], [0, 0.187]] as const
-  part(turned(bottle, 12), (_, y) => (y > 0.115 || y < 0.018 ? umber : cream).clone(), [-0.262, 0.19, 0.235])
-  part(new CylinderGeometry(0.004, 0.004, 0.07, 5), umber, [-0.258, 0.375, 0.238])
-  part(roundedBox([0.1, 0.15, 0.018], 0.004), cream, [0.246, 0.42, 0.262], [-0.2, -0.25, 0.12])
-  for (const [x, y, h] of [[0.258, 0.425, 0.1], [0.224, 0.41, 0.06]] as const) part(roundedBox([0.01, h, 0.02], 0.002), brown, [x, y, x === 0.258 ? 0.262 : 0.27], [-0.2, -0.25, 0.12])
-  part(loft([
-    { center: [0.02, 0.08, -0.18], rx: 0.05, rz: 0.05 }, { center: [0.08, 0.12, -0.28], rx: 0.095, rz: 0.08 },
-    { center: [0.12, 0.28, -0.32], rx: 0.1, rz: 0.085 }, { center: [0.13, 0.44, -0.29], rx: 0.05, rz: 0.045 }, { center: [0.13, 0.5, -0.27], rx: 0.006, rz: 0.006 },
-  ], 0.4, 0, 12), (x, y, z) => glaze(x, y, z).lerp(umber, smooth(0.3, 0.42, y)))
-  // 背に掛けた笠。編み目の段が付いた、薄い円錐
-  const weave = Array.from({ length: 9 }, (_, i): [number, number] => [0.255 * (1 - i / 8), 0.006 + 0.1 * (i / 8) + (i % 2) * 0.004])
-  part(turned([[0, 0.095], ...weave.slice(1).reverse().map(([r, y]): [number, number] => [r, y - 0.012]), ...weave], 20), 0xa98a50, [0, 0.81, -0.1], [-1.1, 0, 0])
-  return tanuki
 }
 
 export interface StreetClock {
@@ -1774,143 +1712,6 @@ export function createHangingShade(): ApproachingModel {
   }
 }
 
-/** ビルの屋上に立つ、市の人口の看板。正面は +Z、原点は足元の中央。ANM-52 では「1人」になる。 */
-export function createPopulationSign(library: SurfaceLibrary): PropModel {
-  const object = markDynamic(new Group())
-  const target = new Group()
-  const [width, height] = [16, 10.5]
-  target.position.y = 1.4 + height / 2
-  const paint = (count: string): MeshStandardNodeMaterial => {
-    const picture = createPicture(1024, 672, 28, (ctx, w, h) => {
-      ctx.fillStyle = '#0d5a3c'
-      ctx.fillRect(0, 0, w, h)
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-      ctx.fillStyle = '#ffffff'
-      ctx.font = `900 230px ${JP_FONT}`
-      ctx.fillText('人口', w / 2, h * 0.26)
-      ctx.fillStyle = '#ffe14a'
-      ctx.font = `900 310px ${JP_FONT}`
-      ctx.fillText(count, w / 2, h * 0.7, w - 40)
-    })
-    return glow(0xffffff, 1.1, picture)
-  }
-  const frame = library.material('paintedMetal', 0x23282a, 0.5)
-  addMesh(target, worldBox(width + 0.6, height + 0.6, 0.6), frame, [0, 0, -0.35])
-  const setCorrupted = addSwappable(target, new PlaneGeometry(width, height), [paint('41万人'), paint('1人')])
-  mergeStatic(target)
-  object.add(target)
-  for (const x of [-6, -2, 2, 6]) addMesh(object, worldBox(0.4, 1.6, 0.4), frame, [x, 0.7, -0.4])
-  mergeStatic(object)
-  return { object, target, setCorrupted }
-}
-
-/** 笑顔のアドバルーンと、歳末セールの垂れ幕。正面は +Z、原点は気球の中心。ANM-53 では目と口が裂けたように開く。 */
-export function createAdBalloon(library: SurfaceLibrary, radius: number): PropModel {
-  const object = new Group()
-  const target = new Group()
-  // 球の絵は、左から 1/4 の位置が正面になる
-  const paint = (corrupted: boolean): MeshStandardNodeMaterial => {
-    const picture = createPicture(2048, 1024, 29, (ctx, w, h) => {
-      // 縫い合わせた布の色むらと、下へ向かう陰り
-      for (let i = 0; i < 16; i++) {
-        ctx.fillStyle = ['#f2b21c', '#eaa816', '#f0ae1e', '#e6a315'][i % 4]
-        ctx.fillRect((i * w) / 16, 0, w / 16 + 1, h)
-        const fold = ctx.createLinearGradient((i * w) / 16, 0, ((i + 1) * w) / 16, 0)
-        fold.addColorStop(0, 'rgba(70, 34, 0, 0.32)')
-        fold.addColorStop(0.09, 'rgba(70, 34, 0, 0.06)')
-        fold.addColorStop(0.5, 'rgba(255, 236, 170, 0.1)')
-        fold.addColorStop(0.91, 'rgba(70, 34, 0, 0.06)')
-        fold.addColorStop(1, 'rgba(70, 34, 0, 0.32)')
-        ctx.fillStyle = fold
-        ctx.fillRect((i * w) / 16, 0, w / 16 + 1, h)
-      }
-      const shade = ctx.createLinearGradient(0, 0, 0, h)
-      shade.addColorStop(0, 'rgba(60, 24, 0, 0.3)')
-      shade.addColorStop(0.3, 'rgba(60, 24, 0, 0)')
-      shade.addColorStop(0.62, 'rgba(60, 24, 0, 0.06)')
-      shade.addColorStop(1, 'rgba(46, 16, 0, 0.7)')
-      ctx.fillStyle = shade
-      ctx.fillRect(0, 0, w, h)
-      ctx.fillStyle = 'rgba(90, 44, 4, 0.55)'
-      ctx.fillRect(0, h * 0.8, w, 7)
-      ctx.translate(w / 4, h / 2)
-      ctx.fillStyle = '#0a0705'
-      ctx.strokeStyle = '#0a0705'
-      ctx.lineCap = 'round'
-      const oval = (x: number, y: number, rx: number, ry: number): void => {
-        ctx.beginPath()
-        ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2)
-        ctx.fill()
-      }
-      if (!corrupted) {
-        for (const s of [-1, 1]) oval(s * 105, -70, 34, 56)
-        ctx.lineWidth = 34
-        ctx.beginPath()
-        ctx.arc(0, 10, 165, Math.PI * 0.14, Math.PI * 0.86)
-        ctx.stroke()
-        return
-      }
-      for (const s of [-1, 1]) oval(s * 130, -105, 82, 105)
-      ctx.fillStyle = '#ffffff'
-      for (const s of [-1, 1]) oval(s * 122, -95, 17, 17)
-      // 耳元まで開いた口と、びっしり並ぶ歯
-      const mouth = (): void => {
-        ctx.beginPath()
-        ctx.moveTo(-285, 5)
-        ctx.quadraticCurveTo(0, 120, 285, 5)
-        ctx.quadraticCurveTo(190, 330, 0, 335)
-        ctx.quadraticCurveTo(-190, 330, -285, 5)
-      }
-      ctx.fillStyle = '#2a0303'
-      mouth()
-      ctx.fill()
-      ctx.save()
-      mouth()
-      ctx.clip()
-      ctx.fillStyle = '#efe6cf'
-      for (let i = -7; i <= 7; i++) {
-        const lift = (i / 7) ** 2 * 62
-        ctx.fillRect(i * 37 - 16, 40 - lift, 32, 82)
-        ctx.fillRect(i * 37 - 16, 262 - lift * 2.4, 32, 90)
-      }
-      ctx.restore()
-    })
-    // 縁へ向かって暗くし、平らな円に見えないようにする
-    const skin = glow(0xffffff, 0.5, picture)
-    skin.emissiveNode = materialEmissive.mul(mix(0.22, 1.05, smoothstep(0.05, 0.95, normalView.z)))
-    return skin
-  }
-  const setCorrupted = addSwappable(target, new SphereGeometry(radius, 48, 32), [paint(false), paint(true)])
-  const words = createPicture(192, 1024, 30, (ctx, w, h) => {
-    ctx.fillStyle = '#c0201c'
-    ctx.fillRect(0, 0, w, h)
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.fillStyle = '#ffffff'
-    ctx.font = `900 178px ${JP_FONT}`
-    // 縦書きの長音は縦棒になる
-    for (const [i, letter] of [...'歳末セ｜ル'].entries()) ctx.fillText(letter, w / 2, ((i + 0.5) * h) / 5)
-  })
-  const banner = glow(0xffffff, 0.5, words)
-  banner.side = DoubleSide
-  addMesh(object, new PlaneGeometry(2.8, 15), banner, [0, -radius - 9.5, 0])
-  const rope = library.material('paintedMetal', 0x5b6466, 0.3)
-  // 腹に回した帯から縄を集め、垂れ幕を吊る
-  addMesh(object, new CylinderGeometry(0.5, 0.34, 0.5, 16), library.material('canvas', 0xc08a18), [0, -radius - 0.12, 0])
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2 + 0.2
-    addRod(object, [Math.cos(a) * radius * 0.79, -radius * 0.62, Math.sin(a) * radius * 0.79], [0, -radius - 1.5, 0], 0.035, rope, 5)
-  }
-  addRod(object, [0, -radius, 0], [0, -radius - 2, 0], 0.07, rope)
-  addRod(object, [-1.4, -radius - 2, 0], [1.4, -radius - 2, 0], 0.08, rope, 8)
-  for (const s of [-1, 1]) addRod(object, [0, -radius - 1.4, 0], [s * 1.35, -radius - 2, 0], 0.035, rope, 5)
-  addRod(object, [0, -radius - 17, 0], [0, -radius - 36, 0], 0.07, rope)
-  mergeStatic(object)
-  object.add(target)
-  return { object: markDynamic(object), target, setCorrupted }
-}
-
 // ---- 異変の起きない、現場を埋める小物 ----
 
 /** 自転車。長さは Z 方向で、原点は中央の足元。 */
@@ -1977,59 +1778,6 @@ export function createBicycle(library: SurfaceLibrary, tint: number): Group {
   return bicycle
 }
 
-/** 積み上げた酒屋の空き瓶ケース。瓶の首がのぞく。原点は足元。 */
-export function createCrates(library: SurfaceLibrary): Group {
-  const crates = new Group()
-  const glass = library.material('paintedMetal', 0x3a2410)
-  const mark = new MeshStandardNodeMaterial({
-    map: createPicture(256, 96, 24, (ctx, w, h) => {
-      ctx.fillStyle = '#d8d3c4'
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-      ctx.font = `900 62px ${JP_FONT}`
-      ctx.fillText('丸福酒店', w / 2, h / 2 + 2)
-    }),
-    roughness: 0.6,
-    alphaTest: 0.4,
-  })
-  const [w, h, d] = [0.36, 0.31, 0.44]
-  const stack = [[0, 0, 0, 0.05, 0xc79a1c, false], [0, 0.32, 0, -0.06, 0xb5301c, false], [0.02, 0.64, 0, 0.1, 0xc79a1c, true], [0.06, 0, 0.5, 0.2, 0xb5301c, false], [0.05, 0.32, 0.49, 0.1, 0xb5301c, true]] as const
-  for (const [x, y, z, turn, tint, open] of stack) {
-    const crate = new Group()
-    crate.position.set(x, y, z)
-    crate.rotation.y = turn
-    crates.add(crate)
-    const plastic = library.material('paintedMetal', tint)
-    // 上下の帯を、四隅と側面の柱でつなぐ。柱の間から中の瓶が見える
-    for (const s of [-1, 1]) {
-      for (const [at, tall] of [[0.045, 0.09], [h - 0.05, 0.1]] as const) {
-        addMesh(crate, worldBox(w, tall, 0.016), plastic, [0, at, s * (d / 2 - 0.008)])
-        addMesh(crate, worldBox(0.016, tall, d), plastic, [s * (w / 2 - 0.008), at, 0])
-      }
-      for (const lip of [0.012, h - 0.008]) {
-        addMesh(crate, worldBox(w + 0.014, 0.014, 0.014), plastic, [0, lip, s * (d / 2)])
-        addMesh(crate, worldBox(0.014, 0.014, d + 0.014), plastic, [s * (w / 2), lip, 0])
-      }
-      for (const at of [-1, -0.34, 0.34, 1]) addMesh(crate, worldBox(at % 1 ? 0.018 : 0.03, h, 0.012), plastic, [at * (w / 2 - 0.012), h / 2, s * (d / 2 - 0.005)])
-      for (const at of [-1, -0.5, 0, 0.5, 1]) addMesh(crate, worldBox(0.012, h, at % 1 || at === 0 ? 0.018 : 0.03), plastic, [s * (w / 2 - 0.005), h / 2, at * (d / 2 - 0.012)])
-      // 持ち手の穴と、店の名前
-      addMesh(crate, worldBox(0.1, 0.032, 0.004), glass, [0, h - 0.042, s * (d / 2 + 0.0005)])
-      addMesh(crate, new PlaneGeometry(0.17, 0.064), mark, [s * (w / 2 + 0.002), h - 0.052, 0], [0, (s * Math.PI) / 2, 0]).castShadow = false
-    }
-    addMesh(crate, worldBox(w - 0.03, 0.01, d - 0.03), glass, [0, 0.02, 0])
-    const bottle = turned(open ? [[0.036, 0.03], [0.036, 0.2], [0.015, 0.26], [0.013, 0.325], [0.016, 0.33], [0, 0.332]] : [[0.036, 0.03], [0.036, 0.2], [0.015, 0.29]], 6)
-    for (let i = 0; i < 4; i++) {
-      for (let k = 0; k < 5; k++) {
-        // 上に別のケースが載っていれば、奥の瓶は見えない
-        const inner = i > 0 && i < 3 && k > 0 && k < 4
-        if (open || !inner) addMesh(crate, bottle.clone(), glass, [-0.123 + i * 0.082, 0, -0.164 + k * 0.082])
-      }
-    }
-    bottle.dispose()
-  }
-  return crates
-}
-
 /** 常緑の低木を植えた鉢。原点は足元。 */
 export function createPlanter(library: SurfaceLibrary, height: number): Group {
   const planter = new Group()
@@ -2073,24 +1821,6 @@ export function createPlanter(library: SurfaceLibrary, height: number): Group {
     addMesh(planter, leaves, library.material('plant', tone))
   }
   return planter
-}
-
-/** 門松。原点は足元。 */
-export function createKadomatsu(library: SurfaceLibrary): Group {
-  const pine = new Group()
-  const bamboo = library.material('plant', 0x6f9a4a)
-  const cut = library.material('plant', 0xe6dfb8)
-  for (const [x, z, h] of [[-0.07, 0, 1.05], [0.07, 0, 0.88], [0, 0.09, 0.72]] as const) {
-    addMesh(pine, new CylinderGeometry(0.052, 0.052, h, 16), bamboo, [x, h / 2, z])
-    addMesh(pine, new CylinderGeometry(0.044, 0.044, 0.012, 16), cut, [x, h + 0.004, z + 0.006], [0.5, 0, 0])
-  }
-  addMesh(pine, new CylinderGeometry(0.17, 0.18, 0.34, 24), library.material('soil', 0xe8c878), [0, 0.17, 0])
-  const needles = library.material('plant', 0x244a2a)
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2
-    addMesh(pine, new SphereGeometry(0.075, 8, 6), needles, [Math.cos(a) * 0.14, 0.4 + (i % 2) * 0.08, Math.sin(a) * 0.14])
-  }
-  return pine
 }
 
 /** 網を掛けたごみ集積所。原点は足元。 */

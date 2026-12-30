@@ -1,6 +1,6 @@
 import type { CommentaryContent } from '../broadcast/commentary.ts'
 import type { BulletinLines } from '../broadcast/interruptions.ts'
-import type { NewsContent, SceneId, ShotId } from '../broadcast/newsFeed.ts'
+import type { NewsContent, SceneId } from '../broadcast/newsFeed.ts'
 import type { ActiveEffects, RegionId, TvEffect } from '../broadcast/tvCanvas.ts'
 
 /**
@@ -163,7 +163,7 @@ type Fits = Anomaly['fits']
 const anywhere: Fits = () => true
 const inNews: Fits = (content) => 'scene' in content
 const inCommentary: Fits = (content) => 'chart' in content
-const at = (scene: SceneId, shot?: ShotId): Fits => (content) => 'scene' in content && content.scene === scene && content.shot === shot
+const at = (scene: SceneId): Fits => (content) => 'scene' in content && content.scene === scene
 /** 変な緊急速報。ニュースではなく速報に現れるため、進行表へは gameState.ts が別に組み込む */
 const inBulletin: Fits = () => false
 const only = (...ids: readonly string[]): Fits => ({ id }) => ids.includes(id)

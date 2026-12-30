@@ -3,10 +3,7 @@ import type { CameraIndex } from './kit.ts'
 /** 中継と取材映像の現場の種類。作り方は fieldScenes.ts、取材映像は reportScenes.ts にある。 */
 export type SceneId =
   | 'cityNight'
-  | 'shoppingStreet'
   | 'residential'
-  | 'park'
-  | 'office'
   | 'cabbageField'
   | 'library'
   | 'highland'
@@ -47,13 +44,12 @@ export type SceneId =
   | 'catHome'
   | 'stargazing'
   | 'jubilee'
-
-/**
- * 同じ現場を別の構図・別の題材で撮る指定。
- * sky: cityNight の屋上から夜空と望遠鏡を見上げる
- * zoo: park の一角の、動物園の獣舎 / memorial: park の慰霊碑と献花台 / apartment: residential の突き当たりの集合住宅
- */
-export type ShotId = 'sky' | 'zoo' | 'memorial' | 'apartment'
+  | 'popupStore'
+  | 'fishShop'
+  | 'liveHouse'
+  | 'policeBox'
+  | 'bakeryShop'
+  | 'ramenFair'
 
 /**
  * 中継の合間に挟む、題材だけを見せる映像（insertScenes.ts）。中継現場は映らない。
@@ -186,14 +182,13 @@ export interface ScriptContent {
 /** ニュースの本体。 */
 export interface NewsContent extends ScriptContent {
   scene: SceneId
-  shot?: ShotId
   caption: VideoCaption
   /** 小物の異変が起きる構図には付けない（写真に隠れる） */
   photo?: NewsPhoto
   /**
    * 現場とは別の映像。1つ目は、ほかのニュースでは使わない専用の絵で、放送の頭に見せる。2つ目は途中で挟み、使い回してよい。
    * 原稿の内容と食い違わないものを選び、異変と紛らわしくしない。
-   * 普通のニュース（原稿は6文）は2種、短いニュース（3文）と、cuts を書いたニュースは1種
+   * cuts を書いたニュースは、専用の絵の1種だけ
    */
   inserts: readonly [InsertId, InsertId] | readonly [InsertId]
   /**
@@ -940,7 +935,7 @@ export const NEWS: readonly NewsContent[] = [
   },
 ]
 
-/** 異変が絶対に起きない、どうでもいいニュース（ダミー）。短いニュースと同じ長さで流れる。異変と紛らわしいことは書かない。 */
+/** 異変が絶対に起きない、どうでもいいニュース（ダミー）。長さや見せ方で見分けられないよう、ほかのニュースと同じ6文で、専用の映像を付ける。異変と紛らわしいことは書かない。 */
 export const LIGHT_NEWS: readonly NewsContent[] = [
   {
     id: 'DMY-01',
@@ -949,10 +944,15 @@ export const LIGHT_NEWS: readonly NewsContent[] = [
       '人気キャラクターの商品を集めた期間限定の店が、大盛況です。',
       'いちばん人気のぬいぐるみは、開店から1時間で売り切れました。',
       '店は来月10日まで、駅前ビルの3階で開かれています。',
+      '会計を待つ列は、いちばん長いときで40分ほどになりました。',
+      '訪れた人は「大きなくまと写真を撮るのが目当てです」と話します。',
+      '店は「商品は毎朝入荷します。慌てずお越しください」としています。',
     ],
-    scene: 'shoppingStreet',
-    caption: { kind: 'live', place: '駅前商店街' },
+    scene: 'popupStore',
+    caption: { kind: 'report', place: '駅前ビル 3階の期間限定店' },
     inserts: ['popupShop'],
+    // 並んだぬいぐるみ → 売り切れた棚 → 大きなくまと行列 → 会計の台 → 大きなくま → 棚
+    cuts: ['insert', 1, 0, 2, 0, 1],
   },
   {
     id: 'DMY-02',
@@ -960,23 +960,34 @@ export const LIGHT_NEWS: readonly NewsContent[] = [
     body: [
       '食卓でおなじみのサケの切り身が、去年より1割ほど値上がりです。',
       '市内の鮮魚店では、1切れ280円前後で並んでいます。',
+      '海の水温が高く、取れる量が減っているためだということです。',
       '店主は「それでも、いちばんよく売れる魚です」と話します。',
+      '年末は、塩ザケを1本まるごと買う人も増えるそうです。',
+      '店主は「弱火でじっくり、皮から焼いてください」と勧めています。',
     ],
-    scene: 'shoppingStreet',
-    caption: { kind: 'live', place: '駅前商店街' },
+    scene: 'fishShop',
+    caption: { kind: 'report', place: '市内の商店街 鮮魚店' },
+    speaker: { camera: 2, role: '鮮魚店 店主', name: '政岡 茂さん（66）' },
     inserts: ['salmon'],
+    // 切り身のアップ → 氷の台 → 店先 → 店主の話 → 氷の台 → 店主の話
+    cuts: ['insert', 1, 0, 2, 1, 2],
   },
   {
     id: 'DMY-04',
     headline: '人気歌手の年末ライブ 1万人が大合唱',
     body: [
       '人気歌手の年末恒例のライブが開かれ、1万人が集まりました。',
+      '開演と同時に、客席は色とりどりの光で埋まりました。',
+      '2時間半で、デビュー曲から新曲まで22曲を歌い上げました。',
       'アンコールでは、会場全体で代表曲を大合唱しました。',
+      '来場した人は「1年の疲れが吹き飛びました」と話していました。',
       '来年は、デビュー20周年の記念公演を予定しているそうです。',
     ],
-    scene: 'cityNight',
-    caption: { kind: 'live', place: '市役所屋上' },
+    scene: 'liveHouse',
+    caption: { kind: 'report', place: '市内のライブ会場' },
     inserts: ['concert'],
+    // 開演前の舞台 → 会場の全景 → 歌手の後ろから見た客席 → 客席の横 → 全景 → 歌手の後ろ
+    cuts: ['insert', 0, 1, 2, 0, 1],
   },
   {
     id: 'DMY-05',
@@ -984,11 +995,17 @@ export const LIGHT_NEWS: readonly NewsContent[] = [
     body: [
       '人気俳優が迷子の男の子を交番に送り届け、警察から表彰されました。',
       'ロケの休憩中に、泣いている男の子に気づいたということです。',
+      '警察署で、署長から表彰状と記念の盾が手渡されました。',
       '俳優は「無事に家族と会えて良かったです」と話していました。',
+      '男の子は、交番で待っていた母親と、元気に帰っていったそうです。',
+      '俳優は「格好いいのは、泣きやんだあの子です」と笑いました。',
     ],
-    scene: 'office',
-    caption: { kind: 'live', place: '都心 オフィス街' },
+    scene: 'policeBox',
+    caption: { kind: 'report', place: '市内の警察署・駅前の交番' },
+    speaker: { camera: 2, role: '俳優', name: '桐生 遼さん（38）' },
     inserts: ['certificate'],
+    // 表彰状 → 駅前の交番 → 表彰の会場 → 俳優の話 → 交番 → 俳優の話
+    cuts: ['insert', 0, 1, 2, 0, 2],
   },
   {
     id: 'DMY-06',
@@ -996,28 +1013,35 @@ export const LIGHT_NEWS: readonly NewsContent[] = [
     body: [
       '行列のできるパン店に、新作のあんバターパンが登場しました。',
       '甘さを控えたつぶあんに、厚切りのバターを挟んであります。',
+      '生地は毎朝4時から仕込み、1日に6回に分けて焼き上げます。',
+      '開店の30分前には、もう店の前に列ができていました。',
       '1日100個の限定で、昼前には売り切れるということです。',
+      '店は、年内は30日まで休まず営業するとしています。',
     ],
-    scene: 'shoppingStreet',
-    caption: { kind: 'live', place: '駅前商店街' },
+    scene: 'bakeryShop',
+    caption: { kind: 'report', place: '市内のパン店' },
     inserts: ['bakery'],
+    // 焼きたてのパン → 新作の棚 → 窯 → 店の前の列 → 棚 → 店の前
+    cuts: ['insert', 1, 2, 0, 1, 0],
   },
   {
     id: 'DMY-08',
     headline: 'ご当地ラーメン祭り 3日で2万杯',
     body: [
       '各地のラーメンを集めた催しが、大勢の人でにぎわいました。',
+      '市役所前の広場に、全国から16の店が集まりました。',
+      '会場の大鍋は、朝から晩まで湯気が絶えなかったそうです。',
       '3日間で売れたのは、合わせておよそ2万杯に上ります。',
       'いちばんの人気は、昔ながらのしょうゆ味だったそうです。',
+      '主催者は「来年の冬も、同じ会場で開きたい」としています。',
     ],
-    scene: 'shoppingStreet',
-    caption: { kind: 'live', place: '駅前商店街' },
+    scene: 'ramenFair',
+    caption: { kind: 'report', place: '市役所前の広場' },
     inserts: ['ramen'],
+    // 丼のアップ → 会場の全景 → 大鍋 → 並んだ丼 → 大鍋 → 会場
+    cuts: ['insert', 0, 1, 2, 1, 0],
   },
 ]
-
-/** 短いニュースか。原稿は3文 */
-export const isShort = ({ body }: NewsContent): boolean => body.length <= 3
 
 /** DEV 専用: 専用の絵（inserts の先頭）が、ほかのニュースと重なっていたら止める。 */
 export function assertOwnPictures(): void {
