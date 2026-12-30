@@ -560,3 +560,19 @@ export function createPedestrian(library: SurfaceLibrary, options: PedestrianOpt
     },
   }
 }
+
+/** 立ち止まっている後ろ姿の人たち。動かさないので、1つにまとめる。turn は体の向き。 */
+export function createBystanders(library: SurfaceLibrary, places: readonly (readonly [x: number, z: number, turn: number, coat: number])[]): Group {
+  const crowd = new Group()
+  for (const [x, z, turn, coat] of places) {
+    const person = createPedestrian(library, { coat, umbrella: false, detail: 40 })
+    person.stand()
+    // 揃って見えないよう、背の高さを少しずつ変える
+    person.object.scale.setScalar(0.94 + Math.abs(Math.sin(x * 7.3 + z * 3.1)) * 0.08)
+    person.object.position.set(x, 0, z)
+    person.object.rotation.y = turn
+    crowd.add(person.object)
+  }
+  mergeStatic(crowd)
+  return crowd
+}

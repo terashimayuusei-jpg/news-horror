@@ -8,6 +8,9 @@ import { BLUE_SCREENS, BULLETINS, FINALE, RETRACTION } from '/src/broadcast/inte
 import { LIGHT_NEWS, NEWS } from '/src/broadcast/newsFeed.ts'
 import { GAME } from '/src/core/gameState.ts'
 
+/** 部屋の TV に映す見本。並び順に左右されないよう、ID で決める */
+const SAMPLE = NEWS.find(({ id }) => id === 'NRM-24')
+
 const FRAME_SECONDS = 1 / 60
 const START_CLOCK = 20
 /** 番組は、4K の画面で TV が映る幅で撮る（フルHD では約807px） */
@@ -131,7 +134,7 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
     const cut = globalThis.__captureCut
     setCut(0, { studio: true })
     await nextFrame()
-    draw(viewOf(newsSlot(NEWS[0]), 3), {})
+    draw(viewOf(newsSlot(SAMPLE), 3), {})
     globalThis.__captureCut = cut
     rewind()
   }
@@ -182,7 +185,7 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
           program.ui.debug.showRegions = false
           const { outcome } = anomaly
           if (outcome.kind === 'player_fatal') continue
-          const after = (age, change = {}) => viewOf(newsSlot(NEWS[0]), 14, null, 0, { damage: outcome.kind === 'world' ? { scars: [{ outcome, age }], haunts: [] } : { scars: [], haunts: [{ outcome, age }] }, ...change })
+          const after = (age, change = {}) => viewOf(newsSlot(SAMPLE), 14, null, 0, { damage: outcome.kind === 'world' ? { scars: [{ outcome, age }], haunts: [] } : { scars: [], haunts: [{ outcome, age }] }, ...change })
           for (const age of [0.9, 1.8, 2.6, 3.2]) await shoot(`news/${anomaly.id}_after_${age}`, after(age, { phase: 'missed', phaseSeconds: age, lastOutcome: outcome }), {})
           await shoot(`news/${anomaly.id}_remains`, after(20), {})
           await shoot(`news/${anomaly.id}_remains-left`, after(20), { yaw: 0.52, pitch: -0.2 })
@@ -309,7 +312,7 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
       }
       const { turn, end } = TIMELINE.blueScreen
       for (const [i, screen] of BLUE_SCREENS.entries()) {
-        const slot = { ...newsSlot(NEWS[0], null, false), blueScreen: { ...screen, at: 5 } }
+        const slot = { ...newsSlot(SAMPLE, null, false), blueScreen: { ...screen, at: 5 } }
         for (const [name, seconds] of [['before', 1], ['after', turn + 1], ['last', end - 0.05]]) {
           await shoot(`interrupt/${screen.id}_${name}`, viewOf(slot, 14, null, 0, { phase: 'blue', phaseSeconds: seconds }), i === 0 && name === 'last' ? {} : TV_ONLY)
         }
@@ -326,10 +329,10 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
     /** 自室。near は遊ぶときの明るさ、bright は形を見るために露出を上げたもの。 */
     async room() {
       setCut(0)
-      const view = viewOf(newsSlot(NEWS[0]), 14)
+      const view = viewOf(newsSlot(SAMPLE), 14)
       await shoot('room/eye', view, {})
       await shoot('room/bright-eye', view, { bright: 4 })
-      await shoot('room/title', viewOf(newsSlot(NEWS[0]), 0, null, 0, { phase: 'title' }), {})
+      await shoot('room/title', viewOf(newsSlot(SAMPLE), 0, null, 0, { phase: 'title' }), {})
       for (const [name, yaw, pitch] of ROOM_GAZES) await shoot(`room/gaze-${name}`, view, { yaw, pitch })
       for (const [name, eye, yaw, pitch, fov] of ROOM_CLOSEUPS) {
         await shoot(`room/near-${name}`, view, { eye, yaw, pitch, fov })
@@ -347,23 +350,23 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
         for (const age of [1.4, 2.6]) {
           const entry = { outcome, age }
           const damage = outcome.kind === 'world' ? { scars: [entry], haunts: [] } : { scars: [], haunts: [entry] }
-          await shoot(`damage/${key}_${age}`, viewOf(newsSlot(NEWS[0]), 14, null, 0, { phase: 'missed', phaseSeconds: age, lastOutcome: outcome, damage }), {})
+          await shoot(`damage/${key}_${age}`, viewOf(newsSlot(SAMPLE), 14, null, 0, { phase: 'missed', phaseSeconds: age, lastOutcome: outcome, damage }), {})
         }
       }
       // 飛び散る瞬間と、荒れたまま残る部屋
-      const wrecked = (age, change = {}) => viewOf(newsSlot(NEWS[0]), 14, null, 0, { damage: { scars: [], haunts: [{ outcome: { kind: 'player_erode', message: '', haunt: 'poltergeist' }, age }] }, ...change })
+      const wrecked = (age, change = {}) => viewOf(newsSlot(SAMPLE), 14, null, 0, { damage: { scars: [], haunts: [{ outcome: { kind: 'player_erode', message: '', haunt: 'poltergeist' }, age }] }, ...change })
       for (const age of [1.85, 1.95, 2.1]) await shoot(`damage/poltergeist_${age}`, wrecked(age, { phase: 'missed', phaseSeconds: age, lastOutcome: { kind: 'player_erode', message: '', haunt: 'poltergeist' } }), {}, 1)
       await shoot('damage/poltergeist_after', wrecked(20), {})
       await shoot('damage/poltergeist_after-bright', wrecked(20), { bright: 4 })
       await shoot('damage/poltergeist_after-wide', wrecked(20), { eye: [0, 1.5, 0.9], yaw: 0, pitch: -0.25, fov: 70, bright: 4 })
       for (const seconds of [3.5, 5]) {
-        await shoot(`damage/sleep_${seconds}`, viewOf(newsSlot(NEWS[0]), 14, null, 0, { phase: 'sleeping', phaseSeconds: seconds }), {})
+        await shoot(`damage/sleep_${seconds}`, viewOf(newsSlot(SAMPLE), 14, null, 0, { phase: 'sleeping', phaseSeconds: seconds }), {})
       }
     },
     /** 結末を通しで動かし、暗転までを8枚（1つだけ撮るときは24枚）に分けて写す */
     async ending() {
       setCut(0)
-      const slot = newsSlot(NEWS[0])
+      const slot = newsSlot(SAMPLE)
       const step = 1 / 20
       const only = new URLSearchParams(location.search).get('only').split(',').filter((id) => id in TIMELINE)
       const count = only.length > 0 ? 24 : 8

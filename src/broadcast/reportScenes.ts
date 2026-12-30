@@ -14,6 +14,7 @@ import {
   MeshBasicNodeMaterial,
   MeshStandardNodeMaterial,
   type Object3D,
+  type PerspectiveCamera,
   PlaneGeometry,
   PointLight,
   Quaternion,
@@ -35,6 +36,7 @@ import { addTethers, BALLOON, type BalloonLook, createHotAirBalloon, createInfla
 import { createAquariumHall, createDiver, createFishes, createGlassPrints, createLightShafts, createRay, createSeabed, createTankWindow } from './models/aquarium.ts'
 import { createCity } from './models/city.ts'
 import { CLOCK_SHOP, createClockShop } from './models/clockShop.ts'
+import { createChairRow, createGoldScreen, createLectern, createPhotoWall, createPopulationBoard, createStageBackdrop, createStageFlowers } from './models/ceremony.ts'
 import { createCorridorLamp, createDoorstep, createFlatDoor, createRailing, FLAT_DOOR } from './models/corridor.ts'
 import { createDealerDesk, createExchangeScreens, createOfficeChair, createPriceWall, createTickerRing } from './models/exchange.ts'
 import { createBouquet, createDriverCab } from './models/driverCab.ts'
@@ -66,8 +68,10 @@ import { createDome, createObservingDesk, createReflector, createStarViews, STAR
 import { createAbandonedRoad, createHillside, createTunnelGate, createTunnelPortal, createTunnelSign, hillLevel } from './models/oldTunnel.ts'
 import { createBridgePost, createNewBridge, createOldBridge } from './models/oldBridge.ts'
 import { createPedestrian, TURNING_PEDESTRIAN } from './models/people.ts'
-import { createLensPrints, createMushroomCloud } from './models/phenomena.ts'
+import { createMoon } from './models/moon.ts'
+import { createLensPrints, createMeteor, createMushroomCloud } from './models/phenomena.ts'
 import { cardFace, cardMaterial, createMailCart, createPigeonholes, createPostCounter, createSortingMachine } from './models/postOffice.ts'
+import { createDeckChair, createLookout, createShootingStars, createSkyCamera, createStarPicnic, createTownLights, lookoutLevel } from './models/stargazing.ts'
 import { createDrainHair, createFoamTube, createFrozenSink, createHouseBack, createIcicleRow, createIcyPail } from './models/plumbing.ts'
 import {
   brush,
@@ -3709,6 +3713,221 @@ export function createCatSearch(library: SurfaceLibrary): FieldScene {
       corner.visible = camera === 1
       owner.person.visible = camera === 2
       owner.update(time, camera === 2)
+      refreshShadows(`${camera}`)
+    },
+    dispose() {},
+  }
+  return field
+}
+
+const [aimed, aimedEye] = [new Vector3(), new Vector3()]
+
+/** カメラの画面の (x, y)（番組の座標。左上が原点）に見える、距離 distance の点。空の物を、映像ごとに同じ所へ置く。 */
+function pointAt(camera: PerspectiveCamera, x: number, y: number, distance: number): Vector3 {
+  aimedEye.setFromMatrixPosition(camera.matrixWorld)
+  // 切り出し（FOOTAGE_FRAME）に左右されないよう、画角から直接求める
+  const reach = Math.tan(MathUtils.degToRad(camera.fov / 2)) / 360
+  aimed.set((x - 1280 * 0.33) * reach, -(y - 720 * 0.37) * reach, -1).applyQuaternion(camera.quaternion).normalize()
+  return aimed.multiplyScalar(distance).add(aimedEye)
+}
+
+/** NWS-03・ANM-03 / 54: 街を見下ろす丘での、流星群の観察。見上げる人たちの全景・木立の上の空・見に来た人への取材をつなぐ。どの映像でも、月が見えている。 */
+export function createStargazing(library: SurfaceLibrary): FieldScene {
+  const scene = baseScene(0x141a2a, 0.0036)
+  const sky = addSky(scene, 0x03060f, 0x24304a, 0.45)
+  const ambient = new HemisphereLight(0x5c72a8, 0x4a463c, 2.9)
+  scene.add(ambient)
+  const moonlight = new DirectionalLight(0x9cb4e4, 1.3)
+  moonlight.position.set(30, 90, -60)
+  scene.add(moonlight)
+  scene.add(createLookout(library), createTownLights(420))
+  place(scene, createMountains(46, 900, 42, 0x1c2436), [0, -30, -400])
+
+  // 空を見に来た人たちと、広げた荷物。奥を向き、柵の手前に並ぶ
+  const party = new Group()
+  for (const [i, [x, z, turn]] of ([[-2.3, -1.3, 0.25], [-1.35, -1.7, 0.1], [1.5, -2.6, -0.2]] as const).entries()) {
+    place(party, createDeckChair(library, [0x3c5a7a, 0x7a4a34, 0x4a6248][i], [0x8a3c38, null, 0x5a6a8c][i]), [x, lookoutLevel(x, z), z], turn)
+  }
+  place(party, createStarPicnic(library), [0, 0, -1.2], 0.2)
+  place(party, createSkyCamera(library), [2.5, 0, -2.2], 0.5)
+  for (const [x, z, turn, coat] of [[-0.55, -3.7, 3.4, 0x3a4a5c], [0.1, -3.9, 3.0, 0x6a3c34], [2.9, -4.4, 2.8, 0x4a4c50]] as const) {
+    const person = createPedestrian(library, { coat, umbrella: false, detail: 40 })
+    person.stand()
+    mergeStatic(person.object)
+    place(party, person.object, [x, lookoutLevel(x, z), z], turn)
+  }
+  mergeStatic(party)
+  scene.add(markDynamic(party))
+  for (const [x, z, h, seed] of [[-5.4, -6.2, 8.4, 21], [5.8, -7.4, 9, 22], [9.5, -9, 9.5, 23], [-9.4, -8.6, 9.6, 24]] as const) place(scene, createBareTree(library, seed, h), [x, lookoutLevel(x, z) - 0.05, z])
+
+  const lantern = new PointLight(0xff5a38, 6, 9, 1.5)
+  lantern.position.set(0.1, 0.5, -1.1)
+  scene.add(lantern)
+  const key = createSpot(scene, 0xffe2bc, 0, [-1.4, 2.6, 4.4], [0.9, 1.3, 1.2], 0.5, 12)
+  const visitor = addInterview(scene, library, 'stargazer', [0.92, 0, 1.2], -0.24, [1.08, 1.2, 1.7], 0x2c4a6c)
+  const cup = brush(0.3, 0.5)
+  cup(visitor.held, new CylinderGeometry(0.034, 0.028, 0.075, 24), 0x7c8890, [0, 0.03, 0.03])
+
+  const views: CameraSet = [
+    new FieldCamera(50, [0.5, 1.55, 4.4], [0, 2.5, -8.8], 0.6),
+    new FieldCamera(56, [0, 1.3, 2], [-0.6, 5.9, -7.4], 0.5),
+    new FieldCamera(41, [0.05, 1.36, 4.1], [0.25, 1.68, 1], 0.7),
+  ]
+  /** 月と、隕石の落ち始め・落ちる先が見える所（番組の座標） */
+  const [moons, falls] = [[[655, 165], [250, 200], [255, 185]], [[470, 392], [470, 470], [330, 372]]] as const
+  const moon = createMoon(27)
+  const meteor = createMeteor()
+  meteor.object.scale.setScalar(44)
+  const stars = createShootingStars(4)
+  scene.add(moon.object, meteor.object, stars.object)
+  // 空の物が手ブレで揺れないよう、動かさないカメラの向きから置く
+  const stills = views.map((view) => {
+    view.update(0, 0)
+    const still = view.camera.clone()
+    still.updateMatrixWorld()
+    return still
+  })
+  const moonBounds = new Box3()
+  const blaze = new DirectionalLight(0xff8038, 0)
+  blaze.position.set(-40, 120, -40)
+  scene.add(blaze)
+
+  const fog = scene.fog
+  const [fogNight, fogFire, skyNight, skyFire] = [0x141a2a, 0x6b2a14, 0x5c72a8, 0xc06038].map((tone) => new Color(tone))
+  const [from, to] = [new Vector3(), new Vector3()]
+  const refreshShadows = createShadowRefresh(scene)
+  const field: FieldScene = {
+    scene,
+    view: views[0],
+    exposure: 1.3,
+    saturation: 1,
+    props: { moonFace: moonBounds },
+    update({ time, cut, effectSeconds: t, effect }) {
+      const { camera } = cut
+      field.view = views[camera]
+      field.view.update(time, cut.seconds)
+      party.visible = camera !== 1
+      visitor.person.visible = camera === 2
+      visitor.update(time, camera === 2)
+      key.intensity = camera === 2 ? 26 : 0
+
+      const still = stills[camera]
+      moon.object.position.copy(pointAt(still, moons[camera][0], moons[camera][1], 590))
+      moon.object.lookAt(still.position)
+      moon.setCorrupted(effect === 'moonFace')
+      moon.update(effect === 'moonFace' ? t : null)
+      if (effect === 'moonFace') track(moonBounds, moon.target)
+      stars.update(time, (x, y) => pointAt(still, x, y, 420).clone(), still.position)
+
+      const { meteorSeconds } = ANOMALY_TIMING
+      const fall = effect === 'meteor' ? MathUtils.clamp(t / meteorSeconds, 0, 1) : null
+      meteor.setProgress(fall)
+      if (fall !== null) {
+        const [x, y] = falls[camera]
+        from.copy(pointAt(still, x + 30, -210, 300))
+        to.copy(pointAt(still, x, y, 300))
+        meteor.object.position.lerpVectors(from, to, fall ** 1.35)
+      }
+
+      const fire = fall === null ? 0 : fall ** 1.6 * 0.9
+      const burst = fall === null ? 0 : smooth(meteorSeconds - 0.12, meteorSeconds, t)
+      sky.set({ stars: 1, blaze: fire })
+      blaze.intensity = fire * 3.2
+      ambient.color.lerpColors(skyNight, skyFire, fire * 0.7)
+      if (fog instanceof FogExp2) fog.color.lerpColors(fogNight, fogFire, fire * 0.8)
+      field.exposure = [1.35, 1.35, 1.25][camera] + burst * 60
+      refreshShadows(`${camera}`)
+    },
+    dispose() {},
+  }
+  return field
+}
+
+/** 記念式典の会場。舞台の床の高さと、展示の並ぶロビーの位置（X） */
+const JUBILEE = { stage: 0.8, lobby: 24 } as const
+
+/** NRM-38・ANM-52: 市制70年の記念式典。舞台の全景・昔の写真の展示・市長への取材をつなぐ。どの映像にも、人口の表示板が立っている。 */
+export function createJubileeScene(library: SurfaceLibrary): FieldScene {
+  const scene = baseScene(0x1c1814, 0.004)
+  const ambient = new HemisphereLight(0xdcd8d0, 0x6c4c38, 1.5)
+  scene.add(ambient)
+  const { stage, lobby } = JUBILEE
+  const [hall, gallery] = [new Group(), new Group()]
+
+  // ホール: 客席と舞台
+  addMesh(hall, worldBox(16, 0.1, 16, 1.4), library.material('carpet', 0x6c3c38), [0, -0.05, 0])
+  for (let i = 0; i < 5; i++) for (const s of [-1, 1]) place(hall, createChairRow(6), [s * 2.3, 0, 1.7 - i * 1.05])
+  addMesh(hall, worldBox(15, stage, 4.6, 1.2), library.material('wood', 0x9a6c44), [0, stage / 2, -7])
+  addMesh(hall, worldBox(15, 0.06, 0.08), library.material('wood', 0x5c3a24), [0, stage, -4.68])
+  for (let i = 0; i < 3; i++) addMesh(hall, worldBox(1.6, 0.27 * (3 - i), 0.3, 1), library.material('wood', 0x8a5f3c), [4.4, 0.135 * (3 - i), -4.52 + i * 0.3])
+  place(hall, createStageBackdrop(library, 12), [0, stage, -9])
+  place(hall, createGoldScreen(6), [0.7, stage, -8.3])
+  place(hall, createLectern(library), [0.7, stage, -6.9])
+  for (const [x, seed] of [[-0.9, 481], [2.5, 482]] as const) place(hall, createStageFlowers(library, seed), [x, stage, -7.7])
+  for (const s of [-1, 1]) {
+    addMesh(hall, worldBox(0.3, 6, 16, 2), library.material('wood', 0x8a6242), [s * 7.6, 3, 0])
+    addMesh(hall, worldBox(1.8, 6, 0.3, 2), library.material('wood', 0x7a5438), [s * 6.8, 3, -4.9])
+  }
+  addMesh(hall, worldBox(16, 1.3, 0.3, 2), library.material('wood', 0x7a5438), [0, 5.35, -4.9])
+  addMesh(hall, worldBox(16, 0.1, 16, 2.4), library.material('interior', 0x5c5450), [0, 6, 0]).castShadow = false
+
+  // ロビー: 昔の写真の展示
+  addMesh(gallery, worldBox(12, 0.1, 9, 1.2), library.material('interior', 0x8c867a, 0.2), [lobby, -0.05, 1])
+  place(gallery, createPhotoWall(library), [lobby, 0, -1.4])
+  addMesh(gallery, worldBox(14, 3.4, 0.1, 2.4), library.material('interior', 0x8a847a), [lobby, 1.7, -1.9])
+  place(gallery, createPottedPlant(library, createRandom(483)), [lobby + 3.6, 0, -0.9])
+  const post = brush(0.3, 0.7)
+  for (const x of [-2.6, -0.8, 1, 2.8]) {
+    post(gallery, new CylinderGeometry(0.018, 0.018, 0.86, 14), 0xa8894c, [lobby + x, 0.43, -0.5])
+    post(gallery, new CylinderGeometry(0.13, 0.15, 0.03, 28), 0xa8894c, [lobby + x, 0.015, -0.5])
+    post(gallery, new SphereGeometry(0.03, 16, 10), 0xa8894c, [lobby + x, 0.88, -0.5])
+    if (x < 2) addCable(gallery, [lobby + x, 0.8, -0.5], [lobby + x + 1.8, 0.8, -0.5], 0.16, 0.014, library.material('cloth', 0x7a1c22))
+  }
+  for (const set of [hall, gallery]) {
+    mergeStatic(set)
+    scene.add(markDynamic(set))
+  }
+
+  const board = createPopulationBoard(library)
+  const boards = addRoving(scene, board, [
+    { at: [-2.5, stage, -6.3], turn: 0.16, scale: 1.25 },
+    { at: [lobby - 0.35, 0, 0.1], turn: 0.1, scale: 0.86 },
+    { at: [-0.62, stage, -7.1], turn: 0.22, scale: 1 },
+  ])
+  const mayor = addInterview(scene, library, 'mayor', [0.95, stage, -5.7], -0.24, [1.12, stage + 1.2, -5.2], 0x2a3448)
+  // 胸に着けた、紅白のリボンの花
+  const ribbon = brush(0.7)
+  for (let i = 0; i < 12; i++) ribbon(mayor.person, new SphereGeometry(0.014, 8, 5).scale(1, 1, 0.4), i % 2 ? 0xa82428 : 0xb4aea2, [0.105 + Math.cos(i * 0.524) * 0.026, 1.3 + Math.sin(i * 0.524) * 0.026, 0.135])
+  for (const [k, tone] of [0xa82428, 0xb4aea2].entries()) ribbon(mayor.person, worldBox(0.02, 0.085, 0.003), tone, [0.096 + k * 0.02, 1.24, 0.137], [0.05, 0, k * 0.16 - 0.08])
+
+  const key = createSpot(scene, 0xffecd0, 0, [0, 5, 0], [0, 1, -7], 0.8, 24)
+  const views: CameraSet = [
+    new FieldCamera(41, [1.7, 2.1, 4.6], [-0.25, 2.3, -7], 0.6),
+    new FieldCamera(42, [lobby - 0.2, 1.5, 3.5], [lobby + 0.1, 1.42, -1.2], 0.5),
+    new FieldCamera(41, [0.05, stage + 1.42, -2.75], [0.24, stage + 1.36, -5.8], 0.7),
+  ]
+  const refreshShadows = createShadowRefresh(scene)
+  const field: FieldScene = {
+    scene,
+    view: views[0],
+    exposure: 1.05,
+    saturation: 1,
+    props: { populationOne: boards.bounds },
+    update({ time, cut, effect }) {
+      const { camera } = cut
+      field.view = views[camera]
+      field.view.update(time, cut.seconds)
+      hall.visible = camera !== 1
+      gallery.visible = camera === 1
+      boards.moveTo(camera)
+      board.setCorrupted(effect === 'populationOne')
+      mayor.person.visible = camera === 2
+      mayor.update(time, camera === 2)
+      if (camera === 0) aimLamp(key, [-1.5, 5.6, -1], [-0.4, 1.4, -7.4])
+      else if (camera === 1) aimLamp(key, [lobby - 0.6, 3.1, 3], [lobby, 1.3, -1.2])
+      else aimLamp(key, [-1, stage + 2.7, -2.6], [0.4, stage + 1.1, -6.4])
+      key.intensity = [150, 50, 44][camera]
+      ambient.intensity = [1.9, 1.5, 1.6][camera]
       refreshShadows(`${camera}`)
     },
     dispose() {},

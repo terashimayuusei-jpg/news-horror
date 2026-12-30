@@ -5,6 +5,7 @@ import {
   CylinderGeometry,
   ExtrudeGeometry,
   Group,
+  Mesh,
   MeshStandardNodeMaterial,
   PlaneGeometry,
   Shape,
@@ -462,4 +463,54 @@ export function createSkid(points: readonly (readonly [x: number, z: number])[],
     // 掛かり始めは薄く、かすれながら濃くなる
     return tinted(strip, (x, _y, z) => new Color(tone).multiplyScalar(1 + 0.8 * Math.max(0, relief(x * 9, z * 3))))
   })
+}
+
+export interface SquadCar {
+  /** 前が +X、原点は中央の地面 */
+  object: Group
+  update(time: number): void
+}
+
+/** 住宅街を見回る警察の車。上が白、下が黒で、屋根の赤い灯が回る。 */
+export function createSquadCar(paints: VehiclePaints): SquadCar {
+  const white = new Color(0xa4a8aa)
+  const car = createCar(paints, { shape: 'sedan', paint: white, seed: 14 })
+  // 扉の中ほどから下の塗装だけを、黒に塗り替える
+  const [black, tone] = [new Color(0x101214), new Color()]
+  car.updateMatrixWorld(true)
+  car.traverse((part) => {
+    if (!(part instanceof Mesh)) return
+    const [position, colors] = [part.geometry.getAttribute('position'), part.geometry.getAttribute('color')]
+    if (!colors) return
+    for (let i = 0; i < colors.count; i++) {
+      tone.fromBufferAttribute(colors, i)
+      const painted = Math.abs(tone.r / white.r - tone.g / white.g) < 0.02 && Math.abs(tone.g / white.g - tone.b / white.b) < 0.02 && tone.g > white.g * 0.5
+      if (painted && position.getY(i) + part.position.y < 0.74) colors.setXYZ(i, black.r, black.g, black.b)
+    }
+  })
+  const { matte } = paints
+  matte(car, roundedBox([0.2, 0.05, 1.16], 0.02), 0x1b1d1f, [-0.1, 1.45, 0])
+  const lamp = glow(0xff2414, 1)
+  for (const s of [-1, 1]) addMesh(car, roundedBox([0.2, 0.11, 0.46], 0.04), lamp, [-0.1, 1.53, s * 0.33]).castShadow = false
+  matte(car, roundedBox([0.18, 0.1, 0.18], 0.02), 0x8c9092, [-0.1, 1.52, 0])
+  const sign = createPicture(256, 80, 92, (ctx, w, h) => {
+    ctx.fillStyle = '#a4a8aa'
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = '#16181b'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.font = `900 60px ${JP_FONT}`
+    ctx.fillText('東都警察', w / 2, h * 0.54, w - 16)
+  })
+  const label = new MeshStandardNodeMaterial({ map: sign, roughness: 0.5 })
+  for (const s of [-1, 1]) addMesh(car, new PlaneGeometry(0.62, 0.17), label, [-0.05, 0.84, s * (WIDE + 0.012)], [0, s > 0 ? 0 : Math.PI, 0])
+  // 前を照らす灯
+  for (const s of [-1, 1]) addMesh(car, new PlaneGeometry(0.24, 0.08), glow(0xfff0d0, 1.4), [2.262, 0.66, s * 0.6], [0, Math.PI / 2, 0]).castShadow = false
+  mergeStatic(car)
+  return {
+    object: car,
+    update(time) {
+      lamp.emissiveIntensity = 0.7 + 3.4 * Math.max(0, Math.sin(time * 5.4)) ** 3
+    },
+  }
 }

@@ -204,7 +204,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     difficulty: 'easy',
     target: 'video',
     effect: 'meteor',
-    fits: at('cityNight', 'sky'),
+    fits: at('stargazing'),
     outcome: {
       kind: 'world',
       omen: 'quake',
@@ -941,7 +941,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     target: 'video',
     effect: 'populationOne',
     prop: true,
-    fits: at('cityNight'),
+    fits: at('jubilee'),
     outcome: {
       kind: 'world',
       omen: 'dark',
@@ -975,7 +975,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     target: 'video',
     effect: 'moonFace',
     prop: true,
-    fits: at('cityNight', 'sky'),
+    fits: at('stargazing'),
     outcome: {
       kind: 'world',
       message: '窓の外が、明るすぎる。……月が、すぐそこまで降りてきた。',

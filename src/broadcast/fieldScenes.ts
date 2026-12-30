@@ -71,8 +71,9 @@ import {
   type WetGround,
 } from './models/street.ts'
 import { createMoon } from './models/moon.ts'
+import { createSquadCar, createVehiclePaints } from './models/vehicles.ts'
 import type { SceneId, ShotId } from './newsFeed.ts'
-import { createAquariumScene, createBackyard, createBalloonFestival, createBenchPark, createBonusScene, createCabbageFarm, createCapybaraScene, createCatSearch, createClinicScene, createClockShopScene, createCorridor, createExchange, createFuelStation, createGymnasiumScene, createHighland, createJizoRoadScene, createKeyShopScene, createKitchenScene, createLastRunScene, createLibraryHall, createLivingRoomScene, createLotteryHall, createMemorialScene, createOldBridgeScene, createOldTunnelScene, createPileupScene, createPostOfficeScene, createRoadworkScene, createRooftopScene, createSaleFloor, createSkewerBar, createSkyDeckScene, createSnowPassScene, createStarDome, createWarehouseFire, createWashroomScene, createWaterside, createYearMarketScene } from './reportScenes.ts'
+import { createAquariumScene, createBackyard, createBalloonFestival, createBenchPark, createBonusScene, createCabbageFarm, createCapybaraScene, createCatSearch, createClinicScene, createClockShopScene, createCorridor, createExchange, createFuelStation, createGymnasiumScene, createHighland, createJizoRoadScene, createJubileeScene, createKeyShopScene, createKitchenScene, createLastRunScene, createLibraryHall, createLivingRoomScene, createLotteryHall, createMemorialScene, createOldBridgeScene, createOldTunnelScene, createPileupScene, createPostOfficeScene, createRoadworkScene, createRooftopScene, createSaleFloor, createSkewerBar, createSkyDeckScene, createSnowPassScene, createStarDome, createStargazing, createWarehouseFire, createWashroomScene, createWaterside, createYearMarketScene } from './reportScenes.ts'
 import { clockSeconds } from './tvCanvas.ts'
 
 /** 蛍光灯の寿命のような、不規則なちらつき。 */
@@ -501,6 +502,8 @@ function createResidential(library: SurfaceLibrary, createZombie: ZombieFactory)
   place(props, createJizoShrine(library), [-3.05, 0, -9], 0.5)
   const clutter = new Group()
   place(clutter, createNoticeStand(library), [-3.2, 0, -12.4], 0.6)
+  const squad = createSquadCar(createVehiclePaints(0x2c3440))
+  place(props, squad.object, [1.35, 0, -9.4], -Math.PI / 2 - 0.05)
   place(clutter, createBicycle(library, 0x8a2f2f), [3.25, 0, -7.6], 0.12)
   place(clutter, createGarbageSpot(library), [3.2, 0, -14.6])
   for (const [x, z, h] of [[-3.45, -7.3, 0.7], [-3.45, -7.8, 0.5], [3.3, -11.2, 0.8]] as const) place(clutter, createPlanter(library, h), [x, 0, z])
@@ -529,11 +532,11 @@ function createResidential(library: SurfaceLibrary, createZombie: ZombieFactory)
   screenGlow.position.set(OWN_WINDOW.x, OWN_WINDOW.y, -16.9)
   scene.add(screenGlow)
 
-  // どのカメラにも、左の電柱の陰から出てくる人影が映る
+  // 防犯カメラの高さ・濡れた路面に近い低さ・離れた所からの望遠。どのカメラにも、左の電柱の陰から出てくる人影が映る
   const patrolViews: CameraSet = [
     new FieldCamera(39, [2.6, 3.7, 5.4], [-0.5, 0.9, -6.5], 0.35),
-    new FieldCamera(38, [1.5, 1.5, 4.6], [-1.3, 1.4, -7], 0.8),
-    new FieldCamera(30, [-0.6, 3.2, 7], [-1, 1, -8], 0.35),
+    new FieldCamera(45, [1.7, 0.72, 4.3], [-0.9, 1.3, -7], 0.6),
+    new FieldCamera(23, [-1.6, 1.6, 9.4], [-0.85, 1.25, -8], 0.5),
   ]
   const lurkView = new FieldCamera(33, [0.7, 1.45, -7.2], [OWN_WINDOW.x, OWN_WINDOW.y - 0.15, -17.6], 1.6, 0.42, ANOMALY_TIMING.ownRoomZoomSeconds)
   // ANM-25: 同じ建物の全景。どの部屋も明かりが消えている
@@ -568,6 +571,7 @@ function createResidential(library: SurfaceLibrary, createZombie: ZombieFactory)
       apartment.object.visible = upward
       // アパートを見上げる構図では、建物を隠さないよう道端の小物を置かない
       props.visible = !upward
+      squad.update(time)
       // 自室の TV と同じ、不規則な明滅
       const screen = 0.75 + 0.25 * Math.sin(time * 5.3) * Math.sin(time * 1.7) + 0.12 * Math.sin(time * 13.1)
       apartment.setScreenLight(surveying ? null : screen)
@@ -870,6 +874,8 @@ const FACTORIES: Readonly<Record<SceneId, (resources: FieldResources) => FieldSc
   warehouse: ({ library }) => createWarehouseFire(library),
   benchPark: ({ library }) => createBenchPark(library),
   catHome: ({ library }) => createCatSearch(library),
+  stargazing: ({ library }) => createStargazing(library),
+  jubilee: ({ library }) => createJubileeScene(library),
   balloonField: ({ library }) => createBalloonFestival(library),
 }
 

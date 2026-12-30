@@ -10,6 +10,8 @@ const PAGE_SECONDS = 7
 /** 1場面を何枚ずつ、何巡測るか。初めの数枚は、切り替わりの分を含むので捨てる */
 const SAMPLE = { frames: 34, skip: 10, rounds: 2 }
 const ALL_NEWS = [...NEWS, ...LIGHT_NEWS]
+/** 部屋の TV に映す見本。並び順に左右されないよう、ID で決める */
+const SAMPLE_NEWS = NEWS.find(({ id }) => id === 'NRM-24')
 
 const log = (text) => console.log('[verify]', text)
 const nextFrame = () => new Promise((done) => requestAnimationFrame(done))
@@ -38,7 +40,7 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
     if (!atmosphere.tvHidden && tv.isInView(camera)) program.render(clock, toBroadcastFrame(view, atmosphere, input.gaze()))
     renderer.render(scene, camera)
   }
-  const missed = (outcome, age) => viewOf(newsSlot(NEWS[0]), 14, null, 0, { phase: 'missed', phaseSeconds: age, lastOutcome: outcome, ...damaged(outcome, age) })
+  const missed = (outcome, age) => viewOf(newsSlot(SAMPLE_NEWS), 14, null, 0, { phase: 'missed', phaseSeconds: age, lastOutcome: outcome, ...damaged(outcome, age) })
   /** そのカメラが映り始める時刻 */
   const cameraAt = (news, camera) => {
     for (let t = 0; t < 40; t += 0.2) {
@@ -49,12 +51,12 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
   }
 
   /** すべてのニュースと異変を準備する */
-  const prepareAll = () => (gather ? gather([...ALL_NEWS.map((news) => newsSlot(news)), ...ANOMALIES.map((anomaly) => newsSlot(NEWS[0], anomaly)), { ...newsSlot(NEWS[0]), finale: true }]) : program.prepareNews?.(ALL_NEWS))
+  const prepareAll = () => (gather ? gather([...ALL_NEWS.map((news) => newsSlot(news)), ...ANOMALIES.map((anomaly) => newsSlot(SAMPLE_NEWS, anomaly)), { ...newsSlot(SAMPLE_NEWS), finale: true }]) : program.prepareNews?.(ALL_NEWS))
 
   /** 測れる場面の一覧。初めの4つは、前後や回ごとの揺れを見るための基準で、必ず測る */
   const scenesFor = (filter) => {
     const scenes = {
-      'studio': () => viewOf(newsSlot(NEWS[0], null, true), 2),
+      'studio': () => viewOf(newsSlot(SAMPLE_NEWS, null, true), 2),
       'NRM-24': () => viewOf(newsSlot(NEWS.find(({ id }) => id === 'NRM-24'), null, true), cameraAt(NEWS.find(({ id }) => id === 'NRM-24'), 0)),
       'NRM-32': () => viewOf(newsSlot(NEWS.find(({ id }) => id === 'NRM-32'), null, true), cameraAt(NEWS.find(({ id }) => id === 'NRM-32'), 0)),
       'commentary': () => viewOf({ kind: 'commentary', content: COMMENTARIES[0], seconds: 60, pageSeconds: PAGE_SECONDS, anomalies: [] }, 12),
@@ -78,20 +80,20 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
     for (const { outcome } of ANOMALIES) {
       if (outcome.kind !== 'player_erode') continue
       add(`haunt-${outcome.haunt}`, (i) => missed(outcome, 2.1 + i / 60))
-      add(`haunt-${outcome.haunt}-after`, () => viewOf(newsSlot(NEWS[0]), 12, null, 0, damaged(outcome, 40)))
+      add(`haunt-${outcome.haunt}-after`, () => viewOf(newsSlot(SAMPLE_NEWS), 12, null, 0, damaged(outcome, 40)))
     }
     for (const [ending, line] of Object.entries(TIMELINE)) {
       if (!('blackout' in line)) continue
-      for (const share of [0.35, 0.55, 0.75, 0.9]) add(`end-${ending}_${share}`, (i) => viewOf(newsSlot(NEWS[0]), 14, null, 0, { phase: 'dying', ending, phaseSeconds: line.blackout * share + i / 60 }))
+      for (const share of [0.35, 0.55, 0.75, 0.9]) add(`end-${ending}_${share}`, (i) => viewOf(newsSlot(SAMPLE_NEWS), 14, null, 0, { phase: 'dying', ending, phaseSeconds: line.blackout * share + i / 60 }))
     }
     return scenes
   }
 
   /** 放置した後の怪異と、結末の場面。その日に準備した分だけで足りているかを数える */
   const outcomeViews = ({ outcome }) => {
-    if (outcome.kind !== 'player_fatal') return [...[0.2, 1.4, 1.8, 2.6, 4].map((age) => missed(outcome, age)), viewOf(newsSlot(NEWS[0]), 14, null, 0, damaged(outcome, 40))]
+    if (outcome.kind !== 'player_fatal') return [...[0.2, 1.4, 1.8, 2.6, 4].map((age) => missed(outcome, age)), viewOf(newsSlot(SAMPLE_NEWS), 14, null, 0, damaged(outcome, 40))]
     const { blackout } = TIMELINE[outcome.ending]
-    return [0.1, 0.25, 0.4, 0.55, 0.7, 0.8, 0.9, 0.97].map((share) => viewOf(newsSlot(NEWS[0]), 14, null, 0, { phase: 'dying', ending: outcome.ending, phaseSeconds: blackout * share }))
+    return [0.1, 0.25, 0.4, 0.55, 0.7, 0.8, 0.9, 0.97].map((share) => viewOf(newsSlot(SAMPLE_NEWS), 14, null, 0, { phase: 'dying', ending: outcome.ending, phaseSeconds: blackout * share }))
   }
 
   /** 進行表を、放送どおりに描いていく。候補の異変を放置したときの部屋も描く */
@@ -211,7 +213,7 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
         const { outcome } = anomaly
         if (outcome.kind === 'player_fatal') continue
         for (const age of [0.2, 1.4, 1.8, 2.6]) await seen(`${anomaly.id} 放置 ${age}秒`, 2, () => missed(outcome, age))
-        await seen(`${anomaly.id} 放置の後`, 2, () => viewOf(newsSlot(NEWS[0]), 14, null, 0, damaged(outcome, 20)))
+        await seen(`${anomaly.id} 放置の後`, 2, () => viewOf(newsSlot(SAMPLE_NEWS), 14, null, 0, damaged(outcome, 20)))
       }
       return globalThis.__pipelines - before
     },
@@ -234,7 +236,7 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
           if (watching) requestAnimationFrame(watch)
         }
         watch()
-        await gather([newsSlot(NEWS[0], anomaly)])
+        await gather([newsSlot(SAMPLE_NEWS, anomaly)])
         watch()
         watching = false
         if (longest > 500) log(`  ${anomaly.id}（${key}）の準備で、引っかかり ${longest.toFixed(0)}ms`)

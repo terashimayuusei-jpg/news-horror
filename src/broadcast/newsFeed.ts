@@ -45,6 +45,8 @@ export type SceneId =
   | 'warehouse'
   | 'benchPark'
   | 'catHome'
+  | 'stargazing'
+  | 'jubilee'
 
 /**
  * 同じ現場を別の構図・別の題材で撮る指定。
@@ -126,6 +128,7 @@ export type InsertId =
   | 'paySlip'
   | 'babyScale'
   | 'catCorner'
+  | 'cityAlbum'
   | 'zooGate'
   | 'roadBoard'
   | 'flowers'
@@ -207,24 +210,22 @@ export const pageCount = ({ body, forecast }: ScriptContent): number => body.len
 /** どのニュースも、異変なしで流れることも、異変が重なることもある。異変の起きないニュースは LIGHT_NEWS に書く。 */
 export const NEWS: readonly NewsContent[] = [
   {
-    id: 'NRM-01',
-    headline: '明日は広く晴れ 朝の冷え込みに注意',
+    id: 'NRM-38',
+    headline: '西都市が市制70年 市民ホールで記念式典',
     body: [
-      '明日は高気圧に覆われ、日中も平年並みの気温となる見込みです。',
-      '市内の最高気温は11度、朝の最低気温は2度の予想です。',
-      '北部では氷点下1度まで下がり、霜の降りる所もあるでしょう。',
-      '朝の通勤や通学の時間帯は、手袋やマフラーがあると安心です。',
-      '雨の心配はほとんどなく、洗濯物は外に干せそうです。',
+      '西都市の市制70年を祝う式典が、きょう、市民ホールで開かれました。',
+      '会場には、移り変わる街の写真およそ200枚が並べられました。',
+      '市の人口は、70年前の9万人から、41万人に増えています。',
+      '市長は「人のつながりを、次の世代へ手渡したい」と話しています。',
+      '式典では、長く地域を支えてきた市民12人が表彰されました。',
+      '写真の展示は、来月末まで、市民ホールのロビーで続きます。',
     ],
-    forecast: [
-      { area: '市内', weather: '晴れ', temperature: '11℃ / 2℃', rain: '0%' },
-      { area: '北部', weather: '晴れ', temperature: '9℃ / -1℃', rain: '10%' },
-      { area: '沿岸', weather: '晴れ時々曇り', temperature: '12℃ / 4℃', rain: '10%' },
-      { area: '隣県', weather: '晴れ', temperature: '10℃ / 1℃', rain: '0%' },
-    ],
-    scene: 'cityNight',
-    caption: { kind: 'live', place: '市役所屋上' },
-    inserts: ['thermometer', 'winterWear'],
+    scene: 'jubilee',
+    caption: { kind: 'report', place: '西都市民ホール' },
+    speaker: { camera: 2, role: '西都市長', name: '片桐 修さん（63）' },
+    inserts: ['cityAlbum'],
+    // 昔の写真帳 → 写真の展示 → 舞台の表示板 → 市長 → 舞台 → 写真の展示
+    cuts: ['insert', 1, 0, 2, 0, 1],
   },
   {
     id: 'NRM-02',
@@ -326,10 +327,12 @@ export const NEWS: readonly NewsContent[] = [
       '望遠鏡や双眼鏡は必要なく、肉眼で楽しむことができます。',
       '夜は冷え込みます。暖かい服装で、夜空を見上げてみてください。',
     ],
-    scene: 'cityNight',
-    shot: 'sky',
-    caption: { kind: 'live', place: '市立天文台 屋上' },
-    inserts: ['starChart', 'winterWear'],
+    scene: 'stargazing',
+    caption: { kind: 'report', place: '北部 星見の丘（今夜）' },
+    speaker: { camera: 2, role: '観察に来た人', name: '川西 遥さん（34）' },
+    inserts: ['starChart'],
+    // 星図 → 木立の上の空 → 見上げる人たち → 空 → 取材 → 見上げる人たち
+    cuts: ['insert', 1, 0, 1, 2, 0],
   },
   {
     id: 'NWS-05',
@@ -344,7 +347,9 @@ export const NEWS: readonly NewsContent[] = [
     ],
     scene: 'residential',
     caption: { kind: 'live', place: '市内 目撃現場付近' },
-    inserts: ['securityCamera', 'lock'],
+    inserts: ['securityCamera'],
+    // 防犯カメラ → 見回りの車が停まる通り → 路地 → 見下ろす通り → 路地 → 通り
+    cuts: ['insert', 0, 1, 2, 1, 0],
   },
   {
     id: 'NWS-07',
@@ -1014,16 +1019,10 @@ export const LIGHT_NEWS: readonly NewsContent[] = [
 /** 短いニュースか。原稿は3文 */
 export const isShort = ({ body }: NewsContent): boolean => body.length <= 3
 
-/** 専用の絵をまだ作っていないニュース。作ったら、inserts の先頭に置いて、ここから消す（CLAUDE.md §9 の 7-5b）。 */
-const PENDING_PICTURES: ReadonlySet<string> = new Set([
-  'NRM-01',
-])
-
 /** DEV 専用: 専用の絵（inserts の先頭）が、ほかのニュースと重なっていたら止める。 */
 export function assertOwnPictures(): void {
   const owners = new Map<InsertId, string>()
   for (const { id, inserts } of [...NEWS, ...LIGHT_NEWS]) {
-    if (PENDING_PICTURES.has(id)) continue
     const owner = owners.get(inserts[0])
     if (owner) throw new Error(`専用の絵 ${inserts[0]} が、${owner} と ${id} で重なっています`)
     owners.set(inserts[0], id)

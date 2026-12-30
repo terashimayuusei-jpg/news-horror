@@ -135,6 +135,8 @@ const FIELD_AMBIENCE: Readonly<Record<SceneId, readonly [frequency: number, leve
   warehouse: [380, 0.9],
   benchPark: [640, 0.6],
   catHome: [900, 0.5],
+  stargazing: [480, 0.6],
+  jubilee: [360, 0.4],
 }
 
 /** 声に聞こえるための母音の共鳴（Hz）。あ・い・う・え・お */
