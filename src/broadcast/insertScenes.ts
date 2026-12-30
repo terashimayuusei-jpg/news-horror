@@ -28,6 +28,9 @@ import {
   Vector3,
 } from 'three/webgpu'
 import { addMesh, createSpot, type Cut, FieldCamera, freezeShadows, glow, loft, markDynamic, mergeStatic, type Ring, smooth, type SurfaceLibrary, type Vec3, worldBox } from './kit.ts'
+import { createGear } from './models/clockShop.ts'
+import { createBouquet } from './models/driverCab.ts'
+import { createDriverCap } from './models/driverCap.ts'
 import { createCabbageGeometry, createLeafMaterial } from './models/farm.ts'
 import { createPlatform, createRiverWater } from './models/infrastructure.ts'
 import { createStrawHat } from './models/jizo.ts'
@@ -42,7 +45,7 @@ import { addRod, createTrafficCone } from './models/street.ts'
 import { createDetergent, createLaundryBasket, createWashingMachine } from './models/washer.ts'
 import type { InsertId } from './newsFeed.ts'
 import { createRelief, pipe, roundedBox, sheet, shell, turned } from '../scene/shapes.ts'
-import { createPicture, createRandom, type Ctx } from './textures.ts'
+import { createPicture, createRandom, createSurface, type Ctx } from './textures.ts'
 
 const JP_FONT = '"Noto Sans JP", "BIZ UDPGothic", "Yu Gothic", sans-serif'
 
@@ -4610,6 +4613,255 @@ function createRamen(library: SurfaceLibrary): InsertSet {
   return { place: 'ラーメン祭りの会場', object, views: tableViews(0.62, [-0.2, 0.1, 0.04], -0.04), lighting: tableLight(15, 0xffe4bc) }
 }
 
+/** 運転士に贈られた、寄せ書きの色紙と花束。制帽が添えてある。 */
+function createFarewellGifts(library: SurfaceLibrary): InsertSet {
+  const object = createTable(library, library.material('wood', 0x8a6c4c), 0x868c90)
+  const matte = brush(0.85)
+  // 敷いた布
+  matte(object, sheet(50, 30, [1.4, 0.9], 1, (u, v) => [(u - 0.5) * 1.3, 0.003 + 0.0016 * Math.sin(u * 21) * Math.sin(v * 13), (0.5 - v) * 0.8]), (x, _y, z) => new Color(0x3a4c68).multiplyScalar(0.92 + 0.08 * Math.sin(x * 420) * Math.sin(z * 420)), [0, 0, 0.06])
+  const wishes = ['41年間 おつかれさまでした', 'ご指導 ありがとうございました', '安全運転を 受け継ぎます', 'いつも丁寧な点呼でした', 'ゆっくり 朝寝坊してください', 'また一緒に 釣りへ行きましょう', 'お弁当の卵焼き 忘れません', 'お元気で', '背中を見て 覚えました']
+  const card = createPicture(900, 1008, 341, (ctx, w, h) => {
+    const random = createRandom(342)
+    ctx.fillStyle = '#b4b0a4'
+    ctx.fillRect(0, 0, w, h)
+    for (let i = 0; i < 2600; i++) {
+      ctx.fillStyle = random() < 0.5 ? 'rgba(230, 226, 214, 0.16)' : 'rgba(110, 100, 84, 0.1)'
+      ctx.fillRect(random() * w, random() * h, 1 + random() * 9, 1.4)
+    }
+    ctx.fillStyle = '#8c3a30'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.font = '900 60px "Noto Serif JP", "BIZ UDPMincho", "Yu Mincho", serif'
+    ctx.fillText('佐久間さんへ', w / 2, h / 2 - 34)
+    ctx.font = '900 34px "Noto Serif JP", "BIZ UDPMincho", "Yu Mincho", serif'
+    ctx.fillText('乗務員一同', w / 2, h / 2 + 38)
+    // 中心のまわりへ、放射状に書き込んだ言葉
+    wishes.forEach((wish, i) => {
+      const a = (i / wishes.length) * Math.PI * 2
+      ctx.save()
+      ctx.translate(w / 2 + Math.sin(a) * 322, h / 2 - Math.cos(a) * 372)
+      ctx.rotate(Math.sin(a * 2 + 1) * 0.14)
+      ctx.fillStyle = ['#24303e', '#6a2c44', '#28503a', '#3a3a6a', '#74481c'][i % 5]
+      ctx.font = `700 27px ${JP_FONT}`
+      wish.split(' ').forEach((line, k, all) => ctx.fillText(line, 0, (k - (all.length - 1) / 2) * 37, 230))
+      ctx.restore()
+    })
+  })
+  const board = new Group()
+  const gold = library.material('paintedMetal', 0x9a7c3c, 0.6)
+  addMesh(board, roundedBox([0.37, 0.41, 0.008], 0.002), gold, [0, 0, -0.005])
+  addMesh(board, new PlaneGeometry(0.36, 0.403), printed(card), [0, 0, 0.0003])
+  board.position.set(-0.14, 0.2, -0.14)
+  board.rotation.set(-0.24, 0.08, 0)
+  object.add(board)
+  matte(object, roundedBox([0.12, 0.02, 0.09], 0.006), 0x5a4030, [-0.14, 0.01, -0.12])
+  const bouquet = createBouquet()
+  bouquet.scale.setScalar(1.15)
+  bouquet.position.set(0.46, 0.06, -0.12)
+  // 花の側を、手前の左へ向けて寝かせる
+  bouquet.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), new Vector3(-0.42, 0.34, 0.84).normalize())
+  object.add(bouquet)
+  const cap = createDriverCap(library)
+  cap.position.set(0.0, 0.012, 0.27)
+  cap.scale.setScalar(0.9)
+  cap.rotation.set(0.04, 0.3, 0)
+  object.add(cap)
+  return {
+    place: '同僚からの贈り物',
+    object,
+    views: [new FieldCamera(30, [0.2, 0.68, 1.5], [0, 0.16, 0], 0.25), new FieldCamera(24, [-0.24, 0.5, 0.95], [-0.16, 0.17, 0], 0.15, 0.1)],
+    lighting: { key: { at: [-1.3, 1.9, 1.5], to: [0, 0.1, 0], intensity: 12, tint: 0xfff0dc, angle: 0.6 }, fill: { at: [1.4, 0.9, 1.4], intensity: 1.2, tint: 0xdfe8ff }, sky: 1, backdrop: 0x14130f },
+  }
+}
+
+/** 記念に残す北川橋の銘板と、橋から抜いた鋲・ボルト。 */
+function createBridgePlate(library: SurfaceLibrary): InsertSet {
+  const object = createTable(library, library.material('wood', 0x7c664c), 0x7c8280)
+  const [matte, rust] = [brush(0.9), brush(0.75, 0.25)]
+  matte(object, sheet(60, 36, [1.4, 0.9], 1, (u, v) => [(u - 0.5) * 1.5, 0.004 + 0.003 * Math.sin(u * 19 + v * 4) * Math.sin(v * 11), (0.5 - v) * 0.86]), (x, _y, z) => new Color(0x5c584c).multiplyScalar(0.9 + 0.1 * Math.sin(x * 330) * Math.sin(z * 330)), [0, 0, 0.05])
+  // 鋳物の銘板。字と縁が盛り上がり、へこんだ所に緑青が溜まる
+  const cast = (paint: (ctx: Ctx, size: number) => void) => (ctx: Ctx, size: number): void => {
+    ctx.save()
+    paint(ctx, size)
+    ctx.restore()
+  }
+  const letters = (ctx: Ctx, size: number, ink: string, edge: number): void => {
+    ctx.fillStyle = ink
+    ctx.strokeStyle = ink
+    ctx.lineWidth = size * 0.022 + edge
+    ctx.strokeRect(size * 0.045, size * 0.045, size * 0.91, size * 0.91)
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    // 正方形の絵を、横長の板へ引き伸ばすので、字は縦長に描く
+    ctx.scale(1, 2.35)
+    ctx.font = `900 ${size * 0.235}px "Noto Serif JP", "BIZ UDPMincho", "Yu Mincho", serif`
+    ctx.lineWidth = edge
+    for (const [i, letter] of [...'北川橋'].entries()) {
+      ctx.fillText(letter, size * (0.215 + i * 0.285), (size * 0.505) / 2.35)
+      if (edge) ctx.strokeText(letter, size * (0.215 + i * 0.285), (size * 0.505) / 2.35)
+    }
+  }
+  const bronze = new MeshStandardNodeMaterial({
+    ...createSurface({
+      seed: 343,
+      size: 1024,
+      color: (ctx, size, random) => {
+        ctx.fillStyle = '#4f5a48'
+        ctx.fillRect(0, 0, size, size)
+        for (let i = 0; i < 900; i++) {
+          ctx.fillStyle = random() < 0.5 ? 'rgba(98, 126, 104, 0.2)' : 'rgba(44, 36, 24, 0.24)'
+          ctx.beginPath()
+          ctx.ellipse(random() * size, random() * size, 3 + random() * 26, 5 + random() * 44, 0, 0, Math.PI * 2)
+          ctx.fill()
+        }
+        cast((c, s) => letters(c, s, '#a08048', 0))(ctx, size)
+      },
+      height: (ctx, size) => {
+        ctx.fillStyle = '#505050'
+        ctx.fillRect(0, 0, size, size)
+        cast((c, s) => letters(c, s, '#8c8c8c', 10))(ctx, size)
+        cast((c, s) => letters(c, s, '#c8c8c8', 0))(ctx, size)
+      },
+      mottling: 0.3,
+      bump: 0.1,
+      normalStrength: 2.4,
+      roughness: 0.5,
+      roughnessVariation: 0.3,
+    }),
+    metalness: 0.45,
+  })
+  const plate = new Group()
+  addMesh(plate, new PlaneGeometry(0.68, 0.29), bronze, [0, 0, 0.0135])
+  matte(plate, roundedBox([0.7, 0.31, 0.026], 0.005), 0x5a5a40)
+  for (const x of [-0.32, 0.32]) for (const y of [-0.125, 0.125]) rust(plate, new SphereGeometry(0.012, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2), 0x6a5a38, [x, y, 0.0135])
+  plate.position.set(-0.08, 0.165, -0.12)
+  plate.rotation.set(-0.3, 0.06, 0)
+  object.add(plate)
+  matte(object, roundedBox([0.5, 0.05, 0.05], 0.006), 0x6a5238, [-0.08, 0.025, -0.2])
+  matte(object, roundedBox([0.4, 0.018, 0.03], 0.004), 0x6a5238, [-0.08, 0.009, -0.045])
+  // 抜いた鋲とボルト。頭は丸く、軸は錆びて痩せている
+  const random = createRandom(344)
+  const relief = createRelief(345)
+  const corroded = (x: number, y: number, z: number): Color => new Color(0x5c3826).lerp(new Color(0x86502c), Math.max(0, Math.min(1, 0.5 + relief(x * 160 + z * 60, y * 160))))
+  for (let i = 0; i < 11; i++) {
+    const rivet = new Group()
+    const length = 0.05 + random() * 0.03
+    rust(rivet, turned([[0, 0.016], [0.009, 0.0145], [0.0155, 0.009], [0.0175, 0.001], [0.0175, 0], [0.0095, 0], [0.0088, -length * 0.5], [0.0095, -length], [0, -length - 0.001]], 18), corroded)
+    rivet.position.set(-0.36 + (i % 6) * 0.115 + random() * 0.04, 0.018, 0.14 + Math.floor(i / 6) * 0.11 + random() * 0.04)
+    rivet.rotation.set(Math.PI / 2 - 0.08, 0, random() * 6.28, 'YXZ')
+    rivet.rotation.y = random() * 6.28
+    object.add(rivet)
+  }
+  // 大きなボルトと、外したナット
+  const hexagon = (r: number, h: number): BufferGeometry => new CylinderGeometry(r, r, h, 6)
+  rust(object, hexagon(0.034, 0.024), corroded, [0.42, 0.034, 0.1], [0, 0, Math.PI / 2])
+  rust(object, new CylinderGeometry(0.0165, 0.0165, 0.15, 16).rotateZ(Math.PI / 2), corroded, [0.33, 0.034, 0.1])
+  for (let i = 0; i < 12; i++) rust(object, new TorusGeometry(0.0165, 0.0016, 5, 18).rotateY(Math.PI / 2), 0x4a2e20, [0.262 + i * 0.006, 0.034, 0.1])
+  rust(object, hexagon(0.034, 0.028), corroded, [0.4, 0.016, 0.24], [0, 0.4, 0])
+  matte(object, new CylinderGeometry(0.0165, 0.0165, 0.029, 16), 0x120d0a, [0.4, 0.0162, 0.24])
+  // 錆を落とす、針金のブラシ
+  matte(object, roundedBox([0.24, 0.02, 0.034], 0.007), 0x8a6234, [0.24, 0.036, 0.33], [0, 0.24, 0])
+  for (let i = 0; i < 60; i++) rust(object, new CylinderGeometry(0.0009, 0.0007, 0.024, 3), 0x8c8468, [0.155 + (i % 15) * 0.0068 + random() * 0.002, 0.013, 0.341 + Math.floor(i / 15) * 0.0065 - (i % 15) * 0.0017], [random() * 0.2, 0, random() * 0.2])
+  return {
+    place: '北川橋の銘板と鋲',
+    object,
+    views: [new FieldCamera(30, [0.3, 0.66, 1.62], [0, 0.12, 0], 0.25), new FieldCamera(24, [0.12, 0.42, 1.05], [-0.04, 0.12, 0], 0.15, 0.1)],
+    lighting: { key: { at: [-1.5, 1.7, 1.2], to: [0, 0.08, 0], intensity: 14, tint: 0xffecd4, angle: 0.6 }, fill: { at: [1.4, 0.8, 1.4], intensity: 1.3, tint: 0xdfe8ff }, sky: 1.05, backdrop: 0x12130f },
+  }
+}
+
+/** 分解して油を差している腕時計。白い紙の上に、歯車・ねじ・工具が並ぶ。針は外してある。 */
+function createWatchParts(library: SurfaceLibrary): InsertSet {
+  const object = createTable(library, library.material('wood', 0x5c4432), 0x8a8272)
+  const [brass, steel, resin, matte] = [brush(0.3, 0.7), brush(0.25, 0.75), brush(0.4), brush(0.9)]
+  matte(object, roundedBox([0.62, 0.008, 0.42], 0.003), 0x345244, [0, 0.004, 0.02])
+  matte(object, roundedBox([0.34, 0.002, 0.27], 0.0008), 0x9c998e, [-0.04, 0.0092, 0.03], [0, 0.05, 0])
+  // 機械の本体。地板に、縞の模様の受けと、赤い石の軸受けが並ぶ
+  const [cx, cz, y] = [-0.1, 0.05, 0.0125]
+  steel(object, turned([[0.056, -0.002], [0.057, 0.004], [0.053, 0.0055], [0, 0.0055]], 60), (x, _y, z) => new Color(0x8f9294).multiplyScalar(0.9 + 0.1 * Math.sin((x + z) * 900)), [cx, y, cz])
+  const bridgeShape = (from: number, to: number, r0: number, r1: number): BufferGeometry => {
+    const shape = new Shape()
+    shape.absarc(0, 0, r1, from, to, false)
+    shape.absarc(0, 0, r0, to, from, true)
+    return new ExtrudeGeometry(shape, { depth: 0.003, bevelEnabled: true, bevelSize: 0.0006, bevelThickness: 0.0006, bevelSegments: 2, curveSegments: 24 }).rotateX(-Math.PI / 2)
+  }
+  for (const [from, to, r0, r1] of [[0.1, 1.5, 0.008, 0.05], [1.58, 2.75, 0.008, 0.05], [2.83, 3.5, 0.008, 0.05], [-0.62, 0.02, 0.03, 0.05]] as const) steel(object, bridgeShape(from, to, r0, r1), (x, _y, z) => new Color(0xa2a4a2).multiplyScalar(0.84 + 0.16 * Math.sin((x * 0.8 + z) * 640)), [cx, y + 0.007, cz])
+  for (const [a, r, big] of [[1.0, 0.034, 0], [1.7, 0.036, 1], [2.4, 0.036, 0], [3.1, 0.036, 0], [3.7, 0.04, 1], [0.7, 0.044, 1]] as const) {
+    const at: Vec3 = [cx + Math.cos(a) * r, y + 0.0112, cz - Math.sin(a) * r]
+    if (big) {
+      steel(object, new CylinderGeometry(0.0042, 0.0042, 0.0016, 18), 0x4a5a8c, at)
+      matte(object, worldBox(0.0074, 0.0004, 0.0009), 0x0a0b0d, [at[0], at[1] + 0.0009, at[2]], [0, a, 0])
+    } else {
+      brass(object, new TorusGeometry(0.0034, 0.0009, 6, 20).rotateX(Math.PI / 2), 0xb8903f, at)
+      resin(object, new SphereGeometry(0.0028, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.4, 1), 0x8c1c34, at)
+    }
+  }
+  // 見えている歯車と、てんぷの輪
+  brass(object, createGear(0.017, 60, 0.0016, 5).rotateX(-Math.PI / 2), 0xb8903f, [cx + 0.02, y + 0.0075, cz + 0.026])
+  brass(object, createGear(0.012, 44, 0.0016, 4).rotateX(-Math.PI / 2), 0xa8843e, [cx - 0.006, y + 0.0095, cz + 0.02])
+  const wheel: Vec3 = [cx - 0.026, y + 0.012, cz + 0.026]
+  brass(object, new TorusGeometry(0.0165, 0.0013, 8, 48).rotateX(Math.PI / 2), 0xc09a4a, wheel)
+  for (const a of [0.4, 0.4 + Math.PI / 2]) brass(object, worldBox(0.032, 0.0008, 0.0016), 0xc09a4a, wheel, [0, a, 0])
+  steel(object, pipe(Array.from({ length: 90 }, (_, i): Vec3 => [Math.cos(i * 0.33) * (0.0022 + i * 0.00008), 0, Math.sin(i * 0.33) * (0.0022 + i * 0.00008)]), 0.00022, 260, 4), 0x3c5a9a, [wheel[0], wheel[1] + 0.0016, wheel[2]])
+  // 外して並べた歯車と、ねじ。大きさの順に置いてある
+  const random = createRandom(347)
+  for (const [i, r] of [0.024, 0.02, 0.0165, 0.0135, 0.011].entries()) {
+    const at: Vec3 = [0.0 + i * 0.034 - (i > 3 ? 0.006 : 0), 0.0114, 0.105]
+    ;(i % 3 === 2 ? steel : brass)(object, createGear(r * 0.72, 30 + i * 6, 0.0018, 5).rotateX(-Math.PI / 2), i % 3 === 2 ? 0x9a9ea0 : 0xb8903f, at)
+    steel(object, new CylinderGeometry(0.0012, 0.0012, 0.01, 8), 0x9a9ea0, [at[0], at[1] + 0.003, at[2]])
+  }
+  for (let i = 0; i < 12; i++) {
+    const at: Vec3 = [0.01 + (i % 6) * 0.017, 0.0112, 0.06 - Math.floor(i / 6) * 0.018]
+    steel(object, turned([[0, 0.004], [0.0032, 0.0038], [0.0032, 0.0022], [0.0014, 0.002], [0.0012, 0]], 14), i % 5 === 0 ? 0x4a5a8c : 0x9a9ea0, at)
+    matte(object, worldBox(0.0056, 0.0003, 0.0008), 0x0a0b0d, [at[0], at[1] + 0.004, at[2]], [0, random() * 3, 0])
+  }
+  // 外した側と、革の帯
+  steel(object, turned([[0.058, 0], [0.066, 0.004], [0.066, 0.012], [0.06, 0.017], [0.056, 0.013], [0.056, 0.002], [0.05, 0.0015]], 60), 0x9a9c9a, [0.11, 0.0092, -0.045])
+  // 針を外した文字盤
+  const face = createPicture(384, 384, 348, (ctx, w) => {
+    ctx.fillStyle = '#a8a69a'
+    ctx.fillRect(0, 0, w, w)
+    ctx.translate(w / 2, w / 2)
+    ctx.fillStyle = '#23211d'
+    for (let i = 0; i < 60; i++) {
+      ctx.save()
+      ctx.rotate((i / 60) * Math.PI * 2)
+      ctx.fillRect(i % 5 ? -1 : -5, -w * 0.45, i % 5 ? 2 : 10, i % 5 ? 10 : 44)
+      ctx.restore()
+    }
+    ctx.beginPath()
+    ctx.arc(0, 0, 7, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.textAlign = 'center'
+    ctx.font = '700 26px serif'
+    ctx.fillText('YAMADA', 0, -72)
+  })
+  addMesh(object, new CircleGeometry(0.058, 48).rotateX(-Math.PI / 2), new MeshStandardNodeMaterial({ map: face, roughness: 0.5 }), [0.11, 0.014, -0.045], [0, 0.3, 0])
+  for (const s of [-1, 1]) {
+    matte(object, loft([0, 0.3, 0.7, 1].map((t) => ({ center: [0.11 + s * 0.006 * t, 0.0135 + 0.01 * Math.sin(t * Math.PI), -0.045 + s * (0.062 + t * 0.08)] as Vec3, rx: 0.021 - t * 0.004, rz: 0.004 })), 0.4, 0, 14), 0x5a3826)
+  }
+  // ピンセット・ねじ回し・拡大鏡・油差し
+  for (const s of [-1, 1]) steel(object, pipe([[-0.27, 0.014, 0.17], [-0.2 + s * 0.004, 0.016, 0.135 + s * 0.007], [-0.145, 0.013, 0.108]], 0.0026, 24, 6), 0xa0a4a6)
+  for (const [i, tone] of [0x8c2f24, 0x2f5f80, 0x9a8a3a].entries()) {
+    const at: Vec3 = [0.235 + i * 0.022, 0.0135, 0.06]
+    brass(object, new CylinderGeometry(0.0048, 0.0048, 0.085, 12).rotateX(Math.PI / 2), 0x9a9ea0, at)
+    resin(object, new CylinderGeometry(0.0056, 0.0056, 0.012, 12).rotateX(Math.PI / 2), tone, [at[0], at[1], at[2] + 0.046])
+    steel(object, new CylinderGeometry(0.0014, 0.0014, 0.034, 8).rotateX(Math.PI / 2), 0x8c9092, [at[0], at[1], at[2] - 0.058])
+  }
+  resin(object, turned([[0.024, 0], [0.028, 0.004], [0.021, 0.04], [0.017, 0.044], [0.0145, 0.04], [0.02, 0.006]], 36), 0x111213, [-0.215, 0.0085, -0.06])
+  resin(object, turned([[0, 0], [0.03, 0], [0.03, 0.012], [0.024, 0.014], [0.022, 0.006], [0, 0.005]], 32), 0x2a3a50, [-0.23, 0.0085, 0.05])
+  // 覆いのガラス
+  const dome = new MeshStandardNodeMaterial({ color: 0xb4c4c8, roughness: 0.05, transparent: true, opacity: 0.18, depthWrite: false })
+  addMesh(object, turned([[0.045, 0], [0.045, 0.04], [0.032, 0.062], [0.008, 0.07], [0.008, 0.08], [0.011, 0.088], [0, 0.092]], 36), dome, [-0.05, 0.0085, -0.13]).castShadow = false
+  for (const [i, r] of [0.016, 0.012, 0.009].entries()) brass(object, createGear(r, 24, 0.0018, 4).rotateX(-Math.PI / 2), i % 2 ? 0x9a9ea0 : 0xb8903f, [-0.065 + i * 0.02, 0.0105, -0.135 + (i % 2) * 0.018])
+  return {
+    place: '分解した腕時計',
+    object,
+    views: [new FieldCamera(28, [0.08, 0.44, 0.62], [0, 0.02, 0.02], 0.12), new FieldCamera(20, [-0.03, 0.3, 0.38], [-0.06, 0.012, 0.055], 0.07, 0.1)],
+    lighting: { key: { at: [-0.7, 0.9, 0.35], to: [0, 0, 0.02], intensity: 3.4, tint: 0xffeed8, angle: 0.55 }, fill: { at: [0.7, 0.5, 0.6], intensity: 0.35, tint: 0xdfe8ff }, sky: 1.05, backdrop: 0x14120e },
+  }
+}
+
 const FACTORIES: Readonly<Record<InsertId, (library: SurfaceLibrary) => InsertSet>> = {
   goods: createGoods,
   sale: createSale,
@@ -4640,6 +4892,9 @@ const FACTORIES: Readonly<Record<InsertId, (library: SurfaceLibrary) => InsertSe
   strawHats: createStrawHats,
   tunnelPhoto: createTunnelPhoto,
   divingGear: createDivingGear,
+  farewellGifts: createFarewellGifts,
+  bridgePlate: createBridgePlate,
+  watchParts: createWatchParts,
   observatory: createObservatory,
   ledTubes: createLedTubes,
   waterMeter: createWaterMeter,

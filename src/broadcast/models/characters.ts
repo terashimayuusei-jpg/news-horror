@@ -31,6 +31,7 @@ import { bake } from '../../core/profiler.ts'
 import { ANOMALY_TIMING } from '../broadcastConfig.ts'
 import { pipe, sheet, turned } from '../../scene/shapes.ts'
 import { addMesh, smooth, type SurfaceLibrary, type Vec3 } from '../kit.ts'
+import { createDriverCap } from './driverCap.ts'
 import { createHead } from './head.ts'
 import type { AnchorModel, AnchorPose, FacelessModel, PedestrianModel } from './people.ts'
 
@@ -870,7 +871,7 @@ interface IntervieweeLook {
   /** 頭の幅・高さ・奥行きの倍率 */
   headScale: Vec3
   face: FaceShape
-  hat: { shape: 'cap' | 'knit' | 'helmet' | 'band'; tint: number } | null
+  hat: { shape: 'cap' | 'knit' | 'helmet' | 'band' | 'driver'; tint: number } | null
   /** 首に巻く手拭いや襟巻きの色 */
   scarf: number | null
   /** 胸当てのある前掛けの色 */
@@ -1099,6 +1100,35 @@ const INTERVIEWEES = {
     glasses: 0x2a2c30,
     hands: null,
   },
+  trainDriver: {
+    coat: { tint: 0x2a3450, gain: 9 },
+    trousers: { tint: 0x222a40, gain: 5 },
+    hair: { tint: 0xb4b1aa, gain: 4.6 },
+    tie: { tint: 0x6a2c30, gain: 2.4 },
+    brow: 0x8a857c,
+    skin: 0xf0ccb2,
+    headScale: [1.02, 1, 1.03],
+    face: { jaw: 0.18, nose: 0.5 },
+    hat: { shape: 'driver', tint: 0x27324e },
+    scarf: null,
+    glasses: null,
+    hands: [{ at: [0.07, 1.0, 0.24], aim: [-0.03, 1.0, 0.3] }, { at: [-0.08, 0.95, 0.24], aim: [0.02, 0.94, 0.31] }],
+  },
+  watchmaker: {
+    coat: { tint: 0x6a6254, gain: 10 },
+    trousers: { tint: 0x3a3832, gain: 5 },
+    hair: { tint: 0xcfccc4, gain: 9 },
+    tie: null,
+    apron: 0x3c3a34,
+    brow: 0xa8a298,
+    skin: 0xf2d2bc,
+    headScale: [0.94, 1.02, 1],
+    face: { jaw: -0.1, nose: 0.56 },
+    hat: null,
+    scarf: 0x7a3a34,
+    glasses: 0x8a7444,
+    hands: null,
+  },
 } as const satisfies Record<string, IntervieweeLook>
 
 export type IntervieweeId = keyof typeof INTERVIEWEES
@@ -1156,6 +1186,14 @@ function addHat(parent: Group, library: SurfaceLibrary, { shape, tint }: NonNull
       const swell = 0.006 + 0.009 * Math.sin(v * Math.PI) + 0.0022 * Math.sin(a * 30)
       return [Math.sin(a) * (0.099 + swell), 1.635 + v * 0.052 + 0.012 * Math.cos(a), 0.004 + Math.cos(a) * (0.12 + swell)]
     }), wool)
+    return
+  }
+  if (shape === 'driver') {
+    const cap = createDriverCap(library)
+    cap.position.set(0, 1.652, 0.002)
+    cap.rotation.x = -0.05
+    cap.scale.setScalar(0.97)
+    parent.add(cap)
     return
   }
   if (shape === 'band') {

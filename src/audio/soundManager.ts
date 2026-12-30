@@ -97,8 +97,6 @@ const FIELD_AMBIENCE: Readonly<Record<SceneId, readonly [frequency: number, leve
   shoppingStreet: [2600, 0.8],
   residential: [2300, 0.9],
   park: [600, 0.5],
-  river: [900, 1.3],
-  station: [520, 0.6],
   cabbageField: [1500, 0.7],
   library: [240, 0.35],
   highland: [780, 0.85],
@@ -124,6 +122,9 @@ const FIELD_AMBIENCE: Readonly<Record<SceneId, readonly [frequency: number, leve
   jizoRoad: [700, 0.6],
   oldTunnel: [300, 0.9],
   aquarium: [260, 0.75],
+  lastRun: [520, 0.6],
+  oldBridge: [900, 1.2],
+  clockShop: [2900, 0.25],
 }
 
 /** 声に聞こえるための母音の共鳴（Hz）。あ・い・う・え・お */

@@ -55,7 +55,7 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
   const scenesFor = (filter) => {
     const scenes = {
       'studio': () => viewOf(newsSlot(NEWS[0], null, true), 2),
-      'river': () => viewOf(newsSlot(NEWS.find((news) => news.scene === 'river'), null, true), 12),
+      'cityNight': () => viewOf(newsSlot(NEWS.find((news) => news.scene === 'cityNight'), null, true), 12),
       'shoppingStreet': () => viewOf(newsSlot(NEWS.find((news) => news.scene === 'shoppingStreet'), null, true), 12),
       'commentary': () => viewOf({ kind: 'commentary', content: COMMENTARIES[0], seconds: 60, pageSeconds: PAGE_SECONDS, anomalies: [] }, 12),
     }
@@ -177,7 +177,8 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
             const start = performance.now()
             draw(view(i))
             const cpu = performance.now() - start
-            if (inspector.recording) takes.push(inspector.take().then((gpu) => gpu && { ...gpu, cpu }))
+            const { triangles } = renderer.info.render
+            if (inspector.recording) takes.push(inspector.take().then((gpu) => gpu && { ...gpu, cpu, triangles }))
             inspector.recording = false
           }
           rows[name].push(...(await Promise.all(takes)).filter(Boolean))
@@ -185,7 +186,9 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
       }
       return Object.entries(rows).map(([name, takes]) => {
         const total = median(takes.map((take) => PASS_KINDS.reduce((sum, kind) => sum + take[kind], 0)))
-        return `${name.padEnd(28)} 合計 ${total.toFixed(1)}ms  自室 ${median(takes.map((take) => take['自室'])).toFixed(1)}  CPU ${median(takes.map((take) => take.cpu)).toFixed(1)}`
+        const of = (kind) => median(takes.map((take) => take[kind]))
+        const passes = PASS_KINDS.map((kind) => `${kind} ${of(kind).toFixed(1)}`).join('  ')
+        return `${name.padEnd(28)} 合計 ${total.toFixed(1)}ms  ${passes}  CPU ${of('cpu').toFixed(1)}  三角形 ${Math.round(of('triangles') / 1000)}千`
       })
     },
     /** 全ニュースの準備を済ませた後、映りうる場面をひと通り描いて、増えた数を数える */

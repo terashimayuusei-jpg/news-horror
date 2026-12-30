@@ -246,7 +246,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     difficulty: 'medium',
     target: 'video',
     effect: 'redRiver',
-    fits: at('river'),
+    fits: at('oldBridge'),
     outcome: {
       kind: 'world',
       omen: 'siren',
@@ -643,7 +643,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     target: 'video',
     effect: 'reverseClock',
     prop: true,
-    fits: at('shoppingStreet'),
+    fits: at('clockShop'),
     outcome: {
       kind: 'player_erode',
       message: '画面の時刻が、戻っている。このニュースは、さっき観たはずだ。',
@@ -854,7 +854,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     target: 'video',
     effect: 'youAreNext',
     prop: true,
-    fits: at('station'),
+    fits: at('lastRun'),
     outcome: {
       kind: 'player_fatal',
       message: '踏切の音がする。……この部屋に、踏切などない。',
@@ -868,7 +868,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     target: 'video',
     effect: 'ghostTrain',
     prop: true,
-    fits: at('station'),
+    fits: at('lastRun'),
     outcome: {
       kind: 'world',
       omen: 'procession',
@@ -885,7 +885,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     target: 'video',
     effect: 'edgeHands',
     prop: true,
-    fits: at('station'),
+    fits: at('lastRun'),
     outcome: {
       kind: 'player_erode',
       message: 'ベッドの下で、何かが動いた。縁を掴んで、這い上がろうとしている。',
@@ -899,7 +899,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     target: 'video',
     effect: 'waterAtCeiling',
     prop: true,
-    fits: at('river'),
+    fits: at('oldBridge'),
     outcome: {
       kind: 'player_erode',
       message: '天井から、水が落ちてくる。水は、もうこの部屋の上まで来ている。',
@@ -913,7 +913,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     target: 'video',
     effect: 'waders',
     prop: true,
-    fits: at('river'),
+    fits: at('oldBridge'),
     outcome: {
       kind: 'player_erode',
       message: 'テレビの画面に、濡れた黒い手形が付いている。……川から、上がってきた。',
@@ -927,7 +927,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     target: 'video',
     effect: 'hangingShade',
     prop: true,
-    fits: at('river'),
+    fits: at('oldBridge'),
     outcome: {
       kind: 'player_fatal',
       message: '足音がする。上の階ではない。……この部屋の、天井だ。',

@@ -428,14 +428,15 @@ export interface RiverWater {
 }
 
 /** 川面。-Z 側が上流で、普段は手前へ流れてくる。bridgeZ の橋脚まわりには泡が立つ。 */
-export function createRiverWater(width: number, length: number, bridgeZ: number): RiverWater {
+/** sky は、浅い角度の波に映る空の色と、その強さ。detail は、うねりとさざ波の模様を重ねる回数。画面に広く映るほど重い。 */
+export function createRiverWater(width: number, length: number, bridgeZ: number, sky = { tint: 0x434a5c, strength: 0.62 }, detail = { swell: 4, ripple: 3 }): RiverWater {
   const object = markDynamic(new Group())
   const travel = uniform(0)
   const surge = uniform(0)
   const world = positionWorld.xz
   // うねりの模様を、流れの向きへ引き伸ばす
   const streak = vec3(world.x.mul(0.75), world.y.sub(travel).mul(0.2), time.mul(0.12))
-  const swell = mx_fractal_noise_float(streak, 4)
+  const swell = mx_fractal_noise_float(streak, detail.swell)
   // 平常時のさざ波は、流れと直交する細い峰になる。濁流では粗く乱れる
   const across = mix(float(1.3), float(2.6), surge)
   const along = mix(float(3.4), float(1.1), surge)
@@ -444,8 +445,8 @@ export function createRiverWater(width: number, length: number, bridgeZ: number)
   // 遠くの波は1画素より細かくなり、ちらつくため、なだらかにする
   const near = smoothstep(46, 7, distance).mul(0.8).add(0.2)
   const slope = vec2(
-    mx_fractal_noise_float(ripple, 3).mul(mix(float(0.55), float(1), surge)).add(swell.mul(0.5).mul(mix(float(0.35), float(1), surge))),
-    mx_fractal_noise_float(ripple.add(vec3(19, 7, 0)), 3).add(swell.mul(0.5).mul(mix(float(0.35), float(1), surge))),
+    mx_fractal_noise_float(ripple, detail.ripple).mul(mix(float(0.55), float(1), surge)).add(swell.mul(0.5).mul(mix(float(0.35), float(1), surge))),
+    mx_fractal_noise_float(ripple.add(vec3(19, 7, 0)), detail.ripple).add(swell.mul(0.5).mul(mix(float(0.35), float(1), surge))),
   ).mul(mix(near.mul(0.34), float(0.55), surge))
 
   const material = new MeshStandardNodeMaterial({ metalness: 0 })
@@ -457,9 +458,10 @@ export function createRiverWater(width: number, length: number, bridgeZ: number)
   // 夜の照明だけでは沈むため、赤い水自体をわずかに光らせる
   // 平常時は、浅い角度で見る波の背ほど、街明かりの残る夜空を映す
   const facing = cameraPosition.sub(positionWorld).normalize().dot(vec3(slope.x.negate(), 1, slope.y.negate()).normalize()).max(0)
-  const mirrored = color(0x434a5c).mul(float(1).sub(facing).pow(4)).mul(float(1).sub(surge)).mul(0.62)
+  const mirrored = color(sky.tint).mul(float(1).sub(facing).pow(4)).mul(float(1).sub(surge)).mul(sky.strength)
   material.emissiveNode = blood.mul(surge).mul(0.14).add(mirrored)
-  material.roughnessNode = mix(float(0.16), float(0.6), foam)
+  // 赤い水は、空を映すと薄紫に見えるため、つやを抑える
+  material.roughnessNode = mix(mix(float(0.16), float(0.5), surge), float(0.65), foam)
   material.normalNode = normalMap(vec3(slope, 1).normalize().mul(0.5).add(0.5), vec2(1, 1))
   material.positionNode = positionLocal.add(vec3(0, swell.mul(surge.mul(0.45).add(0.06)), 0))
   const geometry = new PlaneGeometry(width, length, 90, 160).rotateX(-Math.PI / 2)
@@ -573,13 +575,18 @@ export function createWaterGauge(height: number): Group {
       ctx.fillText(String(5 - i * 0.5).slice(-1), w * 0.56, ((i + 0.62) * h) / 10)
     }
   })
-  addMesh(gauge, new PlaneGeometry(0.34, height), new MeshStandardNodeMaterial({ map: scale, roughness: 0.6 }), [0, height / 2, 0])
+  addMesh(gauge, new PlaneGeometry(0.34, height), new MeshStandardNodeMaterial({ map: scale, color: 0x8a8a86, roughness: 0.8 }), [0, height / 2, 0])
   return gauge
 }
 
-/** 屋根つきのホーム。線路は +X 側、奥行きは -Z 方向。原点はホーム端の床面。 */
-export function createPlatform(library: SurfaceLibrary, length: number): Group {
+/** 隣の線路までの間隔（m） */
+export const TRACK_GAP = 3.7
+
+/** 屋根つきのホーム。線路は +X 側、奥行きは -Z 方向。原点はホーム端の床面。sidings は、隣に並ぶ線路の数。 */
+export function createPlatform(library: SurfaceLibrary, length: number, sidings = 0): Group {
   const platform = new Group()
+  const wide = sidings * TRACK_GAP
+  const lines = Array.from({ length: sidings + 1 }, (_, i) => i * TRACK_GAP)
   const concrete = library.material('concrete', 0x86857f)
   const joint = library.material('concrete', 0x3c3c3a)
   const steel = library.material('paintedMetal', 0x77817f, 0.2)
@@ -601,29 +608,31 @@ export function createPlatform(library: SurfaceLibrary, length: number): Group {
   for (let k = near - 1; k > fine; k -= 1) addMesh(platform, worldBox(0.37, 0.102, 0.012), joint, [-0.12, -0.039, k])
 
   // 線路: 砕石・まくらぎ・レール・留め具
-  addMesh(platform, worldBox(5, 0.2, length, 1.5), library.material('gravel', 0xb0a89e), [2.5, -1.2, z])
+  addMesh(platform, worldBox(5 + wide, 0.2, length, 1.5), library.material('gravel', 0xb0a89e), [2.5 + wide / 2, -1.2, z])
   const sleeper = extruded([[-0.13, -0.09], [0.13, -0.09], [0.1, 0.06], [-0.1, 0.06]], 1.95)
   const rust = library.material('paintedMetal', 0x6e4f3c, 0.3)
   for (let k = near; k > near - length; k -= 0.65) {
-    addMesh(platform, sleeper.clone(), concrete, [1.3, -1.09, k], [0, Math.PI / 2, 0])
-    if (k > fine) for (const x of [0.75, 1.85]) addMesh(platform, worldBox(0.24, 0.035, 0.12), rust, [x, -1.02, k])
+    for (const line of lines) {
+      addMesh(platform, sleeper.clone(), concrete, [1.3 + line, -1.09, k], [0, Math.PI / 2, 0])
+      if (k > fine) for (const x of [0.75, 1.85]) addMesh(platform, worldBox(0.24, 0.035, 0.12), rust, [x + line, -1.02, k])
+    }
   }
   sleeper.dispose()
   const rail: readonly (readonly [number, number])[] = [[-0.065, -0.075], [0.065, -0.075], [0.065, -0.062], [0.012, -0.045], [0.012, 0.032], [0.034, 0.045], [0.034, 0.075], [-0.034, 0.075], [-0.034, 0.045], [-0.012, 0.032], [-0.012, -0.045], [-0.065, -0.062]]
-  for (const x of [0.75, 1.85]) {
+  for (const x of lines.flatMap((line) => [0.75 + line, 1.85 + line])) {
     addMesh(platform, extruded(rail, length), rust, [x, -0.98, z])
     addMesh(platform, worldBox(0.05, 0.003, length), library.material('paintedMetal', 0xd0cfcc, 0.7), [x, -0.904, z])
   }
 
   // 向かいの擁壁: 控え柱・笠・ケーブルの棚・駅名標
-  addMesh(platform, worldBox(0.3, 5, length, 1.6), library.material('blockWall', 0xa9aaa6), [4.6, 1.2, z])
-  addMesh(platform, worldBox(0.5, 0.22, length), library.material('concrete', 0x86857f), [4.55, 3.76, z])
-  addMesh(platform, worldBox(0.5, 0.35, length), concrete, [4.35, -0.95, z])
+  addMesh(platform, worldBox(0.3, 5, length, 1.6), library.material('blockWall', 0xa9aaa6), [4.6 + wide, 1.2, z])
+  addMesh(platform, worldBox(0.5, 0.22, length), library.material('concrete', 0x86857f), [4.55 + wide, 3.76, z])
+  addMesh(platform, worldBox(0.5, 0.35, length), concrete, [4.35 + wide, -0.95, z])
   for (let k = near - 1; k > near - length; k -= 4) {
-    addMesh(platform, worldBox(0.2, 5, 0.42, 2), library.material('weathered', 0x8f8f8a), [4.42, 1.2, k])
-    addMesh(platform, worldBox(0.24, 0.62, 0.05), dark, [4.3, -0.32, k + 0.3])
+    addMesh(platform, worldBox(0.2, 5, 0.42, 2), library.material('weathered', 0x8f8f8a), [4.42 + wide, 1.2, k])
+    addMesh(platform, worldBox(0.24, 0.62, 0.05), dark, [4.3 + wide, -0.32, k + 0.3])
   }
-  for (const [y, r] of [[-0.55, 0.04], [-0.42, 0.03], [-0.27, 0.045], [-0.12, 0.025]] as const) addMesh(platform, new CylinderGeometry(r, r, length, 8), dark, [4.24, y, z], [Math.PI / 2, 0, 0])
+  for (const [y, r] of [[-0.55, 0.04], [-0.42, 0.03], [-0.27, 0.045], [-0.12, 0.025]] as const) addMesh(platform, new CylinderGeometry(r, r, length, 8), dark, [4.24 + wide, y, z], [Math.PI / 2, 0, 0])
   const station = createPicture(768, 288, 66, (ctx, w, h) => {
     ctx.fillStyle = '#c9cbc6'
     ctx.fillRect(0, 0, w, h)
@@ -640,8 +649,8 @@ export function createPlatform(library: SurfaceLibrary, length: number): Group {
   })
   const nameplate = new MeshStandardNodeMaterial({ map: station, roughness: 0.4 })
   for (const k of [-5, -17]) {
-    addMesh(platform, worldBox(0.06, 0.96, 2.4), dark, [4.32, 0.95, k])
-    addMesh(platform, new PlaneGeometry(2.3, 0.86), nameplate, [4.285, 0.95, k], [0, -Math.PI / 2, 0])
+    addMesh(platform, worldBox(0.06, 0.96, 2.4), dark, [4.32 + wide, 0.95, k])
+    addMesh(platform, new PlaneGeometry(2.3, 0.86), nameplate, [4.285 + wide, 0.95, k], [0, -Math.PI / 2, 0])
   }
 
   // 屋根: 折板と母屋・樋。梁は柱ごとに1本

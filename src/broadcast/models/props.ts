@@ -1649,7 +1649,8 @@ export function createRiverBoard(library: SurfaceLibrary): PropModel {
       ctx.fillText(level, w / 2, h * 0.75)
     })
     const screen = glow(0xffffff, 1.05, picture)
-    screen.color.set(0x202020)
+    screen.color.set(0x101010)
+    screen.roughness = 1
     return screen
   }
   const casing = library.material('paintedMetal', 0x2b3230, 0.5)

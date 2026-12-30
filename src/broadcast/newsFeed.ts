@@ -7,8 +7,6 @@ export type SceneId =
   | 'residential'
   | 'park'
   | 'office'
-  | 'river'
-  | 'station'
   | 'cabbageField'
   | 'library'
   | 'highland'
@@ -34,6 +32,9 @@ export type SceneId =
   | 'jizoRoad'
   | 'oldTunnel'
   | 'aquarium'
+  | 'lastRun'
+  | 'oldBridge'
+  | 'clockShop'
 
 /**
  * 同じ現場を別の構図・別の題材で撮る指定。
@@ -105,6 +106,9 @@ export type InsertId =
   | 'strawHats'
   | 'tunnelPhoto'
   | 'divingGear'
+  | 'farewellGifts'
+  | 'bridgePlate'
+  | 'watchParts'
   | 'zooGate'
   | 'roadBoard'
   | 'flowers'
@@ -324,21 +328,6 @@ export const NEWS: readonly NewsContent[] = [
     inserts: ['starChart', 'winterWear'],
   },
   {
-    id: 'NWS-04',
-    headline: '終電後の駅ホーム 安全点検進む',
-    body: [
-      '年末年始の混雑に備え、鉄道各社が駅のホームで設備の点検を進めています。',
-      '点検の対象は、非常停止ボタンや案内表示、点字ブロックなどです。',
-      '作業は、利用者のいない終電後の時間帯に行われます。',
-      '中央駅では、作業員がホームの端から順に確認していきました。',
-      'これまでのところ、設備に異常は見つかっていません。',
-      '点検は、今月中にすべての駅で終わる予定です。',
-    ],
-    scene: 'station',
-    caption: { kind: 'live', place: '中央駅 3番線ホーム' },
-    inserts: ['emergencyButton', 'departureBoard'],
-  },
-  {
     id: 'NWS-05',
     headline: '不審者の目撃相次ぐ 戸締まり呼びかけ',
     body: [
@@ -352,21 +341,6 @@ export const NEWS: readonly NewsContent[] = [
     scene: 'residential',
     caption: { kind: 'live', place: '市内 目撃現場付近' },
     inserts: ['securityCamera', 'lock'],
-  },
-  {
-    id: 'NWS-06',
-    headline: '北川の水位計を点検 異常なし',
-    body: [
-      '大雨の時期に備え、北川で水位計の点検が行われました。',
-      '市の職員が、橋の下に取り付けた計測器の動きを確かめました。',
-      '現在の水位は平常で、川の流れは穏やかです。',
-      '水位の情報は、市のホームページで10分ごとに更新されています。',
-      '市は来月、上流にも新しい水位計を1台設置する予定です。',
-      '担当者は「早めの避難に役立ててほしい」と話しています。',
-    ],
-    scene: 'river',
-    caption: { kind: 'live', place: '北川 新北川橋' },
-    inserts: ['cityHall', 'waterMonitor'],
   },
   {
     id: 'NWS-07',
@@ -470,21 +444,6 @@ export const NEWS: readonly NewsContent[] = [
     inserts: ['heater'],
     // ストーブ → 夜の居間 → 加湿器 → 湿度計 → 居間 → 加湿器
     cuts: ['insert', 0, 1, 2, 0, 1],
-  },
-  {
-    id: 'NWS-14',
-    headline: '商店街の街路灯点検 住民らが参加',
-    body: [
-      '中央区の商店街で、街路灯の一斉点検が行われました。',
-      '地域の住民と商店主ら15人が、夜の通りを歩いて回りました。',
-      '明かりを一つずつ見上げ、切れている物がないかを確かめます。',
-      '点検の結果、80基のうち2基で電球の交換が必要と分かりました。',
-      '電球は、今週中に新しい物へ取り替えられる予定です。',
-      '商店街は「安心して歩ける通りにしたい」と話しています。',
-    ],
-    scene: 'shoppingStreet',
-    caption: { kind: 'live', place: '中央区 商店街' },
-    inserts: ['ladder', 'bulbs'],
   },
   {
     id: 'NWS-15',
@@ -880,6 +839,59 @@ export const NEWS: readonly NewsContent[] = [
     cuts: ['insert', 0, 1, 2, 0, 1],
     speaker: { camera: 2, role: '飼育員', name: '汐見 拓さん（34）' },
   },
+  {
+    id: 'NRM-31',
+    headline: '終電ひと筋41年 運転士が最後の乗務',
+    body: [
+      '終電を41年間運転してきた運転士が、昨夜、最後の乗務を終えました。',
+      '電車は定刻に中央駅へ着き、客を降ろして回送となりました。',
+      'これまでに運転した終電は、およそ7千本にのぼります。',
+      '運転士は「無事に送り届けられて、ほっとしました」と話します。',
+      '運転席では毎晩、信号と線路を声に出して確かめてきました。',
+      '今夜からは、入社8年目の後輩が、終電を引き継ぎます。',
+    ],
+    scene: 'lastRun',
+    caption: { kind: 'report', place: '中央駅 3番線ホーム（昨夜）' },
+    inserts: ['farewellGifts'],
+    // 贈られた物 → 終電の後のホーム → 運転台 → 運転士の話 → 運転台 → ホーム
+    cuts: ['insert', 0, 1, 2, 1, 0],
+    speaker: { camera: 2, role: '終電の運転士', name: '佐久間 正さん（65）' },
+  },
+  {
+    id: 'NRM-32',
+    headline: '築100年の北川橋 あすで通行終了',
+    body: [
+      '北川に架かる築100年の橋が、架け替えのため、あすで通行を終えます。',
+      '長さおよそ30メートルの鉄の橋で、石の橋脚が支えてきました。',
+      '橋げたはさびが進み、5年前から車は通れなくなっていました。',
+      'すぐ上流では、幅を2倍に広げた新しい橋の工事が進んでいます。',
+      '橋に付いた水位の表示板は、新しい橋へ移して使い続けます。',
+      'あすは日没まで、歩いて橋を渡ることができるということです。',
+    ],
+    scene: 'oldBridge',
+    caption: { kind: 'report', place: '北区 北川橋（きょう夕方）' },
+    inserts: ['bridgePlate'],
+    // 銘板と鋲 → 橋の全景 → さびた橋げた → 新しい橋の工事 → 表示板と橋げた → 全景
+    cuts: ['insert', 0, 1, 2, 1, 0],
+  },
+  {
+    id: 'NRM-33',
+    headline: '創業82年の時計店 年内で閉店へ',
+    body: [
+      '商店街で82年続いた時計店が、今年いっぱいで店を閉じます。',
+      '山田時計店の店先に立つ街頭時計は、通りの目印でした。',
+      '店の奥では今夜も、直した時計の動きを確かめています。',
+      '店主は「止まった時計が動き出す瞬間が好きでした」と話します。',
+      '交換する部品が手に入りにくくなり、閉店を決めたということです。',
+      '街頭時計は商店街が引き取り、これからも通りに立ち続けます。',
+    ],
+    scene: 'clockShop',
+    caption: { kind: 'report', place: '中央区 山田時計店（今夜）' },
+    inserts: ['watchParts'],
+    // 分解した腕時計 → 店先 → 修理の机 → 店主の話 → 修理の机 → 店先
+    cuts: ['insert', 0, 1, 2, 1, 0],
+    speaker: { camera: 2, role: '時計店の3代目店主', name: '山田 達郎さん（74）' },
+  },
 ]
 
 /** 異変が絶対に起きない、どうでもいいニュース（ダミー）。短いニュースと同じ長さで流れる。異変と紛らわしいことは書かない。 */
@@ -963,8 +975,7 @@ export const isShort = ({ body }: NewsContent): boolean => body.length <= 3
 
 /** 専用の絵をまだ作っていないニュース。作ったら、inserts の先頭に置いて、ここから消す（CLAUDE.md §9 の 7-5b）。 */
 const PENDING_PICTURES: ReadonlySet<string> = new Set([
-  'NRM-01', 'NRM-23', 'NWS-04', 'NWS-06',
-  'NWS-15', 'NWS-20', 'NWS-26', 'NWS-28',
+  'NRM-01', 'NRM-23', 'NWS-15', 'NWS-20', 'NWS-26', 'NWS-28',
 ])
 
 /** DEV 専用: 専用の絵（inserts の先頭）が、ほかのニュースと重なっていたら止める。 */

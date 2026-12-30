@@ -29,8 +29,10 @@ import { addCable, addMesh, CAMERA_INDEXES, type CameraIndex, type CameraSet, cr
 import { createBuriedHead, createInterviewee, type IntervieweeId, type IntervieweeModel, SHELF_PALLOR } from './models/characters.ts'
 import { createClinicDesk, createClinicRoom, createExamBed, createLightBox, createNeckStethoscope, createPartition, createStethoscope, LIGHT_BOX } from './models/clinic.ts'
 import { createAquariumHall, createDiver, createFishes, createGlassPrints, createLightShafts, createRay, createSeabed, createTankWindow } from './models/aquarium.ts'
+import { CLOCK_SHOP, createClockShop } from './models/clockShop.ts'
 import { createCorridorLamp, createDoorstep, createFlatDoor, createRailing, FLAT_DOOR } from './models/corridor.ts'
 import { createDealerDesk, createExchangeScreens, createOfficeChair, createPriceWall, createTickerRing } from './models/exchange.ts'
+import { createBouquet, createDriverCab } from './models/driverCab.ts'
 import { createDrumLoad } from './models/drumLoad.ts'
 import { createDrapedFigure, windFolds } from './models/drapedFigure.ts'
 import { createEyeballs } from './models/eyeballs.ts'
@@ -43,7 +45,7 @@ import { createBootSole, createFootprints, createSnowSole, walk } from './models
 import { BAR, createGrillBar, createSkewerGrill, createSmoke, GRILL } from './models/grillBar.ts'
 import { createFlakes, createLodge, createSnowFence, createSnowField, createSnowGauge, createSnowShovel, createSnowyWood, HIGHLAND, snowLevel } from './models/highland.ts'
 import { CAN, createCanopy, createFuelCans, createKeroseneDispenser, createPetrolPump, createPriceSign, createStationShop, createTankHands } from './models/fuelStation.ts'
-import { createBalloonLight, createBridge, createGantry, createRiverWater, createWorkTruck } from './models/infrastructure.ts'
+import { createBalloonLight, createBridge, createGantry, createPlatform as createStationPlatform, createRevetment, createRiverWater, createWaterGauge, createWorkTruck, TRACK_GAP } from './models/infrastructure.ts'
 import { createDoorCamera, createIntercom, INTERCOM } from './models/intercom.ts'
 import { createHamletGround, createJizoRow, createLivingJizo, createSnowyFarmhouse, createStonePost, createStrawHat, hamletLevel, JIZO } from './models/jizo.ts'
 import { createKeyShop, KEY_SHOP } from './models/keyShop.ts'
@@ -55,10 +57,30 @@ import { createBallTray, createClothedTable, createFestiveCurtain, createLottery
 import { createMannequin } from './models/mannequin.ts'
 import { createDome, createObservingDesk, createReflector, createStarViews, STAR_MONITOR } from './models/observatory.ts'
 import { createAbandonedRoad, createHillside, createTunnelGate, createTunnelPortal, createTunnelSign, hillLevel } from './models/oldTunnel.ts'
+import { createBridgePost, createNewBridge, createOldBridge } from './models/oldBridge.ts'
 import { createPedestrian } from './models/people.ts'
 import { createLensPrints } from './models/phenomena.ts'
 import { createDrainHair, createFoamTube, createFrozenSink, createHouseBack, createIcicleRow, createIcyPail } from './models/plumbing.ts'
-import { brush, createApologySign, createBookbinder, createCurveMirror, createDuck, createMessageBoard, createRoadCrack, type PropModel } from './models/props.ts'
+import {
+  brush,
+  createApologySign,
+  createBin,
+  createBookbinder,
+  createCurveMirror,
+  createDuck,
+  createEdgeHands,
+  createHangingShade,
+  createLifebuoy,
+  createMessageBoard,
+  createPlanter,
+  createPlatformBench,
+  createPlatformDisplay,
+  createRiverBoard,
+  createRoadCrack,
+  createStreetClock,
+  createWaders,
+  type PropModel,
+} from './models/props.ts'
 import { createAsphaltRake, createExpressway, createFreshMat, createPaver, createRoadRoller, EXPRESSWAY } from './models/roadwork.ts'
 import { addHangingTowel, addPeg, createRooftop, createWickerBasket, DRYING } from './models/rooftop.ts'
 import { createSkyEye } from './models/skyEye.ts'
@@ -66,13 +88,14 @@ import { createSlotArms } from './models/slotArm.ts'
 import { createPassFurniture, createPassGround, createPlowBlade, createSnowLumps, createSnowSpray, passCenter, passLevel } from './models/snowPass.ts'
 import { createCoatRack, createHangingBanner, createPlatform, createSaleCard, createSaleWagon } from './models/store.ts'
 import { createBlockWall, createHouse, createLanterns, createOutdoorUnit, createShop, createTrafficCone, createUtilityPole } from './models/street.ts'
+import { createGhostTrain, createTrainCar } from './models/train.ts'
 import { createExerciseMat, createFoldingTable, createGymnasium, createTrainingDummy, DUMMY_REST, type TrainingDummy } from './models/trainingDummy.ts'
 import { createDetergent, createLaundryBasket, createWashingMachine, WASHER_WINDOW } from './models/washer.ts'
 import { createSoundMeter, createWashroom } from './models/washroom.ts'
 import { addDebris, createCar, createPatrolCar, createSkid, createTruck, createVehiclePaints } from './models/vehicles.ts'
 import { createChestFilm } from './models/xray.ts'
 import { createFacade, createPicture, createRandom } from './textures.ts'
-import { speechLevel } from './tvCanvas.ts'
+import { clockSeconds, speechLevel } from './tvCanvas.ts'
 
 const JP_FONT = '"Noto Sans JP", "BIZ UDPGothic", "Yu Gothic", sans-serif'
 
@@ -2399,6 +2422,285 @@ export function createAquariumScene(library: SurfaceLibrary, handprint: Texture)
       const touched = effect === 'handprints' ? effectSeconds : null
       lensPrints.update(touched)
       glassPrints.update(touched)
+    },
+    dispose() {},
+  }
+  return field
+}
+
+/** NRM-31・ANM-46〜48: 終電を降りた運転士の、最後の夜。誰もいないホーム・運転台から見た線路・運転士への取材をつなぐ。 */
+export function createLastRunScene(library: SurfaceLibrary): FieldScene {
+  const scene = baseScene(0x0c1016, 0.028)
+  addSky(scene, 0x030509, 0x1c1f27, 0.4)
+  scene.add(new HemisphereLight(0x8fa6c4, 0x6a665e, 2.5))
+  scene.add(createStationPlatform(library, 56, 1))
+  for (const z of [-8.6, -12.8]) place(scene, createPlatformBench(library), [-4.7, 0, z], Math.PI / 2)
+  place(scene, createBin(library), [-3.75, 0, -7])
+  for (const z of [0.6, -4.4, -9.4, -16]) {
+    const tube = new PointLight(0xdcecff, 22, 14, 1.6)
+    tube.position.set(-1.6, 2.85, z)
+    scene.add(tube)
+  }
+  // 客を降ろした終電。隣の線路で、車庫へ戻るのを待っている
+  const parked = markDynamic(createTrainCar(library, false))
+  place(scene, parked, [1.3 + TRACK_GAP, 0, -6.4])
+  const cab = createDriverCab(library)
+  mergeStatic(cab)
+  markDynamic(cab)
+  place(scene, cab, [1.3, 0, 3])
+  const lamp = createSpot(scene, 0xffeed8, 0, [-3.4, 2.7, 3.6], [-1.16, 1.3, 1.37], 0.42, 9)
+
+  const driver = addInterview(scene, library, 'trainDriver', [-1.16, 0, 1.37], -0.62, [-1.33, 1.22, 1.9], 0x27324e)
+  const bouquet = createBouquet()
+  bouquet.position.set(0.0, 0.0, 0.03)
+  bouquet.rotation.set(0.2, 0, -0.42)
+  driver.held.add(bouquet)
+
+  // 異変の起きる小物: 縦型の表示板。電車と手は、異変の間だけ現れる
+  const display = createPlatformDisplay(library)
+  const displays = addRoving(scene, display, [
+    { at: [-1.75, 0, -5.4], turn: 0.04 },
+    { at: [-1.0, 0, -2.6], turn: 0.3 },
+    { at: [-1.1, 0, -4.3], turn: -0.2 },
+  ])
+  const train = createGhostTrain(library)
+  scene.add(train.object)
+  const hands = createEdgeHands()
+  scene.add(hands.object)
+  const [trainBounds, handsBounds] = [new Box3(), new Box3()]
+
+  const views: CameraSet = [
+    new FieldCamera(43, [-1.5, 1.75, 4.6], [0.35, 1.35, -7], 0.7),
+    new FieldCamera(54, [1.1, 1.52, 4.85], [0.86, 1.2, 0], 0.35),
+    new FieldCamera(36, [-2.9, 1.55, 3.3], [-1.6, 1.3, 1.03], 0.7),
+  ]
+  const refreshShadows = createShadowRefresh(scene)
+  const field: FieldScene = {
+    scene,
+    view: views[0],
+    exposure: 1.4,
+    saturation: 0.88,
+    props: { youAreNext: displays.bounds, ghostTrain: trainBounds, edgeHands: handsBounds },
+    update({ time, cut, effectSeconds, effect }) {
+      const { camera } = cut
+      field.view = views[camera]
+      field.view.update(time, cut.seconds)
+      parked.visible = camera === 0
+      cab.visible = camera === 1
+      driver.person.visible = camera === 2
+      driver.update(time, camera === 2)
+      if (camera === 1) aimLamp(lamp, [1.9, 2.35, 4.7], [1.15, 0.95, 3.4])
+      else aimLamp(lamp, [-3.4, 2.7, 3.6], [-1.16, 1.3, 1.37])
+      lamp.intensity = [0, 7, 26][camera]
+      displays.moveTo(camera)
+      display.setCorrupted(effect === 'youAreNext')
+      refreshShadows(`${camera}`)
+      train.object.position.set(1.3, 0, [-10.5, -5.5, -6.4][camera])
+      train.update(effect === 'ghostTrain' ? effectSeconds : null)
+      if (effect === 'ghostTrain') track(trainBounds, train.target)
+      hands.object.position.z = [-2.6, -1.2, -0.9][camera]
+      hands.update(effect === 'edgeHands' ? effectSeconds : null)
+      if (effect === 'edgeHands') track(handsBounds, hands.target)
+    },
+    dispose() {},
+  }
+  return field
+}
+
+/** NRM-32 の橋の、水面からの高さと奥行き（m）。flood は、赤い水が映像ごとに上がる高さで、カメラを沈めない所で止める。waders と shade は、川の中の人と逆さの影の置き場所 */
+const BRIDGE = {
+  deck: 3.5,
+  z: -17,
+  flood: [4.05, 1.5, 4.05],
+  waders: [[-0.6, 0, -12.6], [1.2, 0, -22.6], [0.4, 0, -16.8]],
+  shade: [[-0.4, 3.14, -14.7], [-1.5, 3.14, -18.7], [4.1, 3.14, -14.7]],
+} as const
+
+/** NRM-32・ANM-06 / 49〜51: 夕方の川に架かる、築100年の鉄の橋。橋の全景・錆びた桁のアップ・上流で進む新しい橋の工事をつなぐ。 */
+export function createOldBridgeScene(library: SurfaceLibrary): FieldScene {
+  const { deck, z: bridgeZ } = BRIDGE
+  const scene = baseScene(0x4c5260, 0.0105)
+  const sky = addSky(scene, 0x2c3a54, 0x96847c, 0.95)
+  sky.set({ day: 0.1 })
+  const dusk = new HemisphereLight(0x93a4c4, 0x5c5046, 2.3)
+  scene.add(dusk)
+  const sun = addSun(scene, 0xffc090, 3.2, [11, 11, 4], [0, 3, bridgeZ], 15)
+  // 桁の裏と橋脚を照らす、工事の灯
+  const work = createSpot(scene, 0xffeed8, 0, [-7, 1.6, -6], [-1, 3, bridgeZ], 0.62, 40, false)
+  const water = createRiverWater(30, 120, bridgeZ, { tint: 0x868d9c, strength: 0.6 }, { swell: 3, ripple: 2 })
+  scene.add(water.object)
+  for (const side of [-1, 1]) {
+    place(scene, createRevetment(library, side, 120, deck), [0, 0, -45])
+    addMesh(scene, worldBox(9, 0.3, 120, 2.4), library.material('concrete', 0x86857f), [side * 18.8, deck - 0.16, -45])
+    for (let i = 0; i < 7; i++) {
+      const house = createHouse(library, { width: 7.4, depth: 7, wall: [0xa8a090, 0x949aa0, 0xa9947e][i % 3], seed: 70 + i * 2 + side, litWindows: [1, 0, 1, 0, 1, 0, 1][i] })
+      place(scene, house, [side * 21.5, deck, -4 - i * 9], side > 0 ? Math.PI : 0)
+    }
+  }
+  // 川が曲がる先の並木と山。水面の端に、空がのぞかないようにする
+  place(scene, createTreeLine(37, 64), [0, -0.5, -102])
+  place(scene, createMountains(31, 520, 66, 0x767a88), [0, -30, -300])
+  place(scene, createOldBridge(library, 3, deck + 0.3), [0, deck, bridgeZ])
+  place(scene, createNewBridge(library, 8.4), [0, 0, bridgeZ - 19])
+  const name = createPicture(160, 576, 325, (ctx, w, h) => {
+    ctx.fillStyle = '#4c4434'
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = '#b09a64'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.font = '900 112px "Noto Serif JP", "BIZ UDPMincho", "Yu Mincho", serif'
+    ;[...'北川橋'].forEach((letter, i) => ctx.fillText(letter, w / 2, 110 + i * 178))
+  })
+  const plate = new MeshStandardNodeMaterial({ map: name, roughness: 0.5, metalness: 0.4 })
+  for (const x of [-15.3, 15.3]) place(scene, createBridgePost(library, plate), [x, deck, bridgeZ + 2.4])
+
+  // 異変の起きる小物: 橋に付いた水位の表示板。川の中の人と橋の裏の影は、異変の間だけ現れる
+  const board = createRiverBoard(library)
+  const boards = addRoving(scene, board, [
+    { at: [-3.2, deck + 0.85, bridgeZ + 2.42], turn: 0 },
+    { at: [-0.9, deck + 0.62, bridgeZ + 2.42], turn: 0, scale: 0.85 },
+    { at: [1.2, deck + 0.85, bridgeZ + 2.42], turn: 0 },
+  ])
+  const waders = createWaders(library)
+  const shade = createHangingShade()
+  scene.add(waders.object, shade.object)
+  const [wadersBounds, shadeBounds] = [new Box3(), new Box3()]
+  // 石の橋脚に付いた量水標と、欄干の浮き輪
+  const gauge = createWaterGauge(3)
+  place(scene, gauge, [-5.6, -0.3, bridgeZ + 3.02])
+  place(scene, createLifebuoy(library), [-5.3, deck + 0.8, bridgeZ + 2.3])
+  const ducks = [[-3.4, -8.6], [-2.7, -9.4], [-4, -9.9], [2.2, -12.6], [3, -11.9]].map(([x, z], i) => {
+    const duck = createDuck(false)
+    mergeStatic(duck)
+    markDynamic(duck)
+    place(water.object, duck, [x, 0, z], 0.5 + i * 1.3)
+    return duck
+  })
+
+  const views: CameraSet = [
+    new FieldCamera(40, [4.6, 6.4, 6.5], [-1.6, 3.4, bridgeZ], 0.7),
+    new FieldCamera(44, [-5.9, 2.75, -8.4], [-1.6, 3.05, bridgeZ + 2], 0.6),
+    new FieldCamera(34, [8.4, 5.6, 8.5], [1.7, 3.8, bridgeZ], 0.5),
+  ]
+  const field: FieldScene = {
+    scene,
+    view: views[0],
+    exposure: 1.2,
+    saturation: 0.92,
+    props: { waterAtCeiling: boards.bounds, waders: wadersBounds, hangingShade: shadeBounds },
+    update({ time, cut, effectSeconds, effect }) {
+      const { camera } = cut
+      field.view = views[camera]
+      field.view.update(time, cut.seconds)
+      boards.moveTo(camera)
+      board.setCorrupted(effect === 'waterAtCeiling')
+      place(scene, waders.object, BRIDGE.waders[camera])
+      waders.update(effect === 'waders' ? effectSeconds : null)
+      if (effect === 'waders') {
+        track(wadersBounds, waders.target)
+        // 水面より下は見えない
+        wadersBounds.min.y = 0
+      }
+      place(scene, shade.object, BRIDGE.shade[camera])
+      shade.update(effect === 'hangingShade' ? effectSeconds : null)
+      if (effect === 'hangingShade') {
+        // 骨で曲げた体は、測ると元の姿勢の幅まで含まれるので、体の寸法から決める
+        const [x, top, depth] = BRIDGE.shade[camera]
+        const drop = shade.target.position.y
+        shadeBounds.min.set(x - 0.42, top + drop - 2.1, depth - 0.25)
+        shadeBounds.max.set(x + 0.42, top, depth + 0.25)
+      }
+      for (const [i, duck] of ducks.entries()) {
+        duck.position.y = Math.sin(time * 1.3 + i * 2) * 0.02
+        duck.rotation.y = 0.5 + i * 1.3 + Math.sin(time * 0.35 + i) * 0.4
+      }
+      const { riverDelay, riverSeconds } = ANOMALY_TIMING
+      const red = effect === 'redRiver'
+      const flood = red ? smooth(riverDelay, riverDelay + riverSeconds, effectSeconds) : 0
+      const surging = red ? Math.max(effectSeconds - riverDelay, 0) : 0
+      // 平常時は手前へ、異変中は加速しながら上流（奥）へ流れる
+      water.setFlow(red ? Math.min(effectSeconds, riverDelay) * 1.1 - surging * 5 : time * 1.1, red ? Math.max(flood, smooth(riverDelay, riverDelay + 2, effectSeconds) * 0.45) : 0)
+      water.object.position.y = flood * BRIDGE.flood[camera]
+      sky.set({ day: 0.1 * (1 - flood), blaze: flood * 0.3 })
+      // 赤い水が、空の映り込みと日の色で白く霞まないようにする
+      sun.intensity = 3.2 * (1 - flood * 0.8)
+      dusk.intensity = 2.3 * (1 - flood * 0.2)
+      scene.environmentIntensity = 0.5 * (1 - flood)
+      work.intensity = [120, 170, 90][camera] * (1 - flood * 0.7)
+    },
+    dispose() {},
+  }
+  return field
+}
+
+/** NRM-33・ANM-32: 年内で店を閉める時計店の、最後の夜。店先・修理の机・店主への取材をつなぐ。店先の街頭時計は、どの映像にも映る。 */
+export function createClockShopScene(library: SurfaceLibrary): FieldScene {
+  const scene = baseScene(0x0d0d12, 0.03)
+  addSky(scene, 0x040509, 0x241f22, 0.5)
+  scene.add(new HemisphereLight(0x7c88a4, 0x5a4a38, 2.1))
+  const shop = createClockShop(library)
+  scene.add(shop.object)
+  addMesh(scene, worldBox(26, 0.1, 3, 1.6), library.material('paving', 0x8a8882), [0, -0.055, 1.55])
+  addMesh(scene, worldBox(26, 0.1, 5, 2.4), library.material('asphalt', 0x8a8a8c), [0, -0.13, 5.5])
+  addMesh(scene, worldBox(26, 0.1, 3, 1.6), library.material('paving', 0x8a8882), [0, -0.055, 9.4])
+  addMesh(scene, worldBox(26, 0.16, 0.16), library.material('concrete', 0x8f8d86), [0, -0.08, 3.05])
+  for (const [title, sign, x, z] of [['喫茶こもれび', '#5a3420', -6.05, 0.05], ['さくら薬局', '#1b6a74', 6.05, 0.05], ['中村書店', '#244c80', -5.2, 10.8], ['はきもの大和屋', '#4b2a5c', 1.3, 10.8], ['田中電器', '#94501e', 7.8, 10.8]] as const) {
+    place(scene, createShop(library, { width: 6.4, name: title, sign, lit: true, seed: 330 + Math.round(x * 3) }), [x, 0, z], z > 5 ? Math.PI / 2 : -Math.PI / 2)
+  }
+  place(scene, createPlanter(library, 0.7), [-2.45, 0, 0.55])
+  const bulbs = ([[-1.3, -1.9], [1.1, -2.4]] as const).map(([x, z]) => {
+    const bulb = new PointLight(0xffdcae, 0, 8, 1.6)
+    bulb.position.set(x, 2.25, z)
+    scene.add(bulb)
+    return bulb
+  })
+  const front = new PointLight(0xffe0b4, 9, 7, 1.7)
+  front.position.set(0, 3.3, 2.1)
+  scene.add(front)
+  const lamp = createSpot(scene, 0xffeed4, 20, [2.4, 4.6, 5.6], [0.4, 1.2, 0.2], 0.62, 14)
+
+  const owner = addInterview(scene, library, 'watchmaker', [-0.7, 0, -2.0], 2.36, [-0.26, 1.2, -2.36], 0x6a6254)
+  const clock = createStreetClock(library)
+  const [r, y] = [0.8, 3.35]
+  const clocks = addRoving(scene, { object: clock.object, target: clock.target, setCorrupted: () => {} }, [
+    { at: [1.86, 0, 1.3], turn: -0.12, scale: 0.68 },
+    // 店の中からは、窓の外の歩道に立つ時計が見える。窓に収まる高さへ、柱を沈める
+    { at: [0.06, 1.47 - y * r, 2.3], turn: Math.PI + 0.1, scale: r },
+    { at: [-2.7, 1.72 - y * r, 1.6], turn: 2.48, scale: r },
+  ])
+
+  const views: CameraSet = [
+    new FieldCamera(47, [0.7, 1.6, 7.2], [-0.3, 2.02, 0], 0.7),
+    new FieldCamera(42, [-0.5, 1.35, -2.6], [-0.9, 1.2, -0.6], 0.5),
+    new FieldCamera(37, [1.2, 1.5, -3.4], [-0.62, 1.4, -1.95], 0.6),
+  ]
+  const refreshShadows = createShadowRefresh(scene)
+  const field: FieldScene = {
+    scene,
+    view: views[0],
+    exposure: 1.1,
+    saturation: 0.98,
+    props: { reverseClock: clocks.bounds },
+    update({ time, cut, effectSeconds, effect, broadcastSeconds }) {
+      const { camera } = cut
+      field.view = views[camera]
+      field.view.update(time, cut.seconds)
+      owner.person.visible = camera === 2
+      owner.update(time, camera === 2)
+      clocks.moveTo(camera)
+      if (camera === 0) aimLamp(lamp, [2.4, 4.6, 5.6], [0.4, 1.2, 0.2])
+      else if (camera === 1) aimLamp(lamp, [-0.76, 2.2, -1.5], [-1.3, CLOCK_SHOP.bench, -0.72])
+      else aimLamp(lamp, [0.9, 1.95, -4.0], [-0.7, 1.3, -2.0])
+      lamp.intensity = [20, 12, 17][camera]
+      // 取材の間は、店主の真上の灯を落とす。白髪の頭頂だけが光るため
+      bulbs[0].intensity = camera === 2 ? 3 : 13
+      bulbs[1].intensity = camera === 2 ? 7 : 9
+      field.exposure = [1.1, 1.35, 1.2][camera]
+      refreshShadows(`${camera}`)
+      // 店の中の時計は正しいまま、店先の時計だけが戻っていく
+      const now = clockSeconds(broadcastSeconds)
+      shop.update(now, time)
+      clock.setTime(now - (effect === 'reverseClock' ? effectSeconds * ANOMALY_TIMING.clockRewindRate : 0))
     },
     dispose() {},
   }

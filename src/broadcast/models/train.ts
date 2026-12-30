@@ -113,10 +113,43 @@ function paintRiders(ctx: Ctx, x: number, y: number, w: number, h: number, rando
   ctx.restore()
 }
 
-/** ANM-47: 終電後の線路へ、乗客を詰め込んだまま入ってくる通勤電車。実在しない車両で、結末 lastTrain とも共有する。 */
-export function createGhostTrain(library: SurfaceLibrary): ApproachingModel {
-  const object = markDynamic(new Group())
+/** 客を降ろした後の車内。向かいの窓・つり革・空いた座席の背が見える。 */
+function paintEmpty(ctx: Ctx, x: number, y: number, w: number, h: number): void {
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(x, y, w, h)
+  ctx.clip()
+  const room = ctx.createLinearGradient(0, y, 0, y + h)
+  room.addColorStop(0, '#b8b6a4')
+  room.addColorStop(0.2, '#8f8d7e')
+  room.addColorStop(1, '#6f6b5e')
+  ctx.fillStyle = room
+  ctx.fillRect(x, y, w, h)
+  ctx.fillStyle = '#1a1e22'
+  for (let at = x + h * 0.12; at < x + w; at += h * 0.95) ctx.fillRect(at, y + h * 0.3, h * 0.78, h * 0.36)
+  // つり革
+  ctx.strokeStyle = '#4e4a40'
+  ctx.lineWidth = Math.max(1, h * 0.014)
+  for (let at = x + h * 0.08; at < x + w; at += h * 0.17) {
+    ctx.beginPath()
+    ctx.moveTo(at, y + h * 0.08)
+    ctx.lineTo(at, y + h * 0.2)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.arc(at, y + h * 0.24, h * 0.034, 0, Math.PI * 2)
+    ctx.stroke()
+  }
+  ctx.fillStyle = '#5a4440'
+  ctx.fillRect(x, y + h * 0.76, w, h * 0.24)
+  ctx.fillStyle = '#6e5650'
+  for (let at = x; at < x + w; at += h * 0.4) ctx.fillRect(at + 1, y + h * 0.78, h * 0.4 - 2, h * 0.2)
+  ctx.restore()
+}
+
+/** 通勤電車1両。原点は TRAIN のとおり。crowded は、人を詰め込んだ臨時の電車（ANM-47）。false は、客を降ろした回送。 */
+export function createTrainCar(library: SurfaceLibrary, crowded: boolean): Group {
   const target = new Group()
+  const fill = crowded ? paintRiders : paintEmpty
   const { width, bottom, top, length, lamp } = TRAIN
   const half = width / 2
 
@@ -186,7 +219,20 @@ export function createGhostTrain(library: SurfaceLibrary): ApproachingModel {
 
   // 運転台の窓の奥。乗務員室まで人が詰まっている
   const cab = createPicture(1024, 560, 25, (ctx, w, h, random) => {
-    paintRiders(ctx, 0, 0, w, h, random, 74)
+    if (crowded) paintRiders(ctx, 0, 0, w, h, random, 74)
+    else {
+      // 誰もいない運転台。奥の仕切りの窓から、車内の灯が漏れる
+      ctx.fillStyle = '#0c0f11'
+      ctx.fillRect(0, 0, w, h)
+      for (const [x, wide] of [[90, 200], [410, 190], [730, 200]] as const) {
+        ctx.fillStyle = '#6a695c'
+        ctx.fillRect(x, 110, wide, 250)
+        ctx.fillStyle = '#8a8878'
+        ctx.fillRect(x, 110, wide, 60)
+      }
+      ctx.fillStyle = '#1c2226'
+      ctx.fillRect(0, 420, w, h - 420)
+    }
     // 上ほど暗い日除けの帯と、縁の影
     const shade = ctx.createLinearGradient(0, 0, 0, h)
     shade.addColorStop(0, 'rgba(0, 0, 0, 0.85)')
@@ -212,7 +258,7 @@ export function createGhostTrain(library: SurfaceLibrary): ApproachingModel {
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     ctx.font = "700 92px 'Yu Gothic', 'Hiragino Sans', sans-serif"
-    ctx.fillText('臨　時', w / 2, h / 2 + 4)
+    ctx.fillText(crowded ? '臨　時' : '回　送', w / 2, h / 2 + 4)
     // LED の粒
     ctx.fillStyle = 'rgba(0, 0, 0, 0.62)'
     for (let x = 0; x < w; x += 6) ctx.fillRect(x, 0, 2, h)
@@ -237,7 +283,7 @@ export function createGhostTrain(library: SurfaceLibrary): ApproachingModel {
     addMesh(face, new BoxGeometry(0.34, 0.2, 0.05), rubber, box)
     for (const dx of [-0.075, 0.075]) {
       const at: Vec3 = [box[0] + dx, box[1], 0.04]
-      addMesh(face, new CylinderGeometry(0.056, 0.05, 0.025, 28), glow(0xfff1d2, 10), at, [Math.PI / 2, 0, 0])
+      addMesh(face, new CylinderGeometry(0.056, 0.05, 0.025, 28), glow(0xfff1d2, crowded ? 10 : 0.5), at, [Math.PI / 2, 0, 0])
       addMesh(face, new TorusGeometry(0.06, 0.009, 10, 28), steel, [at[0], at[1], 0.05])
     }
   }
@@ -298,14 +344,14 @@ export function createGhostTrain(library: SurfaceLibrary): ApproachingModel {
     for (const [x, y, ww, hh] of windows(w, h)) {
       ctx.fillStyle = lit ? '#000000' : '#0b0c0d'
       ctx.fillRect(x - 5, y - 5, ww + 10, hh + 10)
-      if (lit) paintRiders(ctx, x, y, ww, hh, random, h * 0.062)
+      if (lit) fill(ctx, x, y, ww, hh, random, h * 0.062)
       else {
         ctx.fillStyle = '#050607'
         ctx.fillRect(x, y, ww, hh)
       }
     }
   }
-  const [paint, light] = [false, true].map((lit) => createPicture(4096, 336, 27, paintSide(lit)))
+  const [paint, light] = [false, true].map((lit) => createPicture(crowded ? 4096 : 2048, crowded ? 336 : 168, 27, paintSide(lit)))
   const side = new MeshStandardNodeMaterial({ map: paint, emissive: 0xffffff, emissiveMap: light, emissiveIntensity: 0.75, roughness: 0.38, metalness: 0.35, side: DoubleSide })
   for (const s of [-1, 1]) addMesh(target, new PlaneGeometry(length - 0.5, sideHeight), side, [s * (half + 0.004), sideTop - sideHeight / 2, -length / 2 - 0.2], [0, (s * Math.PI) / 2, 0])
 
@@ -318,6 +364,13 @@ export function createGhostTrain(library: SurfaceLibrary): ApproachingModel {
     for (const dz of [-0.9, 0.9]) addMesh(target, new CylinderGeometry(0.4, 0.4, 1.6, 28), grille, [0, -0.72, z + dz], [0, 0, Math.PI / 2])
   }
   mergeStatic(target)
+  return target
+}
+
+/** ANM-47: 終電後の線路へ、乗客を詰め込んだまま入ってくる通勤電車。実在しない車両で、結末 lastTrain とも共有する。 */
+export function createGhostTrain(library: SurfaceLibrary): ApproachingModel {
+  const object = markDynamic(new Group())
+  const target = createTrainCar(library, true)
   object.add(target)
   return {
     object,
