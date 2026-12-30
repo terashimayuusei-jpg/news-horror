@@ -29,12 +29,16 @@ import {
 import { addMesh, createSpot, type Cut, FieldCamera, freezeShadows, glow, loft, markDynamic, mergeStatic, type Ring, smooth, type SurfaceLibrary, type Vec3, worldBox } from './kit.ts'
 import { createCabbageGeometry, createLeafMaterial } from './models/farm.ts'
 import { createPlatform, createRiverWater } from './models/infrastructure.ts'
+import { createKeyBlank } from './models/keyShop.ts'
+import { createStove } from './models/livingRoom.ts'
 import { createBareTree, createGrassTufts, growFur } from './models/park.ts'
+import { createSkewerGrill } from './models/grillBar.ts'
 import { addFaucet } from './models/plumbing.ts'
 import { type Brush, brush, createBookbinder, createDuck, createPlatformBench, tinted } from './models/props.ts'
 import { addRod, createTrafficCone } from './models/street.ts'
+import { createDetergent, createLaundryBasket, createWashingMachine } from './models/washer.ts'
 import type { InsertId } from './newsFeed.ts'
-import { createRelief, pipe, roundedBox, sheet, turned } from '../scene/shapes.ts'
+import { createRelief, pipe, roundedBox, sheet, shell, turned } from '../scene/shapes.ts'
 import { createPicture, createRandom, type Ctx } from './textures.ts'
 
 const JP_FONT = '"Noto Sans JP", "BIZ UDPGothic", "Yu Gothic", sans-serif'
@@ -123,21 +127,6 @@ function screen(map: Texture, level: number): MeshStandardNodeMaterial {
   const material = glow(0xffffff, level, map)
   material.roughness = 0.95
   return material
-}
-
-/** 角の丸い四角の断面を持つ器。profile は（正面までの幅の半分, 高さ）で、[幅, 奥行き] の比で潰す。家電の胴に使う。 */
-function shell(profile: readonly (readonly [number, number])[], [wide, deep]: readonly [number, number], corner = 4, segments = 48): BufferGeometry {
-  const geometry = turned(profile, segments)
-  const position = geometry.getAttribute('position')
-  for (let i = 0; i < position.count; i++) {
-    const [x, z] = [position.getX(i), position.getZ(i)]
-    const a = Math.atan2(z, x)
-    const swell = (Math.abs(Math.cos(a)) ** corner + Math.abs(Math.sin(a)) ** corner) ** (-1 / corner)
-    position.setXYZ(i, x * swell * wide, position.getY(i), z * swell * deep)
-  }
-  geometry.computeVertexNormals()
-  // 面の継ぎ目を後ろへ回す
-  return geometry.rotateY(Math.PI)
 }
 
 /** 頭に溝のあるねじ。正面（+Z）を向く。 */
@@ -585,44 +574,7 @@ function createHeater(library: SurfaceLibrary): InsertSet {
   const object = new Group()
   addMesh(object, worldBox(8, 0.1, 6, 1.4), library.material('wood', 0xa88258), [0, -0.05, 0])
   addMesh(object, worldBox(9, 4, 0.1, 2.4), library.material('interior', 0xb8b2a4), [0, 1.9, -1.5])
-  const enamel = brush(0.32)
-  const steel = brush(0.35, 0.6)
-  enamel(object, turned([[0, 0.02], [0.3, 0.02], [0.31, 0.035], [0.305, 0.055], [0.285, 0.07], [0.28, 0.2], [0.265, 0.232], [0.2, 0.245], [0.17, 0.235]], 56), (_, y) => new Color(y < 0.06 ? 0x3a3c3e : 0xe2dccb))
-  steel(object, turned([[0.165, 0.235], [0.16, 0.255], [0.13, 0.262], [0.13, 0.28]], 48), 0x4a4d50)
-  // 赤く灼けた燃焼筒。細かい穴の開いた金網で、上ほど明るい
-  const mesh = glow(0xffffff, 1.15, createPicture(512, 256, 6, (ctx, w, h) => {
-    const heat = ctx.createLinearGradient(0, h, 0, 0)
-    heat.addColorStop(0, '#5a1206')
-    heat.addColorStop(0.3, '#c23c0c')
-    heat.addColorStop(0.75, '#f0701c')
-    heat.addColorStop(1, '#ff9a3c')
-    ctx.fillStyle = heat
-    ctx.fillRect(0, 0, w, h)
-    ctx.fillStyle = 'rgba(40, 6, 0, 0.62)'
-    for (let y = 0; y < 22; y++) for (let x = 0; x < 44; x++) ctx.fillRect(x * (w / 44) + (y % 2) * 6, y * (h / 22), 5, 6)
-    ctx.fillRect(0, h * 0.5, w, 5)
-  }))
-  addMesh(object, new CylinderGeometry(0.112, 0.112, 0.25, 40, 1, true), mesh, [0, 0.4, 0]).castShadow = false
-  steel(object, turned([[0.118, 0.52], [0.118, 0.535], [0.06, 0.548], [0, 0.55]], 40), 0x6a4a3a)
-  // 天板と、やかんを置く輪
-  enamel(object, turned([[0, 0.592], [0.2, 0.592], [0.212, 0.6], [0.212, 0.612], [0.2, 0.618], [0, 0.614]], 56), 0xd8d2c2)
-  for (const r of [0.07, 0.13]) steel(object, new TorusGeometry(r, 0.003, 6, 40), 0x8a8c8e, [0, 0.617, 0], [Math.PI / 2, 0, 0])
-  // 囲いの網。前は開き戸で、取っ手が付く
-  for (let i = 0; i < 24; i++) {
-    const a = (i / 24) * Math.PI * 2
-    steel(object, new CylinderGeometry(0.0035, 0.0035, 0.37, 6), 0xb4b8ba, [Math.sin(a) * 0.215, 0.415, Math.cos(a) * 0.215])
-  }
-  for (const y of [0.24, 0.33, 0.415, 0.5, 0.592]) steel(object, new TorusGeometry(0.215, 0.0045, 6, 56), 0xb4b8ba, [0, y, 0], [Math.PI / 2, 0, 0])
-  for (const s of [-1, 1]) {
-    steel(object, new CylinderGeometry(0.007, 0.007, 0.38, 10), 0x9a9ea0, [s * 0.215, 0.415, 0])
-    steel(object, pipe([[s * 0.215, 0.6, 0], [s * 0.23, 0.68, 0], [s * 0.17, 0.77, 0], [0, 0.8, 0]], 0.005, 14, 7), 0x9a9ea0, undefined, [-0.9, 0, 0]).position.set(0, 0.23, 0.47)
-  }
-  // 火力のつまみ・目盛り・油量の窓
-  enamel(object, turned([[0, 0.03], [0.02, 0.03], [0.026, 0.024], [0.03, 0], [0.033, -0.01]], 28), 0x26282a, [0, 0.135, 0.285], [Math.PI / 2, 0, 0])
-  enamel(object, worldBox(0.004, 0.02, 0.004), 0xe8e4d8, [0, 0.148, 0.316])
-  enamel(object, new TorusGeometry(0.043, 0.002, 6, 36, Math.PI * 1.4), 0xb03a20, [0, 0.135, 0.2835], [0, 0, -0.63])
-  enamel(object, roundedBox([0.05, 0.022, 0.006], 0.002), 0x26282a, [0.13, 0.14, 0.25], [0, 0.48, 0])
-  enamel(object, roundedBox([0.024, 0.012, 0.004], 0.001), 0xc83020, [0.131, 0.14, 0.253], [0, 0.48, 0])
+  object.add(createStove())
   addJerrican(object, [0.72, 0, -0.4])
   return {
     place: '石油ストーブ',
@@ -2085,78 +2037,10 @@ function createWaterMonitor(library: SurfaceLibrary): InsertSet {
 /** 炭火の台に並ぶ焼き鳥。 */
 function createYakitori(library: SurfaceLibrary): InsertSet {
   const object = createTable(library, library.material('wood', 0x7c5434), 0x7a5034)
-  const random = createRandom(29)
   const relief = createRelief(29)
-  const iron = brush(0.6, 0.3)
   const matte = brush(0.75)
   const glazed = brush(0.34)
-  // 煤けた鉄の台。縁を外へ折り返してある
-  const soot = (x: number, y: number, z: number): Color => new Color(0x34373a).multiplyScalar(0.75 + 0.35 * relief(x * 9 + z * 5, y * 14 + z * 7))
-  for (const s of [-1, 1]) {
-    iron(object, roundedBox([1.31, 0.16, 0.022], 0.004), soot, [0, 0.082, s * 0.165])
-    iron(object, roundedBox([1.35, 0.014, 0.05], 0.005), soot, [0, 0.163, s * 0.18])
-    iron(object, roundedBox([0.022, 0.16, 0.33], 0.004), soot, [s * 0.645, 0.082, 0])
-    iron(object, pipe([[s * 0.655, 0.12, -0.07], [s * 0.7, 0.122, -0.06], [s * 0.7, 0.122, 0.06], [s * 0.655, 0.12, 0.07]], 0.007, 16, 8), 0x2a2c2e)
-    // 串を渡す丸い棒
-    iron(object, new CylinderGeometry(0.0055, 0.0055, 1.28, 10), 0x55504a, [0, 0.166, s * 0.115 - 0.015], [0, 0, Math.PI / 2])
-  }
-  // 積んだ炭。割れ目の奥が赤く熾っている
-  const ember = new MeshBasicNodeMaterial({ vertexColors: true })
-  const ash = new Color(0x1d1a18)
-  const hot = new Color(0.95, 0.15, 0.018)
-  for (let i = 0; i < 64; i++) {
-    const [r, long] = [0.018 + random() * 0.012, 0.05 + random() * 0.05]
-    const heat = random() * 0.5
-    const lump = new CylinderGeometry(r, r * (0.8 + random() * 0.2), long, 9, 5)
-    const position = lump.getAttribute('position')
-    for (let k = 0; k < position.count; k++) {
-      const [x, y, z] = [position.getX(k), position.getY(k), position.getZ(k)]
-      const swell = 1 + 0.2 * relief(x * 90 + i, y * 50 + z * 90)
-      position.setXYZ(k, x * swell, y, z * swell)
-    }
-    addMesh(object, tinted(lump, (x, y, z) => ash.clone().lerp(hot, Math.min(1, Math.max(0, relief(x * 60 + i * 3, y * 45 + z * 60) * 1.6 + heat - 0.25)))), ember, [-0.58 + random() * 1.16, 0.06 + random() * 0.05, -0.12 + random() * 0.24], [random() * 3, random() * 3, Math.PI / 2 + random()]).castShadow = false
-  }
-  const lit = [0xa8683a, 0x96552c, 0xb87a48].map((tint) => new Color(tint))
-  const char = new Color(0x24140c)
-  for (let i = 0; i < 11; i++) {
-    const x = -0.55 + i * 0.11
-    const lean = (random() - 0.5) * 0.05
-    const stick = new Group()
-    matte(stick, new CylinderGeometry(0.0034, 0.0026, 0.52, 7, 6), (_, y) => new Color(0xd2b078).lerp(new Color(0x3a2414), y < -0.2 ? 0.8 : 0), [0, 0, 0.07], [Math.PI / 2, 0, 0])
-    for (let k = 0; k < 5; k++) {
-      const z = -0.13 + k * 0.053
-      if (i % 3 === 0 && k % 2 === 1) {
-        // 輪切りの長ねぎ。筒の中の巻きと、網の焦げ目
-        const leek = turned([[0, -0.018], [0.007, -0.0175], [0.0075, -0.0195], [0.0125, -0.019], [0.0165, -0.0195], [0.0185, -0.017], [0.0185, 0], [0.0185, 0.017], [0.0165, 0.0195], [0.0125, 0.019], [0.0075, 0.0195], [0.007, 0.0175], [0, 0.018]], 20)
-        glazed(stick, leek, (px, py, pz) => {
-          const ring = Math.hypot(px, pz)
-          return new Color(ring < 0.008 ? 0x9fb068 : ring < 0.014 ? 0xdfe0b4 : 0xc3cf8c).lerp(char, Math.max(0, relief(py * 130 + i, Math.atan2(pz, px) * 1.6 + k)) * 0.8)
-        }, [0, 0, z], [0, random() * 0.4, Math.PI / 2 + (random() - 0.5) * 0.2])
-        continue
-      }
-      // 不揃いに切った鶏肉。角の丸い塊に、たれの照りと焦げ
-      const meat = new SphereGeometry(1, 16, 12)
-      const position = meat.getAttribute('position')
-      const seed = i * 7 + k * 3
-      const [w, h, d] = [0.028 + random() * 0.006, 0.019 + random() * 0.004, 0.025 + random() * 0.004]
-      const squash = (value: number): number => Math.sign(value) * Math.abs(value) ** 0.68
-      for (let n = 0; n < position.count; n++) {
-        const [px, py, pz] = [position.getX(n), position.getY(n), position.getZ(n)]
-        const swell = 0.94 + 0.17 * relief(px * 1.7 + seed, py * 1.7 + pz * 1.9) + 0.06 * relief(px * 5 + pz * 4, py * 5 + seed)
-        position.setXYZ(n, squash(px) * w * swell, squash(py) * h * swell, squash(pz) * d * swell)
-      }
-      meat.computeVertexNormals()
-      const tone = lit[(i + k) % 3]
-      glazed(stick, meat, (px, py, pz) => {
-        const edge = Math.max(0, Math.hypot(px / w, py / h, pz / d) - 1.12) * 1.5
-        const burn = Math.max(0, relief(px * 80 + seed, pz * 80 + py * 60) - 0.12) * 1.25 + edge
-        return tone.clone().multiplyScalar(0.9 + 0.35 * relief(px * 190 + pz * 60, py * 190 + seed)).lerp(char, Math.min(0.88, burn))
-      }, [(random() - 0.5) * 0.006, 0, z], [(random() - 0.5) * 0.3, (random() - 0.5) * 0.4, (random() - 0.5) * 0.5])
-    }
-    stick.position.set(x, 0.184, 0)
-    stick.rotation.set(0, lean, random() * 0.6 - 0.3)
-    object.add(stick)
-  }
+  object.add(createSkewerGrill().object)
   // たれの壺と刷毛
   glazed(object, turned([[0, 0.002], [0.05, 0.002], [0.066, 0.02], [0.074, 0.06], [0.068, 0.1], [0.06, 0.112], [0.065, 0.122], [0.062, 0.128], [0.055, 0.12], [0.056, 0.106], [0, 0.106]], 36), (px, py, pz) => (Math.hypot(px, pz) < 0.057 && py > 0.1 ? new Color(0x2a1208) : new Color(0x5a3420).lerp(new Color(0x1f140e), py > 0.085 + 0.012 * relief(px * 30, pz * 30) ? 0.7 : 0)), [0.8, 0, 0.12])
   matte(object, new CylinderGeometry(0.006, 0.0075, 0.2, 10), 0xb98f5a, [0.835, 0.17, 0.12], [0, 0, -0.45])
@@ -3198,158 +3082,11 @@ function createWasher(library: SurfaceLibrary): InsertSet {
   addMesh(object, worldBox(8, 0.1, 6, 1.4), library.material('wood', 0xb89870), [0, -0.05, 0])
   addMesh(object, worldBox(8, 4, 0.1, 2.4), library.material('interior', 0xc4c6c0), [0, 1.9, -0.6])
   addMesh(object, worldBox(8, 0.09, 0.02), plain(0xd4d2ca, 0.6), [0, 0.045, -0.54])
-  const gloss = brush(0.32)
-  const matte = brush(0.7)
-  const steel = brush(0.26, 0.6)
-  const white = 0xd9dcda
-  gloss(object, roundedBox([0.62, 0.86, 0.6], 0.028), white, [0, 0.49, -0.2])
-  gloss(object, roundedBox([0.625, 0.026, 0.61], 0.01), 0xe2e4e2, [0, 0.95, -0.2])
-  matte(object, roundedBox([0.56, 0.05, 0.54], 0.008), 0x17191b, [0, 0.04, -0.2])
-  // 下の点検口と、胴の合わせ目
-  matte(object, worldBox(0.585, 0.003, 0.003), 0x8c9092, [0, 0.79, 0.0995])
-  matte(object, worldBox(0.585, 0.003, 0.003), 0x8c9092, [0, 0.2, 0.0995])
-  gloss(object, roundedBox([0.12, 0.09, 0.006], 0.003), 0xcfd2d0, [0.21, 0.135, 0.1])
-  matte(object, roundedBox([0.04, 0.012, 0.004], 0.002), 0x55595b, [0.21, 0.165, 0.1025])
-  // 操作部
-  gloss(object, roundedBox([0.59, 0.118, 0.014], 0.006), 0xc6cac9, [0, 0.872, 0.101])
-  const panel = createPicture(1024, 192, 84, (ctx, w, h) => {
-    ctx.fillStyle = '#c4c9c8'
-    ctx.fillRect(0, 0, w, h)
-    ctx.fillStyle = '#12202a'
-    ctx.beginPath()
-    ctx.roundRect(640, 30, 176, 88, 10)
-    ctx.fill()
-    ctx.fillStyle = '#a9dcea'
-    center(ctx, 48, 800)
-    ctx.fillText('標準', 728, 76)
-    ctx.fillStyle = '#3a4448'
-    center(ctx, 24, 700)
-    ctx.fillText('コース', 728, 146)
-    for (const [i, name] of ['電源', 'スタート'].entries()) {
-      ctx.fillStyle = i ? '#2c6ca4' : '#5a6468'
-      ctx.beginPath()
-      ctx.roundRect(846, 26 + i * 72, 142, 56, 26)
-      ctx.fill()
-      ctx.fillStyle = '#f2f4f2'
-      center(ctx, 28, 700)
-      ctx.fillText(name, 917, 55 + i * 72)
-    }
-    // つまみの周りの目盛り
-    ctx.strokeStyle = '#3a4448'
-    ctx.lineWidth = 4
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2
-      ctx.beginPath()
-      ctx.moveTo(530 + Math.cos(a) * 72, 96 + Math.sin(a) * 72)
-      ctx.lineTo(530 + Math.cos(a) * 82, 96 + Math.sin(a) * 82)
-      ctx.stroke()
-    }
-  })
-  addMesh(object, new PlaneGeometry(0.565, 0.106), printed(panel), [0, 0.872, 0.1085])
-  // 絵の 530 / 1024 の位置に、つまみを付ける
-  const knob = turned([[0.036, 0], [0.036, 0.006], [0.031, 0.01], [0.029, 0.028], [0.025, 0.031], [0, 0.031]], 40)
-  steel(object, knob, 0xa6abad, [0.01, 0.872, 0.109], [Math.PI / 2, 0, 0])
-  matte(object, worldBox(0.003, 0.018, 0.002), 0x2a2e30, [0.01, 0.89, 0.1405])
-  // 洗剤を入れる引き出し
-  gloss(object, roundedBox([0.18, 0.088, 0.02], 0.006), white, [-0.185, 0.872, 0.112])
-  matte(object, roundedBox([0.1, 0.02, 0.006], 0.003), 0x5c6062, [-0.185, 0.848, 0.1205])
-  // 丸い扉。厚い縁の奥に、穴の開いた洗濯槽が見える
-  gloss(object, turned([[0.232, 0], [0.232, 0.014], [0.222, 0.03], [0.2, 0.042], [0.186, 0.042], [0.172, 0.03], [0.166, 0.004]], 72), 0xb4b9ba, [0, 0.52, 0.098], [Math.PI / 2, 0, 0])
-  steel(object, new TorusGeometry(0.212, 0.0055, 10, 72), 0xb8bdbf, [0, 0.52, 0.1365])
-  const drum = createPicture(768, 768, 85, (ctx, w) => {
-    const c = w / 2
-    const shade = ctx.createRadialGradient(c, c - 30, 20, c, c, c)
-    shade.addColorStop(0, '#4c5256')
-    shade.addColorStop(0.52, '#2a2e31')
-    shade.addColorStop(0.56, '#5a6064')
-    shade.addColorStop(0.85, '#34383b')
-    shade.addColorStop(1, '#0e1011')
-    ctx.fillStyle = shade
-    ctx.fillRect(0, 0, w, w)
-    // 奥の円い底と、手前へ広がる胴の穴
-    ctx.fillStyle = '#0b0c0d'
-    for (let ring = 0; ring < 7; ring++) {
-      const r = ring < 2 ? 70 + ring * 62 : 224 + (ring - 2) * (26 + ring * 2.4)
-      const count = ring < 2 ? 10 + ring * 8 : 40
-      for (let i = 0; i < count; i++) {
-        const a = ((i + (ring % 2) / 2) / count) * Math.PI * 2
-        ctx.beginPath()
-        ctx.ellipse(c + Math.cos(a) * r, c + Math.sin(a) * r, 4 + ring * 0.5, 5 + ring * 0.7, a + Math.PI / 2, 0, Math.PI * 2)
-        ctx.fill()
-      }
-    }
-    // 洗濯物を持ち上げる3本の羽根
-    for (let i = 0; i < 3; i++) {
-      ctx.save()
-      ctx.translate(c, c)
-      ctx.rotate((i / 3) * Math.PI * 2 + 0.5)
-      const fin = ctx.createLinearGradient(0, -30, 0, 30)
-      fin.addColorStop(0, '#7b8286')
-      fin.addColorStop(0.5, '#5a6064')
-      fin.addColorStop(1, '#24282a')
-      ctx.fillStyle = fin
-      ctx.beginPath()
-      ctx.moveTo(214, -13)
-      ctx.lineTo(372, -30)
-      ctx.lineTo(372, 30)
-      ctx.lineTo(214, 13)
-      ctx.fill()
-      ctx.restore()
-    }
-  })
-  addMesh(object, new CircleGeometry(0.17, 56), new MeshStandardNodeMaterial({ map: drum, roughness: 0.7 }), [0, 0.52, 0.1015])
-  const dome = new MeshStandardNodeMaterial({ color: 0x9fb4c0, roughness: 0.08, transparent: true, opacity: 0.16, depthWrite: false })
-  addMesh(object, new SphereGeometry(0.172, 48, 20, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.2, 1), dome, [0, 0.52, 0.104], [Math.PI / 2, 0, 0]).castShadow = false
-  gloss(object, roundedBox([0.03, 0.12, 0.03], 0.01), 0x9ea3a5, [-0.226, 0.52, 0.12])
-  for (const y of [0.44, 0.6]) steel(object, new CylinderGeometry(0.009, 0.009, 0.05, 14), 0x9a9fa1, [0.238, y, 0.112])
-  // 編んだ洗濯かご。段ごとに、縦の芯を交互にまたぐ
-  const basket = new Group()
-  for (let row = 0; row < 14; row++) {
-    const y = 0.014 + row * 0.021
-    const loop = Array.from({ length: 56 }, (_, i): Vec3 => {
-      const a = (i / 56) * Math.PI * 2
-      const r = 0.19 + y * 0.14 + (i % 2 === row % 2 ? 0.0065 : -0.0065)
-      return [Math.cos(a) * r, y, Math.sin(a) * r]
-    })
-    matte(basket, pipe(loop, 0.0112, 112, 5, true), new Color(0xb68a50).multiplyScalar(0.86 + (row % 3) * 0.08))
-  }
-  for (let i = 0; i < 28; i++) {
-    const a = ((i + 0.25) / 28) * Math.PI * 2
-    matte(basket, pipe([[Math.cos(a) * 0.19, 0, Math.sin(a) * 0.19], [Math.cos(a) * 0.211, 0.15, Math.sin(a) * 0.211], [Math.cos(a) * 0.232, 0.3, Math.sin(a) * 0.232]], 0.006, 3, 5), 0x8c6434)
-  }
-  matte(basket, new TorusGeometry(0.234, 0.0165, 10, 64), 0xa87c44, [0, 0.305, 0], [Math.PI / 2, 0, 0])
-  matte(basket, new CylinderGeometry(0.215, 0.17, 0.28, 32), 0x2a2018, [0, 0.142, 0])
-  // くしゃくしゃの洗濯物
-  const relief = createRelief(86)
-  const cloths = [[-0.09, 0.05, 0xd8d8d2, 0.135], [0.09, 0.05, 0x7088a8, 0.125], [0.01, -0.1, 0xc8b298, 0.13]] as const
-  for (const [k, [x, z, tone, r]] of cloths.entries()) {
-    const pile = new SphereGeometry(1, 44, 26)
-    const position = pile.getAttribute('position')
-    for (let i = 0; i < position.count; i++) {
-      const [px, py, pz] = [position.getX(i), position.getY(i), position.getZ(i)]
-      // 尾根の立った皺。ムラの絶対値を取ると、布の折れ目に見える
-      const crease = 1 - Math.abs(relief(px * 2.6 + k * 5, pz * 2.6 + py * 2)) * 1.6
-      const swell = r * (0.86 + 0.17 * crease + 0.07 * relief(px * 6 + k, pz * 6 - py * 5))
-      position.setXYZ(i, px * swell, py * swell * 0.62, pz * swell)
-    }
-    pile.computeVertexNormals()
-    matte(basket, pile, tone, [x, 0.285 + (k === 2 ? 0.02 : 0), z])
-  }
-  // 縁に掛かったタオル
-  matte(basket, sheet(20, 26, [1, 1], 1, (u, v) => {
-    const lean = -0.55 + (u - 0.5) * 0.5
-    const over = 1 - v
-    const r = over < 0.45 ? 0.13 + over * 0.27 : 0.2515 + 0.004 * relief(u * 7, over * 3)
-    const y = over < 0.45 ? 0.325 + 0.012 * Math.sin((over / 0.45) * Math.PI) : 0.325 - (over - 0.45) * 0.3
-    return [Math.sin(lean) * r + 0.004 * relief(u * 9, v * 5), y, Math.cos(lean) * r]
-  }), (_, y) => new Color(y < 0.19 && y > 0.175 ? 0x6a86a8 : y < 0.215 && y > 0.205 ? 0x6a86a8 : 0xdadad4))
+  object.add(createWashingMachine('closed'))
+  const basket = createLaundryBasket()
   basket.position.set(0.66, 0, 0.05)
   object.add(basket)
-  // 上に置いた洗剤
-  const bottle = new Group()
-  gloss(bottle, shell([[0, 0.002], [0.05, 0.002], [0.056, 0.01], [0.056, 0.15], [0.05, 0.178], [0.028, 0.196], [0.024, 0.2]], [1.15, 0.7], 3, 36), 0x2c6ca4)
-  gloss(bottle, turned([[0.031, 0.198], [0.033, 0.202], [0.03, 0.246], [0.027, 0.25], [0, 0.25]], 28), 0xdadcda)
-  addMesh(bottle, new PlaneGeometry(0.085, 0.09), printed(lettering(256, 271, '#eef2f0', '#245a90', ['洗たく', '洗剤'])), [0, 0.085, 0.0405])
+  const bottle = createDetergent()
   bottle.position.set(-0.15, 0.963, -0.18)
   object.add(bottle)
   return {
@@ -3357,6 +3094,205 @@ function createWasher(library: SurfaceLibrary): InsertSet {
     object,
     views: [new FieldCamera(32, [1, 1.3, 3], [0.2, 0.58, 0], 0.35), new FieldCamera(24, [-0.6, 0.95, 2], [0.02, 0.6, 0.1], 0.2, 0.1)],
     lighting: { key: { at: [-1.4, 2.7, 2.6], to: [0.1, 0.5, 0], intensity: 12, tint: 0xfff4e4, angle: 0.6 }, fill: { at: [1.6, 1, 1.8], intensity: 0.8, tint: 0xd0e0ff }, sky: 0.9, backdrop: 0x14130f },
+  }
+}
+
+/** 足音を抑える、厚手の敷物・室内履き・椅子の脚に付けるフェルト。 */
+function createSlippers(library: SurfaceLibrary): InsertSet {
+  const object = new Group()
+  addMesh(object, worldBox(8, 0.1, 6, 1.4), library.material('wood', 0xb08a60), [0, -0.05, 0])
+  addMesh(object, worldBox(8, 4, 0.1, 2.4), library.material('interior', 0xb8b0a0), [0, 1.9, -1.2])
+  addMesh(object, worldBox(8, 0.09, 0.02), plain(0x8a7a64, 0.6), [0, 0.045, -1.14])
+  const matte = brush(0.95)
+  const relief = createRelief(88)
+  // 毛足の長い敷物
+  const rug = library.material('carpet', 0x7f8f98)
+  addMesh(object, sheet(70, 50, [1.5, 1], 0.6, (u, v) => {
+    const [x, z] = [(u - 0.5) * 1.5, 0.42 - v]
+    return [x, 0.028 + 0.0025 * relief(x * 40, z * 40), z]
+  }), rug)
+  matte(object, roundedBox([1.44, 0.024, 0.94], 0.01), 0x5c6a72, [-0.03, 0.012, -0.08])
+  matte(object, sheet(40, 4, [1, 1], 1, (u, v) => [(u - 0.5) * 1.42 - 0.03, 0.004 + v * 0.024, 0.421 + 0.002 * Math.sin(u * 300)]), 0x66747c)
+  // 室内履き1足。底・甲の覆い・履き口の縁
+  for (const [k, [x, z, turn]] of ([[-0.34, 0.02, 0.16], [-0.17, 0.05, -0.05]] as const).entries()) {
+    const shoe = new Group()
+    const outline = (t: number): number => (0.036 + 0.014 * Math.sin(Math.min(t * 1.25, 1) * Math.PI * 0.62) ** 2) * Math.sin(Math.min(t * 6, 1) * Math.PI * 0.5) ** 0.5 * Math.sin(Math.min((1 - t) * 6, 1) * Math.PI * 0.5) ** 0.5
+    const layer = (y: number, high: number, grow: number, tone: number): void => {
+      const rim = new Shape()
+      const steps = 40
+      for (let i = 0; i <= steps * 2; i++) {
+        const [t, s] = i <= steps ? [i / steps, 1] : [2 - i / steps, -1]
+        const [px, py] = [s * (outline(t) + grow), (t - 0.5) * (0.265 + grow * 2)]
+        if (i === 0) rim.moveTo(px, py)
+        else rim.lineTo(px, py)
+      }
+      matte(shoe, new ExtrudeGeometry(rim, { depth: high, bevelEnabled: false }), tone, [0, y + high, 0], [Math.PI / 2, 0, 0])
+    }
+    layer(0, 0.012, 0.004, 0x4c443c)
+    layer(0.012, 0.012, 0.002, 0xb0a48c)
+    layer(0.024, 0.004, -0.004, 0x8c9a8a)
+    // つま先は手前（+Z）
+    const upper = (lift: number, inner: boolean) => sheet(28, 20, [1, 1], 1, (u, v) => {
+      const t = 0.5 + v * 0.49
+      const a = (inner ? u : 1 - u) * Math.PI
+      const wide = outline(t) + 0.004 + lift
+      const high = 0.062 * Math.sin(Math.min((1 - t) * 4.2, 1) * Math.PI * 0.5) ** 0.6 + lift
+      return [Math.cos(a) * wide, 0.02 + Math.sin(a) ** 0.75 * high + 0.0012 * relief(u * 14 + k, v * 14), (t - 0.5) * 0.265]
+    })
+    matte(shoe, upper(0, true), 0x5f7f72)
+    matte(shoe, upper(-0.004, false), 0xa39a84)
+    matte(shoe, pipe(Array.from({ length: 13 }, (_, i): Vec3 => {
+      const a = (i / 12) * Math.PI
+      return [Math.cos(a) * (outline(0.5) + 0.004), 0.022 + Math.sin(a) ** 0.75 * 0.062, 0.001]
+    }), 0.0055, 30, 7), 0xa39a84)
+    shoe.position.set(x, 0.03, z)
+    shoe.rotation.y = turn
+    object.add(shoe)
+  }
+  // 椅子の脚と、底に貼ったフェルト
+  const wood = library.material('wood', 0x8a5c38)
+  for (const [x, z] of [[0.36, -0.42], [0.78, -0.38], [0.4, -0.8], [0.8, -0.78]] as const) {
+    addMesh(object, turned([[0.0155, 0.008], [0.018, 0.02], [0.023, 0.3], [0.024, 0.56]], 20), wood, [x, 0, z])
+    matte(object, new CylinderGeometry(0.0175, 0.0175, 0.009, 24), 0x8c3f34, [x, 0.0045, z])
+  }
+  addMesh(object, roundedBox([0.52, 0.04, 0.5], 0.014, 1), wood, [0.585, 0.575, -0.6])
+  for (const z of [-0.4, -0.79]) addMesh(object, roundedBox([0.4, 0.026, 0.02], 0.006, 1), wood, [0.585, 0.3, z])
+  // 床に置いた、貼る前のフェルトの台紙
+  matte(object, roundedBox([0.17, 0.003, 0.12], 0.001), 0xb4b2a6, [0.33, 0.034, 0.24], [0, 0.35, 0])
+  for (let i = 0; i < 6; i++) {
+    const [u, v] = [((i % 3) - 1) * 0.05, (Math.floor(i / 3) - 0.5) * 0.052]
+    if (i === 5) continue
+    matte(object, new CylinderGeometry(0.0195, 0.0195, 0.006, 26), 0x8c3f34, [0.33 + Math.cos(0.35) * u + Math.sin(0.35) * v, 0.038, 0.24 - Math.sin(0.35) * u + Math.cos(0.35) * v])
+  }
+  matte(object, new CylinderGeometry(0.0195, 0.0195, 0.006, 26), 0x8c3f34, [0.5, 0.035, 0.15])
+  return {
+    place: '足音を抑える敷物と室内履き',
+    object,
+    views: [new FieldCamera(27, [0.3, 0.95, 2.25], [0.07, 0.07, 0.02], 0.3), new FieldCamera(25, [-0.75, 0.55, 1.5], [-0.12, 0.09, 0], 0.2, 0.1)],
+    lighting: { key: { at: [-1.5, 2.5, 1.7], to: [0.05, 0.05, 0], intensity: 13, tint: 0xfff0da, angle: 0.6 }, fill: { at: [1.8, 1.1, 1.6], intensity: 1, tint: 0xd8e4ff }, sky: 0.95, backdrop: 0x15130f },
+  }
+}
+
+/** 扉の留め具。戸棚の戸の裏に、市の配る磁石の留め具を付けたところ。 */
+function createDoorLatch(library: SurfaceLibrary): InsertSet {
+  const object = new Group()
+  const [panel, inner] = [library.material('wood', 0xa78a66), library.material('wood', 0x7c6348)]
+  const [steel, matte, resin] = [brush(0.3, 0.65), brush(0.85), brush(0.4)]
+  // 戸棚の口。左の戸が、手前へ開いている
+  addMesh(object, worldBox(2.4, 0.03, 0.4, 0.9), inner, [0.2, 0, -0.2])
+  addMesh(object, worldBox(2.4, 0.03, 0.4, 0.9), inner, [0.2, 0.62, -0.2])
+  addMesh(object, worldBox(2.4, 0.62, 0.02, 0.9), inner, [0.2, 0.31, -0.39])
+  addMesh(object, roundedBox([0.03, 0.62, 0.4], 0.004, 0.9, true), panel, [-0.42, 0.31, -0.2])
+  addMesh(object, roundedBox([0.035, 0.62, 0.4], 0.004, 0.9, true), panel, [0.34, 0.31, -0.2])
+  addMesh(object, roundedBox([0.72, 0.62, 0.022], 0.005, 0.9, true), panel, [0.71, 0.31, 0.012])
+  steel(object, pipe([[0, -0.05, 0], [0, -0.045, 0.02], [0, 0.045, 0.02], [0, 0.05, 0]], 0.0046, 16, 8), 0x9a9da0, [0.42, 0.3, 0.024])
+  const door = new Group()
+  addMesh(door, roundedBox([0.36, 0.62, 0.022], 0.005, 0.9, true), panel, [0.18, 0.31, 0])
+  // 受け金と、手前に向いた裏の丁番
+  steel(door, roundedBox([0.034, 0.018, 0.003], 0.001), 0xb0b4b6, [0.325, 0.545, -0.0125])
+  steel(door, turned([[0.004, 0], [0.0036, 0.0014], [0, 0.0018]], 14).rotateX(-Math.PI / 2), 0x8d9293, [0.325, 0.545, -0.014])
+  door.position.set(-0.4, 0, 0.012)
+  door.rotation.y = -1.25
+  object.add(door)
+  // 棚板の下に付けた、磁石の留め具
+  resin(object, roundedBox([0.052, 0.02, 0.036], 0.004), 0x9c9a90, [0.29, 0.593, -0.026])
+  steel(object, roundedBox([0.03, 0.012, 0.006], 0.001), 0x5a5e60, [0.29, 0.59, -0.006])
+  for (const s of [-1, 1]) steel(object, turned([[0.0035, 0], [0.003, 0.0014], [0, 0.0018]], 14).rotateX(Math.PI), 0xb0b4b6, [0.29 + s * 0.019, 0.5825, -0.028])
+  // 皿と椀
+  const bowl = turned([[0, 0.006], [0.024, 0.004], [0.026, 0], [0.03, 0.006], [0.055, 0.032], [0.064, 0.058], [0.0615, 0.058], [0.052, 0.034], [0.026, 0.012], [0, 0.01]], 40)
+  for (let i = 0; i < 3; i++) resin(object, bowl.clone(), i % 2 ? 0x35302c : 0x7e3a2c, [-0.2, 0.015 + i * 0.019, -0.17])
+  const plate = turned([[0, 0.003], [0.05, 0], [0.056, 0.005], [0.092, 0.02], [0.093, 0.023], [0.055, 0.0085], [0, 0.007]], 44)
+  for (let i = 0; i < 6; i++) resin(object, plate.clone(), i % 2 ? 0x92a2ac : 0xa9aca8, [0.02, 0.015 + i * 0.0085, -0.2])
+  // 手前の台に置いた、市の配る袋と、ねじ回し
+  addMesh(object, roundedBox([3, 0.05, 1.2], 0.01, 1), library.material('wood', 0x8a6440), [0.2, -0.19, 0.5])
+  addMesh(object, worldBox(3, 1, 0.03, 0.9), panel, [0.2, -0.55, -0.05])
+  const label = createPicture(384, 256, 91, (ctx, w, h) => {
+    ctx.fillStyle = '#b6b8b0'
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = '#2c5a74'
+    ctx.fillRect(0, 0, w, 78)
+    ctx.fillStyle = '#d8dcd8'
+    ctx.textAlign = 'center'
+    ctx.font = `900 46px ${JP_FONT}`
+    ctx.fillText('扉の留め具', w / 2, 56)
+    ctx.fillStyle = '#26323a'
+    ctx.font = `800 32px ${JP_FONT}`
+    ctx.fillText('1世帯に1袋（4個入り）', w / 2, 142, w * 0.92)
+    ctx.font = `700 27px ${JP_FONT}`
+    ctx.fillText('市 くらし安全課', w / 2, 208)
+  })
+  const print = glow(0x000000, 0, label)
+  print.color.set(0xd4d4d0)
+  print.roughness = 0.8
+  const pack = new Group()
+  addMesh(pack, new PlaneGeometry(0.15, 0.1).rotateX(-Math.PI / 2), print, [0, 0.0125, -0.02])
+  matte(pack, roundedBox([0.17, 0.012, 0.2], 0.005), 0x8f979a, [0, 0.006, 0.02])
+  for (let i = 0; i < 4; i++) resin(pack, roundedBox([0.03, 0.013, 0.021], 0.003), 0x9c9a90, [-0.052 + i * 0.035, 0.016, 0.075], [0, 0.2 * Math.sin(i * 4), 0])
+  pack.position.set(0.19, 0.112, -0.2)
+  pack.rotation.set(1.28, 0, 0.06)
+  object.add(pack)
+  steel(object, new CylinderGeometry(0.0032, 0.0032, 0.11, 12).rotateZ(Math.PI / 2), 0xa4a8aa, [0.37, -0.155, 0.4], [0, 0.6, 0])
+  resin(object, turned([[0, 0], [0.009, 0.001], [0.0125, 0.02], [0.011, 0.05], [0.0125, 0.08], [0.006, 0.092], [0, 0.092]], 20).rotateZ(-Math.PI / 2), 0x9a4a28, [0.412, -0.152, 0.371], [0, 0.6, 0])
+  return {
+    place: '市が配る 扉の留め具',
+    object,
+    views: [new FieldCamera(37, [0.5, 0.42, 1.65], [0.05, 0.35, 0.05], 0.3), new FieldCamera(27, [0.42, 0.42, 1.05], [0.16, 0.5, 0], 0.2, 0.1)],
+    lighting: { key: { at: [0.7, 1.5, 2.3], to: [0, 0.3, 0], intensity: 26, tint: 0xfff0da, angle: 0.6 }, fill: { at: [-0.2, 0.45, 1], intensity: 1.6, tint: 0xe8ecf4 }, sky: 1.5, backdrop: 0x14120f },
+  }
+}
+
+/** 合鍵を刻む機械の手元。回る刃が、元の鍵の山をなぞって進む。 */
+function createKeyCutting(library: SurfaceLibrary): InsertSet {
+  const object = new Group()
+  const [steel, matte, resin] = [brush(0.3, 0.65), brush(0.85), brush(0.4)]
+  addMesh(object, roundedBox([3, 0.06, 1.6], 0.01, 1), library.material('wood', 0x8a6a48), [0, -0.03, 0])
+  addMesh(object, worldBox(4, 2, 0.05, 0.9), library.material('wood', 0x6c523a), [0, 0.9, -0.7])
+  const relief = createRelief(92)
+  matte(object, roundedBox([0.7, 0.004, 0.5], 0.0015), (x, _y, z) => new Color(0x3c5a4c).multiplyScalar(0.92 + 0.12 * relief(x * 40, z * 40)), [0.05, 0.002, 0.22])
+  // 台と、刃を回す箱
+  resin(object, roundedBox([0.46, 0.05, 0.26], 0.012), 0x2f5a52, [0, 0.027, 0])
+  resin(object, roundedBox([0.16, 0.2, 0.15], 0.02), 0x2f5a52, [-0.16, 0.13, -0.05])
+  matte(object, roundedBox([0.1, 0.03, 0.002], 0.0008), 0xa8a698, [-0.16, 0.17, 0.0262])
+  const wheel = markDynamic(new Group())
+  const teeth = 44
+  steel(wheel, new CylinderGeometry(0.041, 0.041, 0.007, 56).rotateZ(Math.PI / 2), 0xb0b4b6)
+  for (let i = 0; i < teeth; i++) steel(wheel, worldBox(0.0075, 0.006, 0.0032).translate(0, 0.0425, 0).rotateX((i / teeth) * Math.PI * 2), i % 2 ? 0x9da1a3 : 0x7d8183)
+  for (let i = 0; i < 4; i++) matte(wheel, new CylinderGeometry(0.0045, 0.0045, 0.0078, 12).rotateZ(Math.PI / 2).translate(0, 0.024, 0).rotateX((i / 4) * Math.PI * 2), 0x2a2d2f)
+  steel(wheel, new CylinderGeometry(0.009, 0.009, 0.03, 18).rotateZ(Math.PI / 2), 0xa0a4a6)
+  mergeStatic(wheel)
+  wheel.position.set(0.095, 0.135, -0.012)
+  object.add(wheel)
+  steel(object, new CylinderGeometry(0.0075, 0.0075, 0.2, 18).rotateZ(Math.PI / 2), 0xa0a4a6, [0, 0.135, -0.012])
+  // 横へ動く台に、元の鍵と、刻んでいる鍵が並ぶ
+  const carriage = markDynamic(new Group())
+  steel(carriage, roundedBox([0.25, 0.016, 0.05], 0.004), 0x9da1a3, [0, 0.07, 0.085])
+  const blank = createKeyBlank(false)
+  for (const [i, x] of [-0.075, 0.075].entries()) {
+    steel(carriage, roundedBox([0.05, 0.03, 0.036], 0.005), 0x8d9193, [x, 0.092, 0.085])
+    steel(carriage, roundedBox([0.044, 0.012, 0.036], 0.004), 0xa8acae, [x, 0.117, 0.087])
+    // 鍵は、軸を横に寝かせて挟む
+    steel(carriage, blank.clone().scale(2, 2, 1.4).rotateZ(Math.PI / 2), i ? 0xc0a058 : 0xa4a8aa, [x + 0.012, 0.108, 0.064])
+    for (let k = 0; k < 5; k++) steel(carriage, new CylinderGeometry(0.0034, 0.0034, 0.0034, 3).rotateX(Math.PI / 2), 0x6a5a34, [x + 0.024 + k * 0.01, 0.1175 - (k % 2) * 0.0015, 0.0655])
+    resin(carriage, turned([[0, 0.05], [0.006, 0.049], [0.009, 0.042], [0.0065, 0.034], [0.004, 0]], 20), 0x17191a, [x, 0.122, 0.09])
+  }
+  steel(carriage, pipe([[0.12, 0.07, 0.085], [0.16, 0.08, 0.11], [0.19, 0.11, 0.14]], 0.006, 14, 10), 0x9da1a3)
+  resin(carriage, new SphereGeometry(0.0165, 24, 18), 0x8c2a22, [0.196, 0.122, 0.147])
+  mergeStatic(carriage)
+  object.add(carriage)
+  // 削り屑と、仕上がった鍵
+  const random = createRandom(93)
+  for (let i = 0; i < 90; i++) steel(object, worldBox(0.0024, 0.0006, 0.0011), 0xc8a85a, [0.1 + (random() - 0.5) * 0.16, 0.0525, 0.04 + random() * 0.08], [0, random() * 6, 0])
+  for (let i = 0; i < 5; i++) steel(object, blank.clone().scale(1.8, 1.8, 1.2), i % 2 ? 0xa4a8aa : 0xb89a50, [0.32 + (i % 3) * 0.055, 0.0055 + (i % 2) * 0.002, 0.17 + Math.floor(i / 3) * 0.09], [-Math.PI / 2, 0, i * 1.9])
+  return {
+    place: '合鍵を刻む機械',
+    object,
+    views: [new FieldCamera(26, [0.42, 0.42, 0.95], [0.05, 0.1, 0.03], 0.25), new FieldCamera(22, [0.36, 0.25, 0.52], [0.09, 0.112, 0.03], 0.15, 0.08)],
+    lighting: { key: { at: [-0.7, 1.3, 1], to: [0.05, 0.08, 0], intensity: 6, tint: 0xfff0da, angle: 0.6 }, fill: { at: [0.7, 0.5, 0.8], intensity: 0.7, tint: 0xe2e8f4 }, sky: 1.2, backdrop: 0x12110f },
+    update(time) {
+      wheel.rotation.x = time * 31
+      carriage.position.x = 0.018 + 0.02 * Math.sin(time * 0.8)
+      carriage.position.z = 0.0012 * Math.abs(Math.sin(time * 5.2))
+    },
   }
 }
 
@@ -4265,6 +4201,9 @@ const FACTORIES: Readonly<Record<InsertId, (library: SurfaceLibrary) => InsertSe
   money: createMoney,
   appliances: createAppliances,
   washer: createWasher,
+  slippers: createSlippers,
+  doorLatch: createDoorLatch,
+  keyCutting: createKeyCutting,
   zooGate: createZooGate,
   roadBoard: createRoadBoard,
   flowers: createFlowers,

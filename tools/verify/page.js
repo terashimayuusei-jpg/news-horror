@@ -16,7 +16,7 @@ const nextFrame = () => new Promise((done) => requestAnimationFrame(done))
 const wait = (seconds) => new Promise((done) => setTimeout(done, seconds * 1000))
 const median = (values) => [...values].sort((a, b) => a - b)[values.length >> 1] ?? NaN
 
-export function createPage({ game, program, stage, camera, renderer, scene, tv, toBroadcastFrame, input, encyclopedia, loop, readyAt }) {
+export function createPage({ game, program, stage, camera, renderer, scene, tv, toBroadcastFrame, input, encyclopedia, loop, readyAt, gather }) {
   // ---- 決めた場面を1枚ずつ描く ----
   const newsSlot = (content, anomaly = null, presented = false) => ({ kind: 'news', content, presented, seconds: 60, pageSeconds: PAGE_SECONDS, anomalies: anomaly ? [anomaly] : [] })
   const viewOf = (slot, seconds, anomaly = null, effect = 0, change = {}) => ({
@@ -47,6 +47,9 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
     }
     return null
   }
+
+  /** すべてのニュースと異変を準備する */
+  const prepareAll = () => (gather ? gather([...ALL_NEWS.map((news) => newsSlot(news)), ...ANOMALIES.map((anomaly) => newsSlot(NEWS[0], anomaly)), { ...newsSlot(NEWS[0]), finale: true }]) : program.prepareNews?.(ALL_NEWS))
 
   /** 測れる場面の一覧。初めの4つは、前後や回ごとの揺れを見るための基準で、必ず測る */
   const scenesFor = (filter) => {
@@ -84,7 +87,14 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
     return scenes
   }
 
-  /** 進行表を、放送どおりに描いていく */
+  /** 放置した後の怪異と、結末の場面。その日に準備した分だけで足りているかを数える */
+  const outcomeViews = ({ outcome }) => {
+    if (outcome.kind !== 'player_fatal') return [...[0.2, 1.4, 1.8, 2.6, 4].map((age) => missed(outcome, age)), viewOf(newsSlot(NEWS[0]), 14, null, 0, damaged(outcome, 40))]
+    const { blackout } = TIMELINE[outcome.ending]
+    return [0.1, 0.25, 0.4, 0.55, 0.7, 0.8, 0.9, 0.97].map((share) => viewOf(newsSlot(NEWS[0]), 14, null, 0, { phase: 'dying', ending: outcome.ending, phaseSeconds: blackout * share }))
+  }
+
+  /** 進行表を、放送どおりに描いていく。候補の異変を放置したときの部屋も描く */
   const tour = async (name) => {
     const before = globalThis.__pipelines
     await renderer.setAnimationLoop(null)
@@ -95,7 +105,17 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
         draw(viewOf(slot, t))
       }
     }
+    for (const anomaly of game.state.program.flatMap((slot) => slot.anomalies ?? [])) {
+      const start = globalThis.__pipelines
+      for (const view of outcomeViews(anomaly)) {
+        await nextFrame()
+        draw(view)
+      }
+      if (globalThis.__pipelines > start) log(`  ${anomaly.id} の結果で +${globalThis.__pipelines - start}`)
+    }
     await renderer.setAnimationLoop(loop)
+    // 止めていた分の時間が、最初の1枚でまとめて進む。それが済んでから戻る
+    for (let i = 0; i < 3; i++) await nextFrame()
     const added = globalThis.__pipelines - before
     log(`${name}: 放送中に +${added}（取材映像 ${game.state.program.filter((slot) => slot.kind === 'news' && slot.content.cuts).map((slot) => slot.content.id).join(' ') || 'なし'}）`)
     return added
@@ -117,7 +137,10 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
       }
     }
     if (on.length === 0) return { on: null, off: null, share: 0 }
-    const center = on[on.length >> 1]
+    // 範囲の端を選ぶと、視点が少し動いただけで外れるため、重心にいちばん近い点を狙う
+    const [midX, midY] = ['x', 'y'].map((axis) => on.reduce((sum, point) => sum + point[axis], 0) / on.length)
+    const away = ({ x, y }) => Math.hypot(x - midX, y - midY)
+    const center = on.reduce((best, point) => (away(point) < away(best) ? point : best))
     const far = off.sort((a, b) => Math.hypot(b.x - center.x, b.y - center.y) - Math.hypot(a.x - center.x, a.y - center.y))[0]
     const toPage = ({ x, y }) => [(bounds.x + (bounds.w * x) / 1280) * innerWidth, (bounds.y + (bounds.h * y) / 720) * innerHeight]
     return { on: toPage(center), off: far ? toPage(far) : null, share: on.length / (on.length + off.length) }
@@ -140,7 +163,7 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
     readySeconds: () => (readyAt / 1000).toFixed(1),
     async measureDraw(filter) {
       await renderer.setAnimationLoop(null)
-      await program.prepareNews?.(ALL_NEWS)
+      await prepareAll()
       const inspector = new PassInspector(renderer)
       renderer.inspector = inspector
       const scenes = scenesFor(filter)
@@ -168,7 +191,7 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
     /** 全ニュースの準備を済ませた後、映りうる場面をひと通り描いて、増えた数を数える */
     async countPipelines() {
       await renderer.setAnimationLoop(null)
-      await program.prepareNews?.(ALL_NEWS)
+      await prepareAll()
       const before = globalThis.__pipelines
       const seen = async (name, count, view) => {
         const start = globalThis.__pipelines
@@ -188,6 +211,40 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
         await seen(`${anomaly.id} 放置の後`, 2, () => viewOf(newsSlot(NEWS[0]), 14, null, 0, damaged(outcome, 20)))
       }
       return globalThis.__pipelines - before
+    },
+    /** 怪異と結末を、起きる日にだけ準備しても足りるかを、1つずつ準備しては流して数える。先に準備した物に助けられて見落とさないよう、逆順でも数える */
+    async countOutcomes(filter) {
+      await renderer.setAnimationLoop(null)
+      let added = 0
+      const [seen, order] = [new Set(), ANOMALIES.filter(({ id }) => new RegExp(filter.replace(/^reverse:?/, '')).test(id))]
+      if (filter.startsWith('reverse')) order.reverse()
+      for (const anomaly of order) {
+        const { kind, haunt, ending } = anomaly.outcome
+        const key = kind === 'world' ? anomaly.id : (haunt ?? ending)
+        if (seen.has(key)) continue
+        seen.add(key)
+        let [last, longest, watching] = [performance.now(), 0, true]
+        const watch = () => {
+          const now = performance.now()
+          longest = Math.max(longest, now - last)
+          last = now
+          if (watching) requestAnimationFrame(watch)
+        }
+        watch()
+        await gather([newsSlot(NEWS[0], anomaly)])
+        watch()
+        watching = false
+        if (longest > 500) log(`  ${anomaly.id}（${key}）の準備で、引っかかり ${longest.toFixed(0)}ms`)
+        for (const [i, view] of outcomeViews(anomaly).entries()) {
+          const start = globalThis.__pipelines
+          await nextFrame()
+          draw(view)
+          const more = globalThis.__pipelines - start
+          if (more > 0) log(`  ${anomaly.id}（${key}）の結果の ${i + 1} 枚目で +${more}（${globalThis.__pipelineNames.slice(-more).join('・')}）`)
+          added += more
+        }
+      }
+      return added
     },
     async playDays() {
       let added = 0
@@ -209,6 +266,10 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
         game.sleep()
       }
       await enter('一日目', () => game.start())
+      // ゲームオーバーの画面を2秒見てから、やり直す
+      game.debugMiss('ANM-78')
+      await until(() => game.state.phase === 'gameover', 25, 'ゲームオーバー')
+      await wait(2)
       await enter('やり直し', () => game.retryDay())
       await enter('二日目', sleep)
       await enter('三日目', sleep)

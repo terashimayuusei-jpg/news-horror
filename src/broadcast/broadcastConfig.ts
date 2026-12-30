@@ -110,6 +110,39 @@ export const ANOMALY_TIMING = {
   /** ANM-71: 髪が足元まで伸びきるまでの秒数と、現れたときに既に伸びている割合 */
   hairSeconds: 12,
   hairFrom: 0.16,
+  /** ANM-73: マネキンが次の1歩を踏み出すまでの間（秒）と、歩幅（m） */
+  mannequinStepEvery: 1.6,
+  mannequinStep: 0.22,
+  /** ANM-74: 群れが顔の形に集まるまでの秒数と、口が開き始める・開ききる時刻 */
+  flockSeconds: 3.2,
+  flockOpen: 4.6,
+  flockGape: 9,
+  /** ANM-75: 抽選器がひとりでに1回まわり、目玉が1つ出るまでの秒数 */
+  drawSeconds: 0.8,
+  /** ANM-76: 腕が伸びきるまでの秒数と、手探りをやめて、こちらを指さす時刻 */
+  armSeconds: 4,
+  armPoint: 8,
+  /** ANM-77: 値動きの線に現れる脈。1秒あたりの拍数・1秒ごとに減る拍数・止まる時刻（秒） */
+  pulse: { rate: 1.25, slowing: 0.055, stop: 13.2 },
+  /** ANM-78: 空の目が開き始める・開ききる時刻と、辺りを探した後、カメラを見つける時刻 */
+  skyEye: { open: 0.4, wide: 3, find: 7 },
+  /** ANM-79: 串の肉が、1組ずつ指に替わる間（秒）と、揃って手招きを始める時刻 */
+  fingerEvery: 1.3,
+  fingerBeckon: 8,
+  /** ANM-80: 窓に字が書かれ始める時刻と、しずくまで垂れきる時刻 */
+  fogWriting: { start: 0.4, end: 10 },
+  /** ANM-81: 写真の中から骨の手が伸びる・肋骨を掴んで揺さぶる・頭骨がせり上がる・口を開ける時刻 */
+  chestFilm: { hands: 0.3, grab: 2.2, skull: 4, gape: 7.2 },
+  /** ANM-82: 人形が息を始める・目を開ける・こちらを向く・手を上げる時刻 */
+  breathingDummy: { breath: 0.2, eyes: 2.2, turn: 4.4, reach: 7.6 },
+  /** ANM-83: 洗濯槽が止まり始める・止まる・顔が窓に貼り付く・目が開く・口が動く時刻 */
+  drumFace: { slow: 2.4, stop: 4.6, press: 5.2, open: 6.6, speak: 7.6 },
+  /** ANM-84: 戸が開ききる・閉じていた目が開く・頭が起きる・手が戸へ伸びる時刻 */
+  foldedMan: { open: 0.7, eyes: 3, raise: 4.6, reach: 7 },
+  /** ANM-85: 通路の奥の顔が、映像の乱れるたびに近づく時刻と、口を開ける時刻 */
+  intercomFace: { steps: [1.2, 3, 4.8, 6.6], open: 8 },
+  /** ANM-86: 影が布に透ける・体の形が浮く・口を開ける・横へ動く時刻 */
+  sheetFigure: { shade: 0.2, press: 2.4, open: 5.4, move: 8 },
   zombieApproachSeconds: 18,
   anchorDelay: 2,
   anchorSeconds: 9,

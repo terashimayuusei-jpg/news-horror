@@ -1,4 +1,5 @@
 import {
+  BoxGeometry,
   CylinderGeometry,
   DoubleSide,
   Group,
@@ -393,10 +394,13 @@ export function createBelongings(surfaces: RoomSurfaces): Belongings {
   return { table: tableItem, bento: bentoItem, can: canItem, remote: remoteItem, card: cardItem, bag: bagItem }
 }
 
+/** 自室の玄関の、郵便受けの口。高さと大きさ（m） */
+export const SLOT = { y: 0.93, width: 0.232, height: 0.058 } as const
+
 export interface FrontDoor {
   object: Group
-  /** open は開いた角度（ラジアン）、lever は取っ手の下がり（0〜1） */
-  setPose(open: number, lever: number): void
+  /** open は開いた角度（ラジアン）、lever は取っ手の下がり（0〜1）、slot は郵便受けの蓋の開き（0〜1） */
+  setPose(open: number, lever: number, slot: number): void
 }
 
 /** 鋼のドア。蝶番は右側（+X）にあり、廊下へ開く。 */
@@ -421,8 +425,13 @@ export function createFrontDoor({ metal, enamel, plastic }: RoomSurfaces): Front
   // 覗き穴・新聞受け・ドアチェーン・ドアクローザー
   addMesh(door, turned([[0.0125, 0], [0.0125, 0.004], [0.0075, 0.006], [0.006, 0.004]], 24), metal, [middle, 1.5, face - 0.002], [-Math.PI / 2, 0, 0])
   addMesh(door, new CylinderGeometry(0.0065, 0.0065, 0.003, 18), plastic, [middle, 1.5, face - 0.003], [Math.PI / 2, 0, 0])
-  addMesh(door, roundedBox([0.27, 0.072, 0.01], 0.004), metal, [middle, 0.93, face - 0.003])
-  addMesh(door, roundedBox([0.236, 0.042, 0.006], 0.002), metal, [middle, 0.927, face - 0.009], [0.05, 0, 0])
+  addMesh(door, roundedBox([0.27, 0.082, 0.01], 0.004), metal, [middle, SLOT.y, face - 0.003])
+  addMesh(door, new BoxGeometry(SLOT.width, SLOT.height, 0.002), plastic, [middle, SLOT.y, face - 0.0085])
+  // 新聞受けの蓋。上の縁で留まり、部屋の側へ持ち上がる
+  const flap = markDynamic(new Group())
+  flap.position.set(middle, SLOT.y + SLOT.height / 2, face - 0.011)
+  addMesh(flap, roundedBox([SLOT.width + 0.004, SLOT.height + 0.003, 0.005], 0.002), metal, [0, -SLOT.height / 2, 0])
+  door.add(flap)
   addMesh(door, roundedBox([0.12, 0.018, 0.008], 0.003), metal, [lockX + 0.04, 1.3, face - 0.003])
   addMesh(door, roundedBox([0.2, 0.045, 0.03], 0.008), metal, [-0.17, height - 0.065, face - 0.012])
   for (let i = 0; i < 9; i++) {
@@ -438,8 +447,9 @@ export function createFrontDoor({ metal, enamel, plastic }: RoomSurfaces): Front
   mergeFixed(door)
   return {
     object: door,
-    setPose(open, turn) {
+    setPose(open, turn, slot) {
       door.rotation.y = open
+      flap.rotation.x = slot * 1.2
       lever.rotation.z = -turn * 0.85
     },
   }

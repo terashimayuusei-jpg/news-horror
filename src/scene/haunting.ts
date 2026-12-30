@@ -7,27 +7,40 @@ import {
   Matrix4,
   Mesh,
   MeshBasicNodeMaterial,
+  MeshStandardNodeMaterial,
   type Object3D,
   PlaneGeometry,
   PointLight,
+  Quaternion,
   type Scene,
   SphereGeometry,
   type Texture,
   Vector3,
 } from 'three/webgpu'
-import { cameraPosition, color, cos, exp, float, max, mix, mx_noise_float, positionWorld, reflect, smoothstep, step, texture, uniform, uv, vec2, vec3 } from 'three/tsl'
-import { type Atmosphere, ESCALATION, footprintCount, TIMELINE } from '../anomaly/escalation.ts'
+import { cameraPosition, color, cos, exp, float, max, mix, mx_noise_float, positionWorld, reflect, sin, smoothstep, step, texture, uniform, uv, vec2, vec3 } from 'three/tsl'
+import { type Atmosphere, drumStare, ESCALATION, footprintCount, intercomCall, TIMELINE, xrayFlash } from '../anomaly/escalation.ts'
 import { addMesh, clamp01, loft, type Ring, smooth, type SurfaceLibrary } from '../broadcast/kit.ts'
 import { createBuriedHead, createDoorIntruder, SHELF_PALLOR } from '../broadcast/models/characters.ts'
+import { createDrapedFigure } from '../broadcast/models/drapedFigure.ts'
+import { createDrumLoad } from '../broadcast/models/drumLoad.ts'
+import { createEyeballs } from '../broadcast/models/eyeballs.ts'
 import { createCabbageHead } from '../broadcast/models/farm.ts'
+import { createFingers, FINGER } from '../broadcast/models/fingers.ts'
+import { createFogGlass, type FogGlass } from '../broadcast/models/fogWriting.ts'
 import { createFootprints, createWetSole, type Footprints, walk } from '../broadcast/models/footprints.ts'
+import { createIntercom } from '../broadcast/models/intercom.ts'
+import { createPressedHand, pushOf } from '../broadcast/models/pressedHand.ts'
 import { createDropGeometry, createDropMaterial } from '../broadcast/models/phenomena.ts'
 import { createFacelessFigure, createPedestrian, TURNING_PEDESTRIAN } from '../broadcast/models/people.ts'
+import { createSlotArms } from '../broadcast/models/slotArm.ts'
+import { createWallBones } from '../broadcast/models/xray.ts'
 import type { ZombieFactory } from '../broadcast/models/zombie.ts'
+import { SLOT } from './furniture.ts'
 import { createFatalScenes } from './fatalScenes.ts'
 import { createNoiseVolume } from './noiseVolume.ts'
 import { DOOR, ROOM, WINDOW } from './room.ts'
-import type { RoomSurfaces } from './roomSurfaces.ts'
+import { type RoomSurfaces, TILE } from './roomSurfaces.ts'
+import { turned } from './shapes.ts'
 import { createWindowBreak } from './windowBreak.ts'
 
 const HAUNTING = {
@@ -87,6 +100,72 @@ const HAUNTING = {
   soleLength: 0.25,
   /** 天井を近づいてくる足跡の、始まりの Z */
   creepFrom: ROOM.backZ + 0.24,
+  /** 奥の壁を内側から押す手。位置（X, Y）・傾き・左手か。押す深さの倍率と、壁紙からの浮き（m） */
+  wallHands: [
+    { at: [-1.24, 1.5], turn: 0.16, left: true },
+    { at: [-0.97, 1.53], turn: -0.14, left: false },
+    { at: [-1.6, 1.42], turn: 0.42, left: true },
+    { at: [-0.62, 1.72], turn: -0.24, left: false },
+    { at: [-1.36, 1.9], turn: -0.3, left: false },
+    { at: [0.1, 1.78], turn: 0.2, left: true },
+  ],
+  wallHandDepth: 2.6,
+  wallHandLift: 0.003,
+  /** 起伏が影になるよう、壁際の下から当てる光。位置と、目をやっている間・その後の強さ */
+  wallHandLight: [-1.02, 1.12, ROOM.backZ + 0.3],
+  wallHandGlare: [0.3, 0.05],
+  /** 転がり出た目玉の半径（m）と、落ち着く所（X, Z）。floor なら、テレビ台から床へ落ちる。後ろの5つは、後から増える */
+  eyeSize: 0.027,
+  eyes: [
+    { at: [-0.47, -1.81], floor: false },
+    { at: [0.42, -1.8], floor: false },
+    { at: [-0.2, -1.36], floor: true },
+    { at: [0.6, -1.83], floor: false },
+    { at: [0.16, -1.42], floor: true },
+    { at: [-0.32, -1.79], floor: false },
+    { at: [-0.03, -1.22], floor: true },
+    { at: [0.3, -1.78], floor: false },
+    { at: [-0.4, -1.28], floor: true },
+    { at: [-0.61, -1.8], floor: false },
+    { at: [0.06, -1.795], floor: false },
+    { at: [0.5, -1.785], floor: false },
+    { at: [-0.09, -1.79], floor: false },
+    { at: [-0.4, -1.79], floor: false },
+  ],
+  /** 目玉を正面から照らす光の位置と、目をやっている間・その後の強さ */
+  eyeLight: [0.1, 0.95, -0.75],
+  eyeGlare: [0.36, 0.13],
+  /** 郵便受けの腕の通り道。鍵のつまみを探る間と、こちらへ伸びてくるとき。終わりは手首の位置 */
+  lockPath: [[0.5, SLOT.y, 2.2], [0.5, SLOT.y, 2.02], [0.49, 0.9, 1.88], [0.41, 0.91, 1.8], [0.31, 0.985, 1.845]],
+  strikePath: [[0.5, SLOT.y, 2.2], [0.5, SLOT.y, 2.02], [0.47, 0.94, 1.82], [0.33, 0.99, 1.48], [0.17, 1.03, 1.1]],
+  /** 弁当の中から縁へ掛かる手の、指。根元の位置（X, Z）・伸びる向き・長さの倍率。先頭が、こちらを指す。最後は親指。深さは、根元が沈む分（m） */
+  bento: [0.78, 0.349, -1.13],
+  bentoFingers: [
+    { at: [-0.043, -0.004], lean: [-0.12, 0.62, 0.8], scale: 1.14 },
+    { at: [-0.019, -0.009], lean: [-0.02, 0.66, 0.8], scale: 1.24 },
+    { at: [0.005, -0.006], lean: [0.08, 0.62, 0.8], scale: 1.18 },
+    { at: [0.028, 0.002], lean: [0.2, 0.56, 0.8], scale: 0.98 },
+    { at: [-0.066, 0.012], lean: [-0.75, 0.5, 0.45], scale: 0.98 },
+  ],
+  bentoSunk: 0.012,
+  bentoLight: [0.62, 0.72, -0.72],
+  bentoGlare: [0.62, 0.1],
+  /** 自室の窓の曇りの色 */
+  fogTone: [0.062, 0.07, 0.082],
+  /** 透ける左の壁の、骨の立つ所（Y と Z）・壁からの浮き（m）・そこから漏れる光の強さ */
+  bonesAt: [1.2, -1.16],
+  bonesLift: 0.008,
+  bonesGlare: 0.55,
+  /** 右のスピーカーに開く、洗濯機の窓。中心の位置・大きさ・奥行きの潰し方と、自ら光る強さ・照り返しの強さ */
+  drumAt: [0.88, 0.54, ROOM.backZ + 0.376],
+  drumScale: [0.37, 0.37, 0.13],
+  drumLit: 0.48,
+  drumGlare: [0.36, 0.07],
+  /** インターホンの室内機の位置（X, Y）。照明のスイッチの隣 */
+  intercomAt: [-0.32, 1.42],
+  /** ひとりでに閉まるカーテンの左端・幅と高さ（m）・裏の人の足元までの深さと大きさ・照り返しの強さ */
+  curtain: { left: 1.17, size: [0.62, 1.108], top: 2.173, drop: 1.83, scale: 0.9, tint: 0x39465c },
+  curtainGlare: [0.34, 0.06],
   /** 影が立ち上がる位置（TV の手前）と、覆いかぶさる位置 */
   shadowFrom: -1.62,
   shadowTo: -0.45,
@@ -153,6 +232,245 @@ function createWetFootprints(): Footprints {
   const prints = createFootprints(material, soleLength, steps)
   prints.mesh.renderOrder = 1
   return prints
+}
+
+/** ANM-72: 奥の壁紙を、内側から押す手。壁紙の柄は、壁とつながって見える。 */
+function createWallHands({ wall }: RoomSurfaces) {
+  const object = new Group()
+  const hands = HAUNTING.wallHands.map(({ at: [x, y], turn, left }) => {
+    const geometry = createPressedHand({ cell: 0.0045, left, turn, scale: 1.16 })
+    const [position, tiled] = [geometry.getAttribute('position'), geometry.getAttribute('uv')]
+    for (let i = 0; i < position.count; i++) tiled.setXY(i, (x + position.getX(i)) / TILE.wall, (y + position.getY(i)) / TILE.wall)
+    const hand = new Mesh(geometry, wall)
+    hand.position.set(x, y, ROOM.backZ + HAUNTING.wallHandLift)
+    hand.raycast = () => {}
+    object.add(hand)
+    return hand
+  })
+  return {
+    object,
+    /** 壁に広がった染みを、押し出された手の上にも重ねる */
+    soak(stain: MeshBasicNodeMaterial) {
+      for (const hand of hands) {
+        const wet = new Mesh(hand.geometry, stain)
+        wet.position.z = 0.0005
+        wet.raycast = () => {}
+        hand.add(wet)
+      }
+    },
+    update(seconds: number) {
+      for (const [i, hand] of hands.entries()) hand.scale.z = pushOf(seconds, i) * HAUNTING.wallHandDepth
+    },
+  }
+}
+
+/** ANM-75: テレビの裏から転がり出て、こちらを見続ける目玉。間を置いて、1つずつ増える。 */
+function createRollingEyes() {
+  const { eyes: spots, eyeSize: r } = HAUNTING
+  const eyes = createEyeballs(spots.length)
+  eyes.mesh.castShadow = false
+  const [spin, axis] = [new Quaternion(), new Vector3()]
+  const [top, behind, edge] = [ROOM.standHeight + r, ROOM.backZ + 0.09, ROOM.backZ + 0.475]
+  return {
+    mesh: eyes.mesh,
+    update(seconds: number, time: number, target: Vector3) {
+      const { roll, stare } = TIMELINE.eyeballs
+      const { eyesFirst, eyesEvery } = ESCALATION
+      for (const [i, { at: [x, z], floor }] of spots.entries()) {
+        const late = i >= eyesFirst
+        const age = seconds - (late ? (i - eyesFirst + 1) * eyesEvery : roll + i * 0.1)
+        if (age < 0) {
+          eyes.set(i, [x, top, behind], 0, spin.identity(), target, 0)
+          continue
+        }
+        // 台の上を手前へ転がり、床の分は、縁から落ちて跳ねる
+        const start = x * 0.8
+        const lip = floor ? edge : z
+        const along = 1 - (1 - clamp01(age / 0.7)) ** (floor ? 1 : 2.2)
+        const drop = age - 0.7
+        const [fallen, sway] = [clamp01(drop / 0.27), 0.0012 * Math.sin(time * 1.3 + i * 2)]
+        const away = 1 - (1 - clamp01(drop / 1.15)) ** 2.4
+        const bounce = floor && drop > 0.27 ? 0.075 * Math.abs(Math.sin((drop - 0.27) * 13)) * Math.exp((0.27 - drop) * 5.5) : 0
+        const floorZ = lip + (z - lip) * away
+        const place = floor && drop > 0 ? [start + (x - start) * away, r + (top - r) * (1 - fallen ** 2) + bounce, floorZ] as const : [start + (floor ? 0 : (x - start) * along), top, behind + (lip - behind) * along] as const
+        axis.set(1, 0, (start - x) * 0.6).normalize()
+        spin.setFromAxisAngle(axis, (place[2] - z) / r + i * 1.3)
+        const turned = late ? smooth(2.3, 2.6, age) : smooth(stare, stare + 0.16, seconds)
+        eyes.set(i, [place[0] + sway * turned, place[1], place[2]], r, spin, target, turned)
+      }
+      // 見つめ合った瞬間に、瞳孔が針の先まで縮む
+      eyes.commit(1 - smooth(stare, stare + 0.4, seconds) * 0.95 + 0.25 * smooth(8, 20, seconds))
+    },
+  }
+}
+
+/** ANM-76: 玄関の郵便受けから伸び、内側の鍵を探る腕。 */
+function createLockArm() {
+  const [arm] = createSlotArms(1)
+  const [locking, striking] = [HAUNTING.lockPath, HAUNTING.strikePath].map((path) => path.map((at) => new Vector3(...at)))
+  const back = new Vector3()
+  return {
+    object: arm.object,
+    update(t: number, time: number) {
+      const { reach, touch, unlock, strike, away } = TIMELINE.slotArm
+      const grab = smooth(strike, strike + 0.14, t)
+      const search = smooth(touch - 0.4, touch, t) * (1 - smooth(unlock - 0.05, unlock, t))
+      const path = locking.map((at, i) => {
+        const point = at.clone().lerp(striking[i], grab)
+        // 指先が、つまみの周りをまさぐる
+        if (i >= 3) point.add(new Vector3(Math.sin(time * 9) * 0.012, Math.sin(time * 7.3) * 0.016, 0).multiplyScalar(search))
+        return point
+      })
+      const twist = smooth(unlock - 0.12, unlock, t) * (1 - grab)
+      back.set(-0.25 - twist * 0.9, 0.35 + grab, -1 + grab * 0.8).normalize()
+      arm.setPose({
+        path,
+        reach: smooth(reach - 0.25, touch, t) * (1 - smooth(away, away + 0.4, t)),
+        back,
+        curl: (finger) => (0.4 + 0.3 * search * Math.sin(time * 11 + finger * 1.4) + 0.35 * twist) * (1 - grab) + (0.06 + 0.34 * smooth(strike + 0.2, strike + 0.45, t)) * grab,
+        spread: 1 + 1.6 * grab,
+      })
+    },
+  }
+}
+
+/** ANM-79: 食べかけの弁当の中で動く、焼けた指。1本だけが、こちらを指す。 */
+function createBentoFingers() {
+  const { bento: [bx, by, bz], bentoFingers: spots, bentoSunk } = HAUNTING
+  const fingers = createFingers(spots.length)
+  const long = FINGER.joints.reduce((sum, joint) => sum + joint, 0)
+  const [placed, along, side, back, root, aim] = [new Matrix4(), new Vector3(), new Vector3(), new Vector3(), new Vector3(), new Vector3()]
+  return {
+    object: fingers.object,
+    update(seconds: number, time: number, target: Vector3) {
+      const { rise, point } = TIMELINE.bentoFingers
+      for (const [i, { at: [x, z], lean, scale }] of spots.entries()) {
+        const out = smooth(rise + i * 0.13, rise + 0.28 + i * 0.13, seconds)
+        const pointing = i === 0 ? smooth(point, point + 0.16, seconds) : 0
+        root.set(bx + x, by, bz + z)
+        // 縁に掛かった指が、端から順に容器を叩く。指さす1本だけが、ぴたりと止まる
+        const tap = Math.max(0, Math.sin(time * 4.2 - i * 0.75)) ** 3 * Math.max(0, Math.sin(time * 0.7 + 1)) ** 0.5
+        along.set(lean[0], lean[1] + 0.3 * tap, lean[2]).normalize()
+        aim.copy(target).sub(root).normalize()
+        along.lerp(aim, pointing).normalize()
+        back.set(lean[0] * 0.4, 1, -0.5)
+        side.crossVectors(back, along).normalize()
+        back.crossVectors(along, side)
+        root.addScaledVector(along, -bentoSunk - (1 - out) * long * scale)
+        placed.makeBasis(side, back, along).scale(aim.setScalar(out > 0 ? scale : 0)).setPosition(root)
+        const curl = 0.66 - 0.3 * tap + 0.05 * Math.sin(time * 1.3 + i * 1.8)
+        fingers.set(i, placed, curl * (1 - pointing) + 0.04 * pointing)
+      }
+      fingers.commit()
+    },
+  }
+}
+
+/** ANM-81: 光るたびに透けて、中に立つ骨の見える左の壁。 */
+function createBoneWall() {
+  const bones = createWallBones()
+  const mesh = new Mesh(new PlaneGeometry(...bones.size), bones.material)
+  const [y, z] = HAUNTING.bonesAt
+  mesh.position.set(-ROOM.width / 2 + HAUNTING.bonesLift, y, z)
+  mesh.rotation.y = Math.PI / 2
+  mesh.raycast = () => {}
+  return {
+    mesh,
+    update(age: number): number {
+      const { index, level } = xrayFlash(age)
+      // 初めは、背を向けた姿からこちらへ向き直る。その後は、光るたびに姿が変わる
+      const stance = index < 3 ? index : (index * 2) % 3
+      bones.set({ stance, level, drift: index < 3 ? 0 : 0.12 * Math.sin(index * 2.3) })
+      return level
+    },
+  }
+}
+
+/** ANM-83: 右のスピーカーの低音の皿が変わった、洗濯機の窓。水の中を、顔が回る。 */
+function createSpeakerDrum(library: SurfaceLibrary) {
+  const object = new Group()
+  const { drumAt, drumScale, drumLit } = HAUNTING
+  const load = createDrumLoad(library, drumLit, 0.76)
+  load.object.scale.set(...drumScale)
+  const metal = new MeshStandardNodeMaterial({ color: 0x8b9092, roughness: 0.3, metalness: 0.5 })
+  addMesh(object, turned([[0.095, -0.05], [0.095, 0.002], [0.09, 0.009], [0.073, 0.009], [0.0645, 0.001], [0.0645, -0.006]], 48).rotateX(Math.PI / 2), metal)
+  const glass = new MeshStandardNodeMaterial({ color: 0x9fb4c0, roughness: 0.06, transparent: true, opacity: 0.14, depthWrite: false })
+  const pane = addMesh(object, new SphereGeometry(0.0655, 36, 12, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.2, 1).rotateX(Math.PI / 2), glass)
+  pane.renderOrder = 2
+  object.add(load.object)
+  object.position.set(...drumAt)
+  object.traverse((part) => {
+    part.castShadow = false
+    part.raycast = () => {}
+  })
+  return {
+    object,
+    update(age: number, time: number, target: Vector3) {
+      const { fill, stare } = TIMELINE.speakerDrum
+      const press = drumStare(age)
+      // 顔がこちらを見る間だけ、回るのが止まる
+      const turn = time * 0.6
+      object.scale.setScalar(smooth(fill - 0.35, fill, age))
+      load.set({
+        turn: press > 0.98 ? 0 : turn,
+        slosh: 1 - 0.8 * press,
+        face: {
+          press,
+          blink: Math.max(1 - 1.4 * smooth(stare - 0.1, stare + 0.05, age), smooth(0.985, 0.998, Math.sin(time * 1.3))),
+          gaze: clamp((target.x - drumAt[0]) * -0.5),
+          mouth: 0.1 + 0.6 * press * Math.abs(Math.sin(time * 2.9)) ** 1.5,
+          tilt: 0.12 + 0.03 * Math.sin(time),
+        },
+      })
+    },
+  }
+}
+
+/** ANM-80: 自室の曇った窓。「ついた」と書かれ、その下に手のひらの跡が残る。 */
+function createOwnFog(): FogGlass {
+  const { width, height } = WINDOW
+  // 左の半分は、カーテンに隠れる
+  const size = 0.18
+  const letters = [...'ついた'].map((char, row) => ({ char, size, at: [0.28, 0.05 + row * size * 1.06] as const }))
+  const glass = createFogGlass([width, height], { letters, palm: { at: [0.38, 0.755], size: 0.21, turn: 0.1 } }, [...HAUNTING.fogTone], 81)
+  glass.mesh.position.set(WINDOW.x, WINDOW.y, ROOM.backZ + 0.012)
+  return glass
+}
+
+/** ANM-86: ひとりでに閉まるカーテン。裏の、窓との隙間には誰も入れないのに、人の形が押してくる。 */
+function createOwnCurtain(surfaces: RoomSurfaces) {
+  const { left, size: [w, h], top, drop, scale, tint } = HAUNTING.curtain
+  const { map } = surfaces.cloth(tint, true)
+  const drape = createDrapedFigure({
+    size: [w, h],
+    segments: [150, 130],
+    drop,
+    scale,
+    folds: (p) => sin(p.x.mul(58).add(sin(p.y.mul(2.2)).mul(0.7))).mul(p.y.negate().mul(0.007).add(0.012)),
+    taut: 0.88,
+    tint,
+    ...(map && { weave: { map, tile: TILE.cloth, level: 1 } }),
+    matte: true,
+  })
+  drape.mesh.castShadow = false
+  return {
+    mesh: drape.mesh,
+    update(age: number, time: number) {
+      const { slide, drawn, press, open, away } = TIMELINE.curtain
+      const { curtainRemain } = ESCALATION
+      const rest = smooth(away + 0.4, away + 2.4, age)
+      const stretch = 0.12 + (1 - 0.12 - (1 - curtainRemain) * rest) * smooth(slide, drawn, age) ** 1.3
+      drape.mesh.position.set(left + (w * stretch) / 2, top, ROOM.backZ + 0.084)
+      drape.set({
+        press: smooth(press, press + 0.8, age) * (1 - 0.3 * rest + 0.06 * Math.sin(time * 1.9)),
+        // 全幅では真ん中に、寄った後は、残った布の中に収まる
+        at: -0.015 * (1 - rest) + 0.02 * Math.sin(time * 0.31) * rest,
+        mouth: smooth(open, open + 0.25, age) * (1 - rest) * (0.8 + 0.2 * Math.sin(time * 5)),
+        shade: 0,
+        stretch,
+      })
+    },
+  }
 }
 
 /** at の時刻ごとに1段ずつ広がる、ひびの進み（0〜1） */
@@ -225,6 +543,26 @@ export function createHaunting(
   scene.add(shelfFace.object)
   const footprints = createWetFootprints()
   scene.add(footprints.mesh)
+  const wallHands = createWallHands(surfaces)
+  scene.add(wallHands.object)
+  const rollingEyes = createRollingEyes()
+  const lockArm = createLockArm()
+  scene.add(rollingEyes.mesh, lockArm.object)
+  const bentoFingers = createBentoFingers()
+  const ownFog = createOwnFog()
+  const boneWall = createBoneWall()
+  const speakerDrum = createSpeakerDrum(library)
+  scene.add(bentoFingers.object, ownFog.mesh, boneWall.mesh, speakerDrum.object)
+  // 普段は消えている、玄関脇のインターホン
+  const intercom = createIntercom()
+  intercom.object.position.set(HAUNTING.intercomAt[0], HAUNTING.intercomAt[1], ROOM.frontZ)
+  intercom.object.rotation.y = Math.PI
+  intercom.object.traverse((part) => {
+    part.castShadow = false
+    part.raycast = () => {}
+  })
+  const ownCurtain = createOwnCurtain(surfaces)
+  scene.add(intercom.object, ownCurtain.mesh)
   // 玄関から入ってくる男。外部モデルが無いときは、窓の侵入者が代わりに入ってくる
   const doorIntruder = createDoorIntruder()
   // 画面を覆うほど迫るため、背後の部屋を計算せずに済むよう先に描く
@@ -243,7 +581,7 @@ export function createHaunting(
   // ANM-10 と同じ、造作のない白い人影
   const pale = createFacelessFigure(library)
   scene.add(intruder.object, shadow, glare, visitor.object, pale.object)
-  const fatalScenes = createFatalScenes(scene, library, glare, surfaces, windowBreak)
+  const fatalScenes = createFatalScenes(scene, library, glare, surfaces, windowBreak, screen)
 
   const face = new Vector3()
   const bite = new Vector3()
@@ -340,7 +678,8 @@ export function createHaunting(
   // TV の裏の壁から滲み出し、下へ垂れる黒い染み
   const noiseAt = createNoiseVolume()
   const spread = uniform(0)
-  const at = uv()
+  // 壁の上の位置（0〜1）。壁から浮いた手にも、同じ染みがつながる
+  const at = positionWorld.xy.div(vec2(ROOM.width, ROOM.height)).add(vec2(0.5, 0))
   // 所々の細い筋だけ、模様を下へずらして、垂れた跡にする
   const run = smoothstep(0.12, 0.62, noiseAt(vec3(at.x.mul(38), at.y.mul(0.5), 7), 2)).mul(spread.mul(0.17).add(0.03))
   const blot = noiseAt(vec3(at.x.mul(5), at.y.add(run).mul(1.6), 3), 5).mul(0.5).add(0.5)
@@ -358,6 +697,7 @@ export function createHaunting(
   const stain = new Mesh(new PlaneGeometry(ROOM.width, ROOM.height), stainMaterial)
   stain.position.set(0, ROOM.height / 2, ROOM.backZ + 0.005)
   scene.add(stain)
+  wallHands.soak(stainMaterial)
 
   // 天井から落ちる水滴と、床に広がる黒い水溜まり。TV へのクリックは遮らない
   const [leakX, leakZ] = HAUNTING.leakAt
@@ -497,6 +837,110 @@ export function createHaunting(
       }
       footprints.mesh.visible = atmosphere.footprints !== null && atmosphere.crash === null
       if (atmosphere.footprints !== null) footprints.setCount(footprintCount(atmosphere.footprints))
+      // 壁が壊れる間と、壁の幻覚が覆う間は、壁紙ごと差し替わっている
+      wallHands.object.visible = atmosphere.wallHands !== null && atmosphere.crash === null && atmosphere.staged?.ending !== 'wallEyes'
+      if (atmosphere.wallHands !== null) {
+        const { push, away } = TIMELINE.wallHands
+        wallHands.update(atmosphere.wallHands - push)
+        // 灯は1つしかないので、枕元や棚の顔が既に照らされていれば、譲る
+        const watching = smooth(push, push + 0.8, atmosphere.wallHands) * (1 - smooth(away, away + 1, atmosphere.wallHands))
+        if (wallHands.object.visible && breakIn === null && approach === null && (watching > 0 || glare.intensity === 0)) {
+          const [seen, left] = HAUNTING.wallHandGlare
+          glare.intensity = left + (seen - left) * watching
+          glare.position.set(...HAUNTING.wallHandLight)
+        }
+      }
+
+      rollingEyes.mesh.visible = atmosphere.eyeballs !== null && atmosphere.crash === null
+      if (atmosphere.eyeballs !== null) {
+        const { look, away } = TIMELINE.eyeballs
+        rollingEyes.update(atmosphere.eyeballs, elapsedSeconds, camera.position)
+        const watching = smooth(look, look + 0.5, atmosphere.eyeballs) * (1 - smooth(away, away + 1, atmosphere.eyeballs))
+        if (rollingEyes.mesh.visible && breakIn === null && approach === null && (watching > 0 || glare.intensity === 0)) {
+          const [seen, left] = HAUNTING.eyeGlare
+          glare.intensity = left + (seen - left) * watching
+          glare.position.set(...HAUNTING.eyeLight)
+        }
+      }
+      lockArm.object.visible = atmosphere.slotArm !== null
+      if (atmosphere.slotArm !== null) lockArm.update(atmosphere.slotArm, elapsedSeconds)
+
+      // 物が飛び散った後は、弁当も元の場所にない
+      const { bentoFingers: stirred, foggedWindow: fogged } = atmosphere
+      bentoFingers.object.visible = stirred !== null && atmosphere.wreck === null && atmosphere.crash === null
+      if (stirred !== null && bentoFingers.object.visible) {
+        const { look, away } = TIMELINE.bentoFingers
+        bentoFingers.update(stirred, elapsedSeconds, camera.position)
+        const watching = smooth(look, look + 0.5, stirred) * (1 - smooth(away, away + 1, stirred))
+        if (breakIn === null && approach === null && (watching > 0 || glare.intensity === 0)) {
+          const [seen, left] = HAUNTING.bentoGlare
+          glare.intensity = left + (seen - left) * watching
+          glare.position.set(...HAUNTING.bentoLight)
+        }
+      }
+      // 窓に何かが現れる結末では、曇りを消して、そちらを見せる
+      const windowTaken = breakIn !== null || peeper !== null || paleFace !== null || atmosphere.crash !== null || atmosphere.staged?.ending === 'skyEye' || atmosphere.staged?.ending === 'airRaid'
+      ownFog.mesh.visible = fogged !== null && !windowTaken
+      if (fogged !== null) {
+        const { breath, write, written, slam } = TIMELINE.foggedWindow
+        const drawn = 0.74 * clamp01((fogged - write) / (written - write))
+        ownFog.set(smooth(breath, breath + 1.1, fogged), fogged < slam ? drawn : 0.8 + 0.2 * clamp01((fogged - slam) / 7))
+      }
+
+      // 壁の幻覚は、左の壁も覆う
+      const { xrayWall, speakerDrum: drummed } = atmosphere
+      boneWall.mesh.visible = xrayWall !== null && atmosphere.staged?.ending !== 'wallEyes'
+      if (xrayWall !== null) {
+        const level = boneWall.update(xrayWall)
+        if (boneWall.mesh.visible && level > 0 && breakIn === null && approach === null && atmosphere.staged === null) {
+          const [y, z] = HAUNTING.bonesAt
+          glare.intensity = Math.max(glare.intensity * (1 - level), HAUNTING.bonesGlare * level)
+          glare.position.set(-ROOM.width / 2 + 0.45, y + 0.2, z)
+        }
+      }
+      speakerDrum.object.visible = drummed !== null && atmosphere.crash === null
+      if (drummed !== null) {
+        const { look, away } = TIMELINE.speakerDrum
+        speakerDrum.update(drummed, elapsedSeconds, camera.position)
+        const watching = smooth(look, look + 0.5, drummed) * (1 - smooth(away, away + 1, drummed))
+        if (speakerDrum.object.visible && breakIn === null && approach === null && (watching > 0 || glare.intensity === 0)) {
+          const [seen, left] = HAUNTING.drumGlare
+          const [x, y, z] = HAUNTING.drumAt
+          glare.intensity = left + (seen - left) * watching
+          glare.position.set(x - 0.15, y + 0.25, z + 0.5)
+        }
+      }
+
+      const { intercom: ringing, curtain: drawnSince } = atmosphere
+      // 曇った窓が後から現れたときは、そちらを見せる
+      ownCurtain.mesh.visible = drawnSince !== null && !windowTaken && (fogged === null || drawnSince < fogged)
+      if (drawnSince !== null) {
+        const { look, away } = TIMELINE.curtain
+        ownCurtain.update(drawnSince, elapsedSeconds)
+        const watching = smooth(look, look + 0.5, drawnSince) * (1 - smooth(away, away + 1, drawnSince))
+        if (ownCurtain.mesh.visible && approach === null && (watching > 0 || glare.intensity === 0)) {
+          const [seen, left] = HAUNTING.curtainGlare
+          glare.intensity = left + (seen - left) * watching
+          glare.position.set(WINDOW.x - 0.42, 1.35, ROOM.backZ + 0.42)
+        }
+      }
+      if (ringing === null) intercom.set({ lit: 0, near: null, mouth: 0, eyes: 0, noise: 0, seconds: 0 })
+      else {
+        const { lit, steps, open, away } = TIMELINE.intercom
+        const { index, since } = intercomCall(ringing)
+        const first = index === 0
+        const passed = first ? steps.filter((at) => ringing >= at).length : 3
+        const jitter = first ? Math.max(...steps.map((at) => Math.exp(-(((ringing - at) / 0.09) ** 2)))) : 0.25 * smooth(0.97, 1, Math.sin(elapsedSeconds * 9))
+        const on = first ? smooth(lit, lit + 0.12, ringing) * (1 - smooth(away + 1.4, away + 1.6, ringing)) : smooth(0.2, 0.32, since) * (1 - smooth(ESCALATION.intercomLit, ESCALATION.intercomLit + 0.15, since))
+        intercom.set({
+          lit: on * (jitter > 0.85 ? 0.3 : 1),
+          near: [0.28, 0.6, 0.84, 1][passed],
+          mouth: (first ? smooth(open, open + 0.4, ringing) : 0.35) * (0.8 + 0.2 * Math.sin(elapsedSeconds * 8)),
+          eyes: 0.95 - 0.95 * smooth(0.985, 0.998, Math.sin(elapsedSeconds * 1.7)),
+          noise: 0.1 + 0.9 * jitter,
+          seconds: elapsedSeconds,
+        })
+      }
 
       if (paleFace === null) setPresent(pale.object, false)
       else updatePaleFace(paleFace, elapsedSeconds, Math.min(atmosphere.ambient * 2, 1))

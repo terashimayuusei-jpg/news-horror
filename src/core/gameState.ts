@@ -197,6 +197,8 @@ export interface GameState {
   broadcastSeconds: number
   slotIndex: number
   program: Slot[]
+  /** 次に流す番組。放送が終わるかゲームオーバーになったら先に組み、待つ間に映像を準備する。それまでは null */
+  upcoming: Slot[] | null
   /** 正しく指摘した数 */
   corrects: number
   /** 放置した異変の数 */
@@ -486,6 +488,7 @@ function createState(day = 0, checkpoint: Checkpoint = NEW_GAME): GameState {
     broadcastSeconds: 0,
     slotIndex: 0,
     program: createProgram(day, checkpoint.aired),
+    upcoming: null,
     corrects: checkpoint.corrects,
     missed: checkpoint.missed,
     mistakes: 0,
@@ -596,16 +599,19 @@ export function createGame({ onEvent, onFound, log, isReady }: GameOptions): Gam
 
   const isLastDay = (): boolean => state.day + 1 >= GAME.days
 
+  /** その日までに流れた物。翌日の番組からは外す */
+  const airedByNow = (): string[] => [...state.checkpoint.aired, ...idsOf(state.program)]
+
   /** 眠って翌日へ進む。被害と記録は持ち越し、古い侵食から順に収まる。 */
   const nextDay = (): void => {
-    const { corrects, missed, mistakes, damage, program, checkpoint } = state
+    const { corrects, missed, mistakes, damage, checkpoint } = state
     startDay(state.day + 1, {
       corrects,
       missed,
       mistakes: checkpoint.mistakes + mistakes,
       damage: { scars: damage.scars, haunts: damage.haunts.slice(GAME.erosionHealedPerNight) },
-      aired: [...checkpoint.aired, ...idsOf(program)],
-    })
+      aired: airedByNow(),
+    }, state.upcoming ?? undefined)
   }
 
   const die = (ending: Ending): void => {
@@ -617,6 +623,7 @@ export function createGame({ onEvent, onFound, log, isReady }: GameOptions): Gam
 
   const finish = (): void => {
     enter('finished')
+    if (!isLastDay()) state.upcoming = createProgram(state.day + 1, airedByNow())
     onEvent('finished')
     log(`${state.day + 1}日目 全枠終了: 生存`)
   }
@@ -737,7 +744,7 @@ export function createGame({ onEvent, onFound, log, isReady }: GameOptions): Gam
       startDay(0, undefined, state.phase === 'title' ? state.program : undefined)
     },
     retryDay() {
-      startDay(state.day, state.checkpoint)
+      startDay(state.day, state.checkpoint, state.upcoming ?? undefined)
     },
     update(deltaSeconds) {
       state.phaseSeconds += deltaSeconds
@@ -770,7 +777,10 @@ export function createGame({ onEvent, onFound, log, isReady }: GameOptions): Gam
       } else if (phase === 'resolved' && phaseSeconds >= GAME.resolvedSeconds) enter('airing')
       else if (phase === 'missed' && phaseSeconds >= GAME.missedSeconds) nextSlot()
       else if (phase === 'blue' && phaseSeconds >= TIMELINE.blueScreen.end) enter('airing')
-      else if (phase === 'dying' && state.ending && phaseSeconds >= TIMELINE[state.ending].end) enter('gameover')
+      else if (phase === 'dying' && state.ending && phaseSeconds >= TIMELINE[state.ending].end) {
+        enter('gameover')
+        state.upcoming = createProgram(state.day, state.checkpoint.aired)
+      }
       else if (phase === 'daybreak' && phaseSeconds >= TIMELINE.daybreak.end) airSlot()
       else if (phase === 'sleeping' && phaseSeconds >= TIMELINE.sleep.end) {
         if (isLastDay()) enter('cleared')

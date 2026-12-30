@@ -51,6 +51,11 @@ export interface WorldOutcome {
  * poltergeist: 部屋の物が浮いて飛び散り、荒れたまま残る / mewing: 玄関の外で、人の声が猫のように鳴き続ける
  * cabbage: ベッドの枕に、人の顔を包んだ白菜が載り、こちらを見ている
  * shelfFace: テレビ台の棚の奥に顔があり、目でこちらを追う / footprints: 濡れた素足の跡が、壁から天井へ登っていく
+ * wallHands: 奥の壁紙を、内側から手のひらが押し続ける / eyeballs: テレビ台と床に目玉が転がり、こちらを見て、1つずつ増える
+ * slotArm: 玄関の郵便受けから腕が伸びて、内側の鍵を探し、蓋が鳴り続ける
+ * bentoFingers: 食べかけの弁当の中で、焼けた指が動き、1本がこちらを指す / foggedWindow: 窓が曇って「ついた」と書かれ、手のひらの跡が残る
+ * xrayWall: 左の壁が一瞬ずつ透け、中に立つ骨が見える / speakerDrum: 右のスピーカーの丸い所が洗濯機の窓になり、中で顔が回る
+ * intercom: 玄関脇のインターホンが鳴り、画面の顔が近づく。その後も鳴り続ける / curtain: カーテンがひとりでに閉まり、裏から人の形が押す
  */
 export type HauntId =
   | 'redDarkness'
@@ -68,6 +73,15 @@ export type HauntId =
   | 'cabbage'
   | 'shelfFace'
   | 'footprints'
+  | 'wallHands'
+  | 'eyeballs'
+  | 'slotArm'
+  | 'bentoFingers'
+  | 'foggedWindow'
+  | 'xrayWall'
+  | 'speakerDrum'
+  | 'intercom'
+  | 'curtain'
 
 export interface ErodeOutcome {
   kind: 'player_erode'
@@ -86,6 +100,11 @@ export interface ErodeOutcome {
  * lastTrain: 踏切の音とともに、電車が奥の壁を突き破る / ceilingShade: 逆さの影が天井を歩いて近づき、天地が入れ替わる
  * roomFire: ドアの外で火を点けられ、炎と煙に巻かれる
  * sealedFace: 自分の口とまぶたが、皮膚で塞がっていく / drainHair: 天井から濡れた髪が垂れ、顔に巻きついて引き上げられる
+ * mannequins: 明かりが瞬くたびに、暗い部屋のマネキンが増え、囲まれて、上から覗き込まれる
+ * flatline: 自分の脈の線がテレビから壁へ走り出し、次第に遅くなって、平らになる
+ * skyEye: 窓の外が真っ暗になり、窓いっぱいの目が開く。目が合うとガラスが割れ、開いた瞳孔に飲み込まれる
+ * resuscitation: 胸が止まって床に倒れ、覗き込む人形たちに胸を押され、樹脂の口で息を塞がれる
+ * cupboard: 体が音を立てて畳まれ、気づくと戸棚の中にいる。隣で畳まれている人が、手を伸ばして戸を閉める
  * airRaid: 窓の外へ光が次々に落ち、最後の1つがこの部屋へ来る（異変ではなく、三日目の最後の緊急ニュースの結末）
  *
  * 異変1つに結末1つ。同じ結末を、別の異変で使い回さない。
@@ -100,7 +119,7 @@ export type FatalEnding =
   | StagedEnding
 
 /** 専用の見せ場を fatalScenes.ts が描く結末 */
-export type StagedEnding = 'wallEyes' | 'signWorker' | 'lastTrain' | 'ceilingShade' | 'roomFire' | 'sealedFace' | 'drainHair' | 'airRaid'
+export type StagedEnding = 'wallEyes' | 'signWorker' | 'lastTrain' | 'ceilingShade' | 'roomFire' | 'sealedFace' | 'drainHair' | 'mannequins' | 'flatline' | 'skyEye' | 'resuscitation' | 'cupboard' | 'airRaid'
 
 export interface FatalOutcome {
   kind: 'player_fatal'
@@ -1207,6 +1226,219 @@ export const ANOMALIES: readonly Anomaly[] = [
       kind: 'player_fatal',
       message: '天井で、水の滴る音がする。……濡れた髪が、垂れてきた。',
       ending: 'drainHair',
+    },
+  },
+  {
+    id: 'ANM-72',
+    name: '容器の内側から押す手',
+    difficulty: 'medium',
+    target: 'video',
+    prop: true,
+    effect: 'tankHands',
+    fits: at('fuelStation'),
+    outcome: {
+      kind: 'player_erode',
+      message: '壁紙が、膨らんでいる。……内側から、手のひらが押している。',
+      haunt: 'wallHands',
+    },
+  },
+  {
+    id: 'ANM-73',
+    name: '台を降りて来るマネキン',
+    difficulty: 'medium',
+    target: 'video',
+    prop: true,
+    effect: 'mannequin',
+    fits: at('saleFloor'),
+    outcome: {
+      kind: 'player_fatal',
+      message: '部屋の隅で、硬い足音がした。……明かりが、瞬き始める。',
+      ending: 'mannequins',
+    },
+  },
+  {
+    id: 'ANM-74',
+    name: '群れが空に作る顔',
+    difficulty: 'medium',
+    target: 'video',
+    prop: true,
+    effect: 'flockFace',
+    fits: at('waterside'),
+    outcome: {
+      kind: 'world',
+      omen: 'dark',
+      message: '無数の羽音が、窓の外を覆っていく。……街の明かりが、見えなくなった。',
+      region: '西区',
+      bulletin: '西区の上空を鳥の大群が覆う 日照なし 住民の安否不明',
+      report: '空を覆った群れが、顔の形のまま動かない。',
+    },
+  },
+  {
+    id: 'ANM-75',
+    name: '抽選器から出る目玉',
+    difficulty: 'easy',
+    target: 'video',
+    prop: true,
+    effect: 'lotteryEyes',
+    fits: at('lotteryHall'),
+    outcome: {
+      kind: 'player_erode',
+      message: 'テレビの裏で、何かが転がる音がする。……目玉が、一斉にこちらを向いた。',
+      haunt: 'eyeballs',
+    },
+  },
+  {
+    id: 'ANM-76',
+    name: '郵便受けから伸びる腕',
+    difficulty: 'easy',
+    target: 'video',
+    prop: true,
+    effect: 'slotArms',
+    fits: at('corridor'),
+    outcome: {
+      kind: 'player_erode',
+      message: '玄関の郵便受けが、開く音がした。……腕が、内側の鍵を探している。',
+      haunt: 'slotArm',
+    },
+  },
+  {
+    id: 'ANM-77',
+    name: '値動きの線に混じる脈',
+    difficulty: 'medium',
+    target: 'video',
+    prop: true,
+    effect: 'pulseChart',
+    fits: at('exchange'),
+    outcome: {
+      kind: 'player_fatal',
+      message: 'テレビの線が、自分の胸の音と、同じ速さで跳ねている。……遅くなっていく。',
+      ending: 'flatline',
+    },
+  },
+  {
+    id: 'ANM-78',
+    name: '空に開く目',
+    difficulty: 'easy',
+    target: 'video',
+    prop: true,
+    effect: 'skyEye',
+    fits: at('starDome'),
+    outcome: {
+      kind: 'player_fatal',
+      message: '窓の外が、急に真っ暗になった。……夜空が、まばたきをした。',
+      ending: 'skyEye',
+    },
+  },
+  {
+    id: 'ANM-79',
+    name: '串に刺さった指',
+    difficulty: 'medium',
+    target: 'video',
+    prop: true,
+    effect: 'fingerSkewers',
+    fits: at('grillBar'),
+    outcome: {
+      kind: 'player_erode',
+      message: '食べかけの弁当が、内側から持ち上がった。……指が、こちらを指している。',
+      haunt: 'bentoFingers',
+    },
+  },
+  {
+    id: 'ANM-80',
+    name: '曇った窓に書かれる字',
+    difficulty: 'medium',
+    target: 'video',
+    prop: true,
+    effect: 'fogWriting',
+    fits: at('livingRoom'),
+    outcome: {
+      kind: 'player_erode',
+      message: '部屋の窓が、曇っていく。……誰もいないのに、指の跡が動いている。',
+      haunt: 'foggedWindow',
+    },
+  },
+  {
+    id: 'ANM-81',
+    name: '胸の中から掴む手',
+    difficulty: 'medium',
+    target: 'video',
+    prop: true,
+    effect: 'chestFilm',
+    fits: at('clinic'),
+    outcome: {
+      kind: 'player_erode',
+      message: '壁の中で、低い音が唸った。……光るたびに、骨が立っている。',
+      haunt: 'xrayWall',
+    },
+  },
+  {
+    id: 'ANM-82',
+    name: '息をする訓練人形',
+    difficulty: 'medium',
+    target: 'video',
+    prop: true,
+    effect: 'breathingDummy',
+    fits: at('gymnasium'),
+    outcome: {
+      kind: 'player_fatal',
+      message: '胸が、急に動かなくなった。……誰かが、床を歩いてくる。',
+      ending: 'resuscitation',
+    },
+  },
+  {
+    id: 'ANM-83',
+    name: '洗濯槽で回る顔',
+    difficulty: 'easy',
+    target: 'video',
+    prop: true,
+    effect: 'drumFace',
+    fits: at('washroom'),
+    outcome: {
+      kind: 'player_erode',
+      message: 'スピーカーの中で、水の音がする。……丸い窓に、顔が映った。',
+      haunt: 'speakerDrum',
+    },
+  },
+  {
+    id: 'ANM-84',
+    name: '戸棚に畳まれた人',
+    difficulty: 'easy',
+    target: 'video',
+    prop: true,
+    effect: 'foldedMan',
+    fits: at('kitchen'),
+    outcome: {
+      kind: 'player_fatal',
+      message: '骨の鳴る音がする。……自分の、体からだ。',
+      ending: 'cupboard',
+    },
+  },
+  {
+    id: 'ANM-85',
+    name: '画面へ近づいてくる客',
+    difficulty: 'medium',
+    target: 'video',
+    prop: true,
+    effect: 'intercomFace',
+    fits: at('keyShop'),
+    outcome: {
+      kind: 'player_erode',
+      message: 'インターホンが鳴った。……画面に、うちの玄関が映っている。',
+      haunt: 'intercom',
+    },
+  },
+  {
+    id: 'ANM-86',
+    name: 'シーツに浮く人の形',
+    difficulty: 'medium',
+    target: 'video',
+    prop: true,
+    effect: 'sheetFigure',
+    fits: at('rooftop'),
+    outcome: {
+      kind: 'player_erode',
+      message: 'カーテンが、ひとりでに閉まっていく。……裏に、誰かがいる。',
+      haunt: 'curtain',
     },
   },
 ]

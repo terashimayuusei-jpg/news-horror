@@ -48,6 +48,11 @@ const ENDING_TEXT: Record<Ending, string> = {
   roomFire: 'グラフの棒が、1件ぶん伸びた。',
   sealedFace: '目も口もない顔が、もう一つ増えた。',
   drainHair: '管の中で凍っていたのは、水ではなかった。',
+  mannequins: 'この部屋で動かないのは、もう自分だけだった。',
+  flatline: '平らな線だけが、朝まで壁に残っていた。',
+  skyEye: '観測されていたのは、この部屋のほうだった。',
+  resuscitation: '訓練は続いている。次の人形は、よくできているそうだ。',
+  cupboard: '戸棚の奥には、もう一人ぶんの場所が空けてあった。',
   airRaid: '最後まで、テレビを消せなかった。',
 }
 

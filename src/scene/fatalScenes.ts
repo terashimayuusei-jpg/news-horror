@@ -1,7 +1,10 @@
 import {
   AdditiveBlending,
+  BufferGeometry,
   type Camera,
+  Float32BufferAttribute,
   Group,
+  Matrix4,
   Mesh,
   MeshBasicNodeMaterial,
   type Object3D,
@@ -11,24 +14,30 @@ import {
   type Texture,
   Vector3,
 } from 'three/webgpu'
-import { color, mix, mx_fractal_noise_float, mx_noise_float, screenUV, sin, smoothstep, uniform, uv, vec2, vec3 } from 'three/tsl'
+import { color, mix, mx_fractal_noise_float, mx_noise_float, positionLocal, screenUV, sin, smoothstep, uniform, uv, vec2, vec3 } from 'three/tsl'
 import type { StagedEnding } from '../anomaly/anomalies.ts'
-import { type Atmosphere, TIMELINE } from '../anomaly/escalation.ts'
+import { type Atmosphere, compressionAt, TIMELINE } from '../anomaly/escalation.ts'
 import { ANOMALY_TIMING } from '../broadcast/broadcastConfig.ts'
-import { addMesh, clamp01, smooth, type SurfaceLibrary } from '../broadcast/kit.ts'
+import { addMesh, clamp01, mergeStatic, smooth, type SurfaceLibrary } from '../broadcast/kit.ts'
 import { createSignWorker, type SignWorkerModel } from '../broadcast/models/characters.ts'
+import { distanceToLine, pulseBeats, pulseWave } from '../broadcast/models/pulse.ts'
 import { createExcavatorArm } from '../broadcast/models/excavator.ts'
+import { createFoldedMan } from '../broadcast/models/foldedMan.ts'
+import { createMannequin, type Mannequin } from '../broadcast/models/mannequin.ts'
 import { createLongHair } from '../broadcast/models/longHair.ts'
 import { createPedestrian, TURNING_PEDESTRIAN } from '../broadcast/models/people.ts'
 import { createShade } from '../broadcast/models/props.ts'
+import { createSkyEye } from '../broadcast/models/skyEye.ts'
 import { createGhostTrain, TRAIN } from '../broadcast/models/train.ts'
+import { createTrainingDummy } from '../broadcast/models/trainingDummy.ts'
 import { createAirRaid } from './airRaid.ts'
 import { createFire, type Flame } from './fire.ts'
 import { createHallucination } from './hallucination.ts'
 import { createNoiseVolume, type NoiseVolume } from './noiseVolume.ts'
 import { createRandom } from '../broadcast/textures.ts'
-import { DOOR, ROOM } from './room.ts'
+import { DOOR, ROOM, WINDOW } from './room.ts'
 import type { RoomSurfaces } from './roomSurfaces.ts'
+import { roundedBox } from './shapes.ts'
 import type { WindowBreak } from './windowBreak.ts'
 import { createWallBreak } from './wallBreak.ts'
 
@@ -80,6 +89,77 @@ const STAGE = {
     wrapDepth: 0.13,
     wrapWidth: 0.115,
   },
+  mannequins: {
+    /** 明かりが戻るたびの立ち位置（X, Z）。最後の1回は、先頭の1体が目の前で身をかがめる */
+    places: [
+      [[0.98, -1.3]],
+      [[0.8, -1.02], [-0.86, -1.22], [0.12, -1.42]],
+      [[0.6, -0.62], [-0.62, -0.78], [0.06, -1.04], [1.2, -0.9], [-1.02, -1.32]],
+      [[0.03, -0.65], [0.72, -0.5], [-0.7, -0.54], [0.5, -1.12], [-0.42, -1.16]],
+    ],
+    /** 目の前の1体の、体の傾き・首の傾き。後者は、傾く前と後（ラジアン） */
+    lean: 0.4,
+    nod: [0.05, 0.42],
+    color: 0xc4cedc,
+    /** 目の前の1体が現れるまでと、現れた後に、正面を照らす強さ */
+    light: [0.75, 0.85],
+  },
+  flatline: {
+    /** 線の高さ（m）・跳ねる高さ・壁を走る速さ（m/秒） */
+    y: 0.98,
+    leap: 0.3,
+    speed: 2.1,
+    /** 線の太さと、周りの滲みの幅（m） */
+    width: 0.0065,
+    halo: 0.075,
+    color: 0x5cffa0,
+    dead: 0xff3a24,
+    light: [0.1, 0.62],
+  },
+  skyEye: {
+    /** 目を描く面の、窓からの奥行き（m）と、目頭から目尻までの半分の長さ（m） */
+    behind: 0.5,
+    half: 0.7,
+    /** 左の半分はカーテンに隠れるので、目を右へ寄せる（m） */
+    offset: 0.06,
+    color: 0xffd9b8,
+    light: 0.5,
+  },
+  resuscitation: {
+    /**
+     * 人形の首の位置（倒れた目の位置からの右・上・手前、m）・頭の上の向き・腕を下ろす角度。
+     * 左の1体が胸を押し、頭の側の1体が、最後に口元へ降りてくる
+     */
+    dummies: [
+      { at: [-0.3, 0.52, -0.42], up: [0.5, 0.75, -0.3], raise: 1.15 },
+      { at: [0.42, 0.5, -0.3], up: [-0.62, 0.7, -0.1], raise: 0.5 },
+      { at: [0.08, 0.6, 0.1], up: [0.05, 0.6, -0.8], raise: 0.3 },
+    ],
+    /** 現れる前に下がっている長さと、押し込む深さ（m） */
+    away: 0.55,
+    push: 0.05,
+    /** 口元へ降りてきた首の位置 */
+    seal: [0.01, 0.25, 0.1],
+    color: 0xaebfe0,
+    light: 0.95,
+    lightAt: [0.05, 0.02, -0.34],
+  },
+  cupboard: {
+    /** 目の位置を原点にした、戸棚の内側（m）。戸は手前（-Z）にあり、左右に開く */
+    left: -0.86,
+    right: 0.24,
+    top: 0.2,
+    bottom: -0.36,
+    doors: -0.33,
+    back: 0.6,
+    /** 目を覚ましたときの戸の開き（左・右、ラジアン） */
+    ajar: [1.15, 0.95],
+    /** 隣の人の位置（X, Z）と、こちらへ寄ってくる長さ */
+    man: [-0.44, 0.02],
+    approach: 0.075,
+    color: 0xa9bede,
+    light: 0.3,
+  },
 } as const
 
 /** ANM-55: 炎の位置（X, Y, Z）・幅と高さ・燃え始めるまでの秒数。玄関から部屋の奥へ回る。 */
@@ -104,6 +184,9 @@ const FLAMES: readonly Flame[] = [
   { at: [0.1, 0, -1.6], size: [0.9, 0.75], delay: 4.7 },
   { at: [-0.45, 0, -0.75], size: [0.6, 0.6], delay: 5.4 },
 ]
+
+/** 普段の目の位置（Y と Z） */
+const [EYE, EYE_Z] = [1.1, 0.55]
 
 const lerp = (from: number, to: number, t: number): number => from + (to - from) * t
 
@@ -406,12 +489,275 @@ function createDrainHairScene(): FatalScene {
   }
 }
 
+/** ANM-73: 明かりが途切れるたびに増え、囲み、最後は目の前で覗き込むマネキン。明るい間は、決して動かない。 */
+function createMannequinCrowd(library: SurfaceLibrary, glare: PointLight): FatalScene {
+  const line = TIMELINE.mannequins
+  const { places, lean, nod, color: tint, light } = STAGE.mannequins
+  const object = new Group()
+  const [tan, navy] = [{ coat: 0xb08a5c, trousers: 0x2c2e34, scarf: 0x7c2a30 }, { coat: 0x2e3c54, trousers: 0x4a4a4c, scarf: null }].map((look) => createMannequin(library, look))
+  const crowd: readonly Mannequin[] = [tan, navy, tan.copy(), navy.copy(), tan.copy()]
+  for (const { object: figure } of crowd) object.add(figure)
+  return {
+    object,
+    update(t, _time, camera) {
+      const reached = line.near.filter((at) => t >= at).length
+      object.visible = reached > 0 && !line.near.some((at) => t > at - line.flicker && t < at)
+      glare.intensity = 0
+      if (!object.visible) return
+      const spots = places[reached - 1]
+      const closing = reached === places.length
+      const { x: eyeX, z: eyeZ } = camera.position
+      for (const [i, { object: figure, setPose }] of crowd.entries()) {
+        const spot = spots.at(i)
+        figure.visible = i < spots.length && spot !== undefined
+        if (!spot) continue
+        const [x, z] = spot
+        const over = closing && i === 0
+        figure.position.set(x, 0, z)
+        figure.rotation.set(over ? lean : 0.02 * reached, Math.atan2(eyeX - x, eyeZ - z), over ? 0 : (i % 2 === 0 ? 0.03 : -0.04), 'YXZ')
+        // 近づくほど、腕が上がっている
+        const reach = clamp01((reached - 1) / 2) * (over ? 0.3 : 0.9 - i * 0.08)
+        setPose({
+          turn: 0,
+          tilt: over ? -lerp(nod[0], nod[1], smooth(line.nod[0], line.nod[1], t)) : -0.06 * reached,
+          raise: [0.1 + reach * 1.2, 0.16 + reach * 1.3],
+          bend: [0.25 - reach * 0.05, 0.4 - reach * 0.25],
+        })
+      }
+      glare.color.set(tint)
+      glare.intensity = light[closing ? 1 : 0]
+      glare.position.set(eyeX + (closing ? 0.24 : 0.4), closing ? 0.95 : 1.35, eyeZ - 0.12)
+    },
+  }
+}
+
+/**
+ * ANM-77: テレビから壁へ走り出す、自分の脈の線。
+ * 線は、目の位置から見て、テレビの面と奥の壁と左右の壁でつながって見える
+ */
+function createFlatline(glare: PointLight, screen: Mesh<PlaneGeometry>): FatalScene {
+  const line = TIMELINE.flatline
+  const { y, leap, speed, width, halo, color: tint, dead, light } = STAGE.flatline
+  const [now, reached] = [uniform(-1), uniform(0)]
+  const [along, height] = [uv().x, uv().y]
+  const heard = now.sub(along.div(speed))
+  const [gap, wave] = [0.004, pulseWave(line.pulse, heard)]
+  const slope = pulseWave(line.pulse, heard.add(gap)).sub(wave).mul(leap / (gap * speed))
+  const [away, around] = [1e3, 3].map((steepest) => distanceToLine(height, wave.mul(leap).add(y), slope, y, leap, steepest))
+  // 平らになった所から、色が変わっていく
+  const stopped = smoothstep(line.pulse.stop, line.pulse.stop + 0.25, heard)
+  const inked = smoothstep(reached, reached.sub(0.12), along.abs())
+  const trace = smoothstep(width, width * 0.35, away).mul(1.5).add(smoothstep(halo, 0, around).pow(2.5).mul(0.3))
+  const material = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending, fog: false })
+  material.colorNode = mix(color(tint), color(dead), stopped).mul(trace).mul(inked)
+
+  const object = new Group()
+  /** 四角い面。u は線に沿った位置、v は高さ。どちらも、テレビの面に揃えた値 */
+  const strip = (from: readonly [x: number, z: number, u: number], to: readonly [x: number, z: number, u: number], [low, high]: readonly [number, number], shrink: number): void => {
+    const position = [from, to].flatMap(([x, z]) => [[x, low, z], [x, high, z]]).flat()
+    const at = [from, to].flatMap(([, , u]) => [low, high].map((h) => [u, EYE + (h - EYE) * shrink])).flat()
+    const geometry = new BufferGeometry()
+    geometry.setAttribute('position', new Float32BufferAttribute(position, 3))
+    geometry.setAttribute('uv', new Float32BufferAttribute(at, 2))
+    geometry.setIndex([0, 2, 1, 1, 2, 3])
+    object.add(new Mesh(geometry, material))
+  }
+  const { x: middle, z: face, y: center } = screen.position
+  const [half, tall] = [screen.geometry.parameters.width / 2, screen.geometry.parameters.height / 2]
+  strip([middle - half, face + 0.003, -half], [middle + half, face + 0.003, half], [center - tall, center + tall], 1)
+  const [side, back] = [ROOM.width / 2 - 0.014, ROOM.backZ + 0.016]
+  const shrink = (EYE_Z - face) / (EYE_Z - back)
+  const corner = side * shrink
+  const walls = [0.35, 1.85] as const
+  strip([-side, back, -corner], [side, back, corner], walls, shrink)
+  const long = (ROOM.frontZ - back) * shrink
+  strip([-side, ROOM.frontZ, -corner - long], [-side, back, -corner], walls, shrink)
+  strip([side, back, corner], [side, ROOM.frontZ, corner + long], walls, shrink)
+
+  const beats = pulseBeats(line.pulse)
+  return {
+    object,
+    update(t) {
+      const since = t - line.onset
+      now.value = since
+      reached.value = half * smooth(0, 0.5, since) + 5 * smooth(line.spread, line.around, t) ** 1.5
+      const last = beats.filter((at) => at <= since).at(-1)
+      const beat = last === undefined ? 0 : Math.exp((last - since) * 6)
+      const [low, high] = light
+      glare.color.set(t < line.stop ? tint : dead)
+      glare.intensity = since < 0 ? 0 : low + (high - low) * beat
+      glare.position.set(0, 1.05, -1.35)
+    },
+  }
+}
+
+/** ANM-78: 窓の外を塞ぐ、大きな目。まぶたが開いて部屋の中を探し、目が合うとガラスを割って、瞳孔が開く。 */
+function createWindowEye(glare: PointLight, windowBreak: WindowBreak): FatalScene {
+  const line = TIMELINE.skyEye
+  const { behind, half, offset, color: tint, light } = STAGE.skyEye
+  const eye = createSkyEye()
+  const covered = uniform(0)
+  const material = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false })
+  material.colorNode = eye.over(positionLocal.xy.div(half), vec3(0.0025, 0.0015, 0.0015)).mul(0.62)
+  material.opacityNode = covered
+  const object = new Mesh(new PlaneGeometry(2, 2.2), material)
+  return {
+    object,
+    update(t, time, camera) {
+      covered.value = smooth(line.cover, line.cover + 0.7, t)
+      // どこから見ても、窓の見える所の真ん中に目がある
+      const { x, y, z } = camera.position
+      const middle = WINDOW.x + offset
+      const reach = (ROOM.backZ - behind - z) / (ROOM.backZ - z)
+      const press = smooth(line.dilate, line.blackout, t)
+      object.position.set(x + (middle - x) * reach, y + (WINDOW.y - y) * reach, ROOM.backZ - behind + press * (behind - 0.02))
+      const lids = 0.22 * smooth(line.open, line.open + 0.5, t) + 0.78 * smooth(line.wide - 0.35, line.wide, t)
+      const blink = Math.max(0, 1 - Math.abs(t - line.find + 0.35) / 0.12)
+      const found = smooth(line.find, line.find + 0.1, t)
+      // 部屋の隅を1つずつ見て、最後にこちらを見る
+      const spots = [[-0.75, 0.3], [0.7, -0.5], [-0.3, -0.7]] as const
+      const step = clamp01((t - line.wide + 0.1) / (line.find - line.wide - 0.2)) * spots.length
+      const k = Math.min(Math.floor(step), spots.length - 1)
+      const from = k === 0 ? [0, 0] : spots[k - 1]
+      const turn = smooth(0, 0.22, step - k)
+      const gaze = [0, 1].map((axis) => (from[axis] + (spots[k][axis] - from[axis]) * turn) * (1 - found))
+      eye.set({
+        open: lids * (1 - blink) * (1 + 0.25 * found),
+        gaze: [gaze[0], gaze[1]],
+        pupil: 0.5 - 0.34 * found + 0.015 * Math.sin(time * 9) * found + 0.85 * smooth(line.dilate, line.blackout - 0.5, t),
+      })
+      const cracks = line.cracks.reduce((sum, at, i) => sum + (0.25 + i * 0.08) * smooth(at, at + 0.1, t), 0)
+      windowBreak.update(cracks, t >= line.shatter ? t - line.shatter : null, 0.7)
+      glare.color.set(tint)
+      glare.intensity = light * lids * (1 - 0.8 * press)
+      glare.position.set(WINDOW.x - 0.16, WINDOW.y, ROOM.backZ + 0.35)
+    },
+  }
+}
+
+/** ANM-82: 倒れた自分を覗き込む、訓練人形たち。1体が胸を押し続け、最後の1体が、口元へ降りてくる。 */
+function createResuscitation(library: SurfaceLibrary, glare: PointLight): FatalScene {
+  const line = TIMELINE.resuscitation
+  const { dummies, away, push, seal, color: tint, light, lightAt } = STAGE.resuscitation
+  const object = new Group()
+  const crowd = dummies.map((spot) => ({ ...spot, dummy: createTrainingDummy(library) }))
+  for (const { dummy } of crowd) object.add(dummy.object)
+  const [seat, up, side, front, basis] = [new Vector3(), new Vector3(), new Vector3(), new Vector3(), new Matrix4()]
+  return {
+    object,
+    update(t, time, camera) {
+      const pressed = compressionAt(t)
+      const lowered = smooth(line.breath, line.sealed, t) ** 1.4
+      for (const [i, { dummy, at: [x, y, z], up: [ux, uy, uz], raise }] of crowd.entries()) {
+        const come = smooth(line.gather[i], line.gather[i] + 0.55, t)
+        dummy.object.visible = t >= line.gather[i]
+        if (!dummy.object.visible) continue
+        const [presses, breathes] = [i === 0, i === 2]
+        seat.set(x, y, z)
+        if (breathes) seat.lerp(side.set(seal[0], seal[1], seal[2]), lowered)
+        // 視界の外から、滑り込むように現れる
+        seat.addScaledVector(side.set(x, 0, z).normalize(), (1 - come) * away)
+        seat.y -= presses ? pressed * push : 0
+        seat.y += 0.006 * Math.sin(time * 1.1 + i * 2)
+        dummy.object.position.copy(camera.position).add(seat)
+        // 顔の中心を、倒れた目へ向ける。口元へ降りる1体は、真下を向く
+        front.copy(seat).negate().normalize()
+        up.set(ux, uy, uz).normalize()
+        if (breathes) front.lerp(side.set(0, -1, 0.05), lowered * 0.85).normalize()
+        side.crossVectors(up, front).normalize()
+        up.crossVectors(front, side)
+        dummy.object.quaternion.setFromRotationMatrix(basis.makeBasis(side, up, front))
+        const nod = presses ? 0.1 : 0.22 - 0.2 * (breathes ? lowered : 0)
+        dummy.setPose({
+          blink: Math.max(-0.25, smooth(0.985, 0.997, Math.sin(time * 1.21 + i * 2.1))),
+          gaze: [0, 0],
+          mouth: 0.22 + (breathes ? 0.62 * smooth(line.breath - 0.2, line.sealed - 0.4, t) : 0.06 * Math.sin(time * 1.7 + i)),
+          head: [0.05 * Math.sin(time * 0.7 + i), nod, [0.12, -0.2, 0.04][i] * come],
+          breath: 0,
+          raise: [raise + (presses ? pressed * 0.06 : 0), raise],
+          bend: [presses ? 0.02 : 0.5, presses ? 0.02 : 0.5],
+        })
+      }
+      glare.color.set(tint)
+      glare.intensity = light * smooth(line.fall, line.gather[0], t) * (1 - 0.35 * lowered)
+      glare.position.set(camera.position.x + lightAt[0], camera.position.y + lightAt[1], camera.position.z + lightAt[2])
+    },
+  }
+}
+
+/** ANM-84: 目を覚ますと、戸棚の中にいる。隣で畳まれていた人が、手を伸ばして、戸を閉める。 */
+function createCupboard(library: SurfaceLibrary, glare: PointLight): FatalScene {
+  const line = TIMELINE.cupboard
+  const { left, right, top, bottom, doors: front, back, ajar, man: [mx, mz], approach, color: tint, light } = STAGE.cupboard
+  const object = new Group()
+  object.position.set(0, EYE, EYE_Z)
+  const wood = library.material('wood', 0x7c6348)
+  const [wide, tall, deep, board] = [right - left, top - bottom, back - front, 0.02]
+  const [midX, midY, midZ] = [(left + right) / 2, (top + bottom) / 2, (front + back) / 2]
+  const box = new Group()
+  for (const [x, turned] of [[left - board / 2, true], [right + board / 2, true]] as const) addMesh(box, roundedBox([board, tall + board * 2, deep], 0.003, 0.9, turned), wood, [x, midY, midZ])
+  for (const y of [bottom - board / 2, top + board / 2]) addMesh(box, roundedBox([wide, board, deep], 0.003, 0.9), wood, [midX, y, midZ])
+  addMesh(box, roundedBox([wide, tall, board], 0.003, 0.9), wood, [midX, midY, back])
+  mergeStatic(box)
+  object.add(box)
+  const half = wide / 2
+  const doors = ([[left, 1], [right, -1]] as const).map(([x, s]) => {
+    const door = new Group()
+    door.position.set(x, midY, front - 0.012)
+    addMesh(door, roundedBox([half - 0.003, tall + board, 0.02], 0.004, 0.9, true), wood, [(s * half) / 2, 0, 0])
+    object.add(door)
+    return door
+  })
+  const man = createFoldedMan(library)
+  man.object.rotation.y = Math.PI / 2
+  object.add(man.object)
+  return {
+    object,
+    update(t, time) {
+      const boxed = t >= line.wake
+      box.visible = boxed
+      man.object.visible = boxed
+      for (const door of doors) door.visible = boxed
+      glare.intensity = 0
+      if (!boxed) return
+      // 右の戸は勢いよく、左の戸は、引かれて少しずつ閉まる
+      const pulled = smooth(line.pull, line.shut, t) ** 1.5
+      const swing = smooth(line.slam - 0.35, line.slam, t) ** 2
+      const open = [ajar[0] * (1 - pulled) * (1 + 0.03 * Math.sin(time * 1.4)), ajar[1] * (1 - swing)]
+      doors[0].rotation.y = open[0]
+      doors[1].rotation.y = -open[1]
+      const come = smooth(line.raise, line.shut, t)
+      man.object.position.set(mx + approach * come, bottom, mz)
+      const raised = smooth(line.raise, line.raise + 1.3, t)
+      const out = smooth(line.reach, line.pull - 0.1, t)
+      // 閉まっていく戸の縁を、手が追う
+      const edge: [number, number, number] = [mz - front - 0.02 + 0.2 * Math.sin(open[0]) * (1 - pulled), 0.3, left + half * Math.cos(open[0]) - 0.05 - mx - approach * come]
+      man.setPose({
+        blink: Math.max(1 - 1.3 * smooth(line.eyes, line.eyes + 0.18, t), 0),
+        gaze: 0.1,
+        gazeY: 0.1,
+        mouth: 0.08 + 0.75 * smooth(line.shut + 0.1, line.shut + 0.7, t),
+        raise: raised + 0.03 * Math.sin(t * 25) * raised * (1 - smooth(line.raise + 1.2, line.raise + 1.5, t)),
+        breath: Math.sin(time * 2.3),
+        reach: out,
+        hand: edge,
+        curl: 0.3 + 0.75 * smooth(line.pull - 0.25, line.pull, t),
+      })
+      // 戸の隙間から差す、テレビの光。閉まると、かすかな照り返しだけが残る
+      glare.color.set(tint)
+      const slit = Math.sin(Math.min(open[0], 1.2)) * 0.75 + Math.sin(open[1]) * 0.25
+      glare.intensity = light * (0.12 + 0.88 * slit) * (0.9 + 0.1 * Math.sin(time * 13) * Math.sin(time * 7.7))
+      glare.position.set(-0.13, EYE - 0.02, EYE_Z - 0.12)
+    },
+  }
+}
+
 export interface FatalScenes {
   update(atmosphere: Atmosphere, elapsedSeconds: number, camera: Camera): void
 }
 
 /** 専用の見せ場がある結末を、まとめて受け持つ。glare は haunting.ts と共有する照明（灯を増やすと全体が重くなるため）、windowBreak も haunting.ts と共有する窓ガラス。 */
-export function createFatalScenes(scene: Scene, library: SurfaceLibrary, glare: PointLight, { wallpaper, town }: RoomSurfaces, windowBreak: WindowBreak): FatalScenes {
+export function createFatalScenes(scene: Scene, library: SurfaceLibrary, glare: PointLight, { wallpaper, town }: RoomSurfaces, windowBreak: WindowBreak, screen: Mesh<PlaneGeometry>): FatalScenes {
   const noiseAt = createNoiseVolume()
   const scenes: Record<StagedEnding, FatalScene> = {
     wallEyes: createWallEyes(glare, noiseAt, wallpaper),
@@ -421,6 +767,11 @@ export function createFatalScenes(scene: Scene, library: SurfaceLibrary, glare: 
     roomFire: createRoomFire(glare, noiseAt),
     sealedFace: createSealedFace(noiseAt),
     drainHair: createDrainHairScene(),
+    mannequins: createMannequinCrowd(library, glare),
+    flatline: createFlatline(glare, screen),
+    skyEye: createWindowEye(glare, windowBreak),
+    resuscitation: createResuscitation(library, glare),
+    cupboard: createCupboard(library, glare),
     airRaid: createAirRaid(glare, noiseAt, town, windowBreak),
   }
   const entries = Object.entries(scenes)

@@ -9,7 +9,7 @@ import {
 import { type CanvasPoint, type RegionId, TV_CANVAS_SIZE } from '../broadcast/tvCanvas.ts'
 import type { Tv } from '../scene/tv.ts'
 
-const VIEW = {
+export const VIEW = {
   basePitch: MathUtils.degToRad(-4),
   maxYaw: MathUtils.degToRad(6),
   maxPitch: MathUtils.degToRad(4),

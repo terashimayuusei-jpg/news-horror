@@ -48,6 +48,21 @@ export function turned(profile: readonly (readonly [number, number])[], segments
   )
 }
 
+/** 角の丸い四角の断面を持つ器。profile は（正面までの幅の半分, 高さ）で、[幅, 奥行き] の比で潰す。家電の胴に使う。 */
+export function shell(profile: readonly (readonly [number, number])[], [wide, deep]: readonly [number, number], corner = 4, segments = 48): BufferGeometry {
+  const geometry = turned(profile, segments)
+  const position = geometry.getAttribute('position')
+  for (let i = 0; i < position.count; i++) {
+    const [x, z] = [position.getX(i), position.getZ(i)]
+    const a = Math.atan2(z, x)
+    const swell = (Math.abs(Math.cos(a)) ** corner + Math.abs(Math.sin(a)) ** corner) ** (-1 / corner)
+    position.setXYZ(i, x * swell * wide, position.getY(i), z * swell * deep)
+  }
+  geometry.computeVertexNormals()
+  // 面の継ぎ目を後ろへ回す
+  return geometry.rotateY(Math.PI)
+}
+
 /** 布や紙のように曲がった面。at は u・v（0〜1）の位置を返し、u × v の向きが表になる。size は模様を貼る実寸（m）。 */
 export function sheet(columns: number, rows: number, size: readonly [number, number], tile: number, at: (u: number, v: number) => Vec3): BufferGeometry {
   const position: number[] = []

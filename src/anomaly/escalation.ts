@@ -1,4 +1,5 @@
 import { clamp01, smooth } from '../broadcast/kit.ts'
+import { pulseBeats } from '../broadcast/models/pulse.ts'
 import { TICKER_ITEMS } from '../broadcast/newsFeed.ts'
 import type { Signal, Ticker } from '../broadcast/tvCanvas.ts'
 import type { GameState } from '../core/gameState.ts'
@@ -90,6 +91,24 @@ export const TIMELINE = {
   shelfFace: { stir: 0.25, look: 0.55, open: 2, away: 3.4 },
   /** footprints: 壁に最初の足跡が付く時刻と、次の1歩までの間・目で追い終える時刻 */
   footprints: { first: 0.45, every: 0.42, away: 3.5 },
+  /** wallHands: 壁の中で音がする時刻・そちらを見る間・手のひらが押し出され始める時刻 */
+  wallHands: { knock: 0.25, look: 0.5, push: 0.9, away: 3.6 },
+  /** eyeballs: テレビの裏から転がり出す時刻・そちらを見る間・一斉にこちらを向く時刻 */
+  eyeballs: { roll: 0.25, look: 0.5, stare: 2.2, away: 3.6 },
+  /** slotArm: 郵便受けの蓋が鳴る時刻・振り向く間・腕が鍵へ届くまで・鍵が回る時刻・こちらへ伸びてくる時刻 */
+  slotArm: { clack: 0.2, turn: 0.45, reach: 0.95, touch: 2.05, unlock: 2.35, strike: 2.75, away: 3.4 },
+  /** bentoFingers: 弁当の中で音がする時刻・そちらを見る間・指が突き出る時刻・1本がこちらを指す時刻 */
+  bentoFingers: { stir: 0.25, look: 0.5, rise: 0.95, point: 2.2, away: 3.6 },
+  /** foggedWindow: 窓が曇り始める時刻・そちらを見る間・字が書かれる間・手のひらが叩き付けられる時刻 */
+  foggedWindow: { breath: 0.2, look: 0.45, write: 0.9, written: 2.6, slam: 2.85, away: 3.6 },
+  /** xrayWall: 壁の中が唸る時刻・そちらを見る間・壁が透ける時刻 */
+  xrayWall: { hum: 0.2, look: 0.45, flashes: [0.95, 1.75, 2.6], away: 3.7 },
+  /** speakerDrum: 水の音がする時刻・そちらを見る間・窓に変わる時刻・回るのが止まって、顔がこちらを見る時刻 */
+  speakerDrum: { gurgle: 0.2, look: 0.45, fill: 0.7, stop: 2, stare: 2.7, away: 3.7 },
+  /** intercom: 呼び鈴が鳴る時刻・振り向く間・画面が点く時刻・乱れるたびに顔が近づく時刻・口を開ける時刻 */
+  intercom: { ring: 0.15, turn: 0.45, lit: 0.5, steps: [1.35, 1.9, 2.35], open: 2.65, away: 3.6 },
+  /** curtain: カーテンが動き出す時刻・そちらを見る間・閉まりきる時刻・裏から押される時刻・口を開ける時刻 */
+  curtain: { slide: 0.2, look: 0.4, drawn: 1.25, press: 1.5, open: 2.6, away: 3.6 },
   /** breathBehind: 背後で息を吐く時刻 */
   breathBehind: { exhale: 0.7 },
   doorIntruder: { message: 3.5, messageEnd: 8.1, turn: 1.9, unlock: 3.5, open: 4.2, enter: 5, lunge: 7.6, blackout: 8.1, end: 9.4 },
@@ -209,6 +228,96 @@ export const TIMELINE = {
     blackout: 7.5,
     end: 8.8,
   },
+  mannequins: {
+    message: 0.9,
+    messageEnd: 4,
+    /** 部屋の隅で、硬い足が床を打つ時刻 */
+    steps: [0.25, 0.95],
+    /** 明かりが途切れるたびに、増えて、近づいている */
+    near: [2.2, 3.5, 4.6, 5.6],
+    flicker: 0.25,
+    /** 目の前の1体を見上げると、その首だけが、こちらへ傾く */
+    look: 5.65,
+    nod: [6.35, 6.75],
+    blackout: 7.4,
+    end: 8.8,
+  },
+  flatline: {
+    message: 1.1,
+    messageEnd: 4.4,
+    /** 番組が消え、画面に脈の線が現れる。線は枠を越えて、壁を走り出す */
+    onset: 0.5,
+    spread: 1.7,
+    around: 4,
+    /** 線の先を、目で追う */
+    glance: 2.7,
+    front: 4.5,
+    /** onset からの脈。1秒あたりの拍数・1秒ごとに減る拍数・止まるまでの秒数 */
+    pulse: { rate: 1.75, slowing: 0.165, stop: 8 },
+    /** 脈が止まり、椅子から崩れ落ちる */
+    stop: 8.5,
+    slump: 9.1,
+    fallen: 10.3,
+    blackout: 11.8,
+    end: 13.2,
+  },
+  skyEye: {
+    message: 0.8,
+    messageEnd: 3.8,
+    /** 窓の外が、皮膚に覆われて真っ暗になる */
+    cover: 0.3,
+    glance: 1.3,
+    /** まぶたが開き、部屋の中を探して、目が合う */
+    open: 2.6,
+    wide: 3.7,
+    find: 5.1,
+    /** ガラスに押し付けられてひびが走り、割れる */
+    cracks: [5.8, 6.3, 6.75],
+    shatter: 7.3,
+    /** 瞳孔が開ききり、引き寄せられる */
+    dilate: 7.45,
+    blackout: 9.3,
+    end: 10.8,
+  },
+  resuscitation: {
+    message: 0.8,
+    messageEnd: 3.8,
+    /** 心臓が一度だけ強く打って止まり、床へ崩れる */
+    arrest: 0.5,
+    fall: 1.2,
+    fallen: 2.3,
+    /** 硬い足音の後、人形たちが左右と頭の側から覗き込む */
+    steps: [2.7, 3, 3.3],
+    gather: [3.1, 3.5, 4],
+    /** 胸を押し始める時刻と、その間隔（1分に110回） */
+    press: 4.6,
+    every: 0.545,
+    /** 押すのをやめ、頭の側の1体が、口元へ降りてくる */
+    breath: 8.2,
+    sealed: 9.5,
+    blackout: 10.2,
+    end: 11.6,
+  },
+  cupboard: {
+    message: 0.8,
+    messageEnd: 3.6,
+    /** 骨が鳴るたびに、体が畳まれていく。明かりが落ち、気づくと戸棚の中にいる */
+    cracks: [0.5, 1, 1.35, 1.65],
+    dark: 1.9,
+    wake: 2.8,
+    /** 右の戸が、ひとりでに閉まる */
+    slam: 4.3,
+    /** 左を向くと、同じように畳まれた人がいる */
+    turn: 4.9,
+    eyes: 5.7,
+    raise: 6.4,
+    /** その手が伸びて、残った戸を引いて閉める */
+    reach: 7,
+    pull: 8.1,
+    shut: 9.2,
+    blackout: 10.6,
+    end: 12,
+  },
   airRaid: {
     message: 1,
     messageEnd: 4.2,
@@ -294,6 +403,41 @@ export const ESCALATION = {
   climbSteps: 6,
   creepSteps: 7,
   creepEvery: 10,
+  /** wallHands の壁を見る向きと、mannequins で覗き込む顔・囲む顔を見上げる角度（ラジアン） */
+  wallView: { yaw: 0.3, pitch: 0.17 },
+  mannequinView: 0.57,
+  /** eyeballs のテレビ台と床を見る向き（ラジアン）。初めに転がり出る数と、その後に増える数・間隔（秒） */
+  eyesView: { yaw: 0.02, pitch: -0.4 },
+  eyesFirst: 9,
+  eyesLater: 5,
+  eyesEvery: 13,
+  /** slotArm の郵便受けを見る向き（ラジアン） */
+  slotView: { yaw: -2.7, pitch: -0.07 },
+  /** flatline で線を目で追う角度と、床から見上げる倒れた目線（ラジアン） */
+  lineView: 0.62,
+  collapsedView: { yaw: 0.1, pitch: 0.12, roll: 1.05 },
+  mannequinGlance: 0.17,
+  /** bentoFingers の弁当を見る向き（ラジアン） */
+  bentoView: { yaw: -0.46, pitch: -0.4 },
+  /** xrayWall の壁と、speakerDrum のスピーカーを見る向き（ラジアン） */
+  xrayView: { yaw: 0.78, pitch: 0.17 },
+  /** xrayWall の壁が、その後も弱く透ける間隔（秒）と、その明るさ */
+  xrayEvery: 14,
+  xrayRemain: 0.42,
+  drumView: { yaw: -0.349, pitch: -0.214 },
+  /** speakerDrum の顔が、その後もこちらを見る間隔（秒） */
+  drumStareEvery: 17,
+  /** intercom の室内機を見る向き（ラジアン）。その後も鳴る間隔と、画面が点いている長さ（秒） */
+  intercomView: { yaw: 2.92, pitch: 0.2 },
+  intercomEvery: 24,
+  intercomLit: 5,
+  /** curtain が、その後も窓を覆っている割合 */
+  curtainRemain: 0.62,
+  /** cupboard の中で、隣の人を見る向き（ラジアン） */
+  neighborView: { yaw: 1.32, pitch: -0.02 },
+  /** resuscitation で、床から見上げる目線（左右・上下・傾き、ラジアン）と、目の位置のずれ（m） */
+  supineView: { yaw: 0.04, pitch: 1.2, roll: 0.06 },
+  supineAt: [0, -0.8, 0.28],
   /** drainHair で見上げる角度（ラジアン）と、吊り上げられる高さ（m） */
   hairView: 0.66,
   hairLift: 0.42,
@@ -319,7 +463,7 @@ export const ESCALATION = {
   /** roomFire の煙の濃さ（霧の倍率に足す） */
   smoke: 3.2,
   /** ゆっくり暗転する結末。ほかは断ち切るように暗転する */
-  slowBlackouts: ['mistakes', 'erosion', 'roomFire', 'sealedFace', 'drainHair', 'airRaid'] as readonly Ending[],
+  slowBlackouts: ['mistakes', 'erosion', 'roomFire', 'sealedFace', 'drainHair', 'flatline', 'skyEye', 'resuscitation', 'cupboard', 'airRaid'] as readonly Ending[],
 } as const
 
 interface Aged<T> {
@@ -397,6 +541,21 @@ export interface Atmosphere {
   /** テレビ台の棚の奥に顔が現れてからの秒数と、壁に足跡が付き始めてからの秒数。null は不在 */
   shelfFace: number | null
   footprints: number | null
+  /** 奥の壁を、内側から手が押し始めてからの秒数。null は不在 */
+  wallHands: number | null
+  /** テレビの裏から目玉が転がり出してからの秒数。null は不在 */
+  eyeballs: number | null
+  /** 郵便受けから腕が伸びる演出の秒数。null は不在 */
+  slotArm: number | null
+  /** 弁当の中で指が動き始めてからの秒数と、窓が曇り始めてからの秒数。null は不在 */
+  bentoFingers: number | null
+  foggedWindow: number | null
+  /** 左の壁が透け始めてからの秒数と、右のスピーカーに水が満ち始めてからの秒数。null は不在 */
+  xrayWall: number | null
+  speakerDrum: number | null
+  /** インターホンが鳴り始めてからの秒数と、カーテンが動き始めてからの秒数。null は不在 */
+  intercom: number | null
+  curtain: number | null
   /** ベッドの布団が、下からの息で持ち上がる度合い */
   bedSwell: number
   /** 天井からの水滴と、床の水溜まりの広がり */
@@ -498,6 +657,15 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
     cabbage: ageOf('cabbage'),
     shelfFace: ageOf('shelfFace'),
     footprints: ageOf('footprints'),
+    wallHands: ageOf('wallHands'),
+    eyeballs: ageOf('eyeballs'),
+    slotArm: null,
+    bentoFingers: ageOf('bentoFingers'),
+    foggedWindow: ageOf('foggedWindow'),
+    xrayWall: ageOf('xrayWall'),
+    speakerDrum: ageOf('speakerDrum'),
+    intercom: ageOf('intercom'),
+    curtain: ageOf('curtain'),
     bedSwell: underBed ? bedBreath(underBed.age) : 0,
     leak: hauntLevel('leak'),
     handprints: hauntLevel('handprints'),
@@ -618,6 +786,77 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
         const climbed = smooth(first + every, first + every * ESCALATION.climbSteps, t)
         const { yaw, pitch } = ESCALATION.climbView
         a.view = { yaw: watching * yaw, pitch: watching * (pitch[0] + (pitch[1] - pitch[0]) * climbed), freedom: 1 - watching, haste: 1.6 }
+      } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'wallHands') {
+        // 膨らんだ壁紙に顔を寄せ、手だと分かって身を引く
+        const { look, push, away } = TIMELINE.wallHands
+        const watching = smooth(look, look + 0.6, t) * (1 - smooth(away, away + 0.7, t))
+        const near = smooth(push, push + 1, t) * (1 - smooth(push + 2, push + 2.3, t) * 0.7) * watching
+        const { yaw, pitch } = ESCALATION.wallView
+        a.view = { yaw: watching * yaw, pitch: watching * pitch, freedom: 1 - watching, haste: 1.8 }
+        a.eyeOffset = [near * -0.2, near * 0.16, near * -0.75]
+      } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'eyeballs') {
+        // 転がる物を目で追い、一斉に見つめ返されて身を引く
+        const { look, stare, away } = TIMELINE.eyeballs
+        const down = smooth(look, look + 0.6, t) * (1 - smooth(away, away + 0.7, t))
+        const near = smooth(look + 0.3, stare, t) * (1 - smooth(stare + 0.1, stare + 0.35, t) * 0.5) * down
+        const { yaw, pitch } = ESCALATION.eyesView
+        a.view = { yaw: down * yaw, pitch: down * pitch, freedom: 1 - down, haste: 1.8 }
+        a.eyeOffset = [0, near * -0.3, near * -0.8]
+        a.fov = 1 - 0.14 * near
+      } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'slotArm') {
+        applySlotArm(a, t, time)
+      } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'bentoFingers') {
+        // 音のした弁当に身を乗り出し、指さされて身を引く
+        const { look, rise, point, away } = TIMELINE.bentoFingers
+        const down = smooth(look, look + 0.6, t) * (1 - smooth(away, away + 0.7, t))
+        const near = smooth(look + 0.2, rise + 0.5, t) * (1 - smooth(point + 0.3, point + 0.55, t) * 0.4) * down
+        const { yaw, pitch } = ESCALATION.bentoView
+        a.view = { yaw: down * yaw, pitch: down * pitch - near * 0.24, freedom: 1 - down, haste: 1.9 }
+        a.eyeOffset = [near * 0.52, near * -0.3, near * -1.12]
+        a.fov = 1 - 0.22 * near
+      } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'foggedWindow') {
+        // 書かれていく字を読もうと顔を寄せ、手のひらに打たれて身を引く
+        const { look, write, slam, away } = TIMELINE.foggedWindow
+        const watching = smooth(look, look + 0.6, t) * (1 - smooth(away, away + 0.7, t))
+        const near = smooth(write, write + 1.4, t) * (1 - smooth(slam, slam + 0.16, t) * 0.55) * watching
+        const { yaw, pitch } = ESCALATION.windowView
+        a.view = { yaw: watching * yaw - near * 0.02, pitch: watching * pitch - near * 0.035, freedom: 1 - watching, haste: 1.8 }
+        a.eyeOffset = [near * 0.55, near * 0.28, near * -0.95]
+      } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'xrayWall') {
+        // 光った壁から目を離せず、最後に手が迫って、身を引く
+        const { look, flashes, away } = TIMELINE.xrayWall
+        const watching = smooth(look, look + 0.55, t) * (1 - smooth(away, away + 0.7, t))
+        const near = smooth(flashes[0] + 0.2, flashes[2], t) * (1 - smooth(flashes[2] + 0.05, flashes[2] + 0.25, t) * 0.7) * watching
+        const { yaw, pitch } = ESCALATION.xrayView
+        a.view = { yaw: watching * yaw, pitch: watching * pitch, freedom: 1 - watching, haste: 2 }
+        a.eyeOffset = [near * -0.32, near * 0.12, near * -0.3]
+        if (t > look && t < away) a.lamp *= 0.35 + 0.4 * blink(time, 4, 0.6)
+      } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'speakerDrum') {
+        // 回る物が何か確かめようと顔を寄せ、目が合って身を引く
+        const { look, fill, stare, away } = TIMELINE.speakerDrum
+        const down = smooth(look, look + 0.6, t) * (1 - smooth(away, away + 0.7, t))
+        const near = smooth(fill, stare - 0.1, t) * (1 - smooth(stare + 0.25, stare + 0.5, t) * 0.4) * down
+        const { yaw, pitch } = ESCALATION.drumView
+        a.view = { yaw: down * yaw, pitch: down * pitch, freedom: 1 - down, haste: 1.8 }
+        a.eyeOffset = [near * 0.64, near * -0.41, near * -1.74]
+      } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'intercom') {
+        // 誰が来たのか確かめようと画面へ寄り、口が開いたところで身を引く
+        const { turn, lit, steps, open, away } = TIMELINE.intercom
+        const back = smooth(turn, turn + 0.6, t) * (1 - smooth(away, away + 0.6, t))
+        const near = smooth(lit + 0.3, steps[2], t) * (1 - smooth(open + 0.1, open + 0.3, t) * 0.3) * back
+        const { yaw, pitch } = ESCALATION.intercomView
+        a.view = { yaw: back * yaw, pitch: back * pitch + near * 0.06, freedom: 1 - back, haste: 2.4 }
+        a.eyeOffset = [near * -0.2, near * 0.21, near * 0.86]
+        a.fov = 1 - 0.2 * near
+        a.doorLight = back * 0.35
+      } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'curtain') {
+        // 閉まったカーテンへ近づき、顔だと分かって身を引く
+        const { look, drawn, open, away } = TIMELINE.curtain
+        const watching = smooth(look, look + 0.6, t) * (1 - smooth(away, away + 0.7, t))
+        const near = smooth(drawn, open - 0.1, t) * (1 - smooth(open + 0.15, open + 0.4, t) * 0.4) * watching
+        const { yaw, pitch } = ESCALATION.windowView
+        a.view = { yaw: watching * yaw - near * 0.06, pitch: watching * pitch - near * 0.03, freedom: 1 - watching, haste: 1.8 }
+        a.eyeOffset = [near * 0.6, near * 0.36, near * -1.15]
       } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'surroundHum') {
         // TV の電源が勝手に入り切りを繰り返す
         if (t > 0.3 && t < 3 && blink(time * 0.45, 9, 0.5) === 0) a.signal = 'off'
@@ -649,6 +888,48 @@ export function footprintCount(age: number): number {
   const climbed = Math.floor((age - first) / every) + 1
   const { climbSteps, creepSteps, creepEvery } = ESCALATION
   return Math.min(climbed, climbSteps) + Math.min(Math.floor(Math.max(age - first - every * climbSteps, 0) / creepEvery), creepSteps)
+}
+
+/** xrayWall の壁が透けた瞬間。index は何度目か、level は明るさ（0〜1）。初めの3回の後は、間を置いて弱く繰り返す。 */
+export function xrayFlash(age: number): { index: number; level: number } {
+  const { flashes } = TIMELINE.xrayWall
+  const { xrayEvery, xrayRemain } = ESCALATION
+  const seen = flashes.filter((at) => age >= at).length
+  if (seen === 0) return { index: 0, level: 0 }
+  const later = Math.floor((age - flashes[0]) / xrayEvery)
+  const since = later > 0 ? (age - flashes[0]) % xrayEvery : age - flashes[seen - 1]
+  // 点いた瞬間に一度途切れ、尾を引いて消える
+  const lit = smooth(0, 0.05, since) * (since > 0.1 && since < 0.17 ? 0.25 : 1) * (1 - smooth(0.3, later > 0 || seen < flashes.length ? 0.75 : 1.3, since))
+  return { index: later > 0 ? flashes.length + later - 1 : seen - 1, level: lit * (later > 0 ? xrayRemain : 1) }
+}
+
+/** speakerDrum の顔が、窓に寄ってこちらを見ている度合い（0〜1）。初めの一度の後も、間を置いて繰り返す。 */
+export function drumStare(age: number): number {
+  const { stop, stare, away } = TIMELINE.speakerDrum
+  const gaze = (since: number): number => smooth(stop, stare, since) * (1 - smooth(away + 0.8, away + 2.2, since))
+  return Math.max(gaze(age), age > away + 3 ? gaze(age % ESCALATION.drumStareEvery) : 0)
+}
+
+/** intercom で、何度目の呼び鈴か（index）と、鳴ってからの秒数。初めの一度の後も、間を置いて鳴る。 */
+export function intercomCall(age: number): { index: number; since: number } {
+  const { intercomEvery } = ESCALATION
+  const { ring } = TIMELINE.intercom
+  const index = Math.floor(Math.max(age - ring, 0) / intercomEvery)
+  return { index, since: age - ring - index * intercomEvery }
+}
+
+/** eyeballs で、転がり出ている目玉の数。初めの一群の後は、間を置いて1つずつ増える。 */
+export function eyeballCount(age: number): number {
+  const { eyesFirst, eyesLater, eyesEvery } = ESCALATION
+  return eyesFirst + Math.min(Math.floor(Math.max(age, 0) / eyesEvery), eyesLater)
+}
+
+/** resuscitation で胸が押し込まれている深さ（0〜1）。強く押して、素早く戻る。 */
+export function compressionAt(t: number): number {
+  const { press, every, breath } = TIMELINE.resuscitation
+  if (t < press || t >= breath) return 0
+  const phase = ((t - press) % every) / every
+  return smooth(0, 0.26, phase) * (1 - smooth(0.34, 0.8, phase))
 }
 
 /** 遠方被害が起きた瞬間に、自室へ届くもの。 */
@@ -719,6 +1000,19 @@ function applyMewing(a: Atmosphere, t: number, time: number): void {
   a.doorLight = back * 0.7
   a.knob = 0.4 * smooth(knob, knob + 0.5, t) * (1 - smooth(away - 0.15, away, t))
   a.doorShake = Math.max(0, ...scratches.map((at) => (t >= at ? Math.exp((at - t) * 12) : 0))) * 0.35 * Math.sin(time * 74)
+}
+
+/** 蓋の音に振り向くと、郵便受けから腕が伸びて、鍵を回している。鍵が鳴ると、腕がこちらへ伸びてくる。 */
+function applySlotArm(a: Atmosphere, t: number, time: number): void {
+  const { turn, unlock, strike, away } = TIMELINE.slotArm
+  const back = smooth(turn, turn + 0.6, t) * (1 - smooth(away, away + 0.6, t))
+  const recoil = smooth(strike + 0.03, strike + 0.2, t) * back
+  const { yaw, pitch } = ESCALATION.slotView
+  a.slotArm = t
+  a.view = { yaw: back * yaw, pitch: back * pitch, freedom: 1 - back, haste: 2.4 }
+  a.eyeOffset = [back * -0.05, back * -0.02, back * 0.32 - recoil * 0.16]
+  a.doorLight = back * 1.5
+  a.doorShake = (t >= unlock ? Math.exp((unlock - t) * 9) : 0) * 0.3 * Math.sin(time * 74)
 }
 
 function applySleep(a: Atmosphere, t: number): void {
@@ -994,6 +1288,132 @@ function applyEnding(a: Atmosphere, ending: Ending, t: number, time: number): vo
       a.muffle = caught
       if (t > line.drop) a.lamp *= 0.35 + 0.65 * blink(time, 7, 0.65)
       a.ambient *= 1 - 0.35 * up
+      break
+    }
+    case 'mannequins': {
+      const line = TIMELINE.mannequins
+      a.staged = { ending, seconds: t }
+      const last = line.near[line.near.length - 1]
+      const up = smooth(line.look, line.look + 0.55, t)
+      const shrink = smooth(last, last + 0.2, t)
+      a.view = { yaw: 0, pitch: ESCALATION.mannequinGlance * smooth(line.near[0], line.near[1], t) + up * (ESCALATION.mannequinView - ESCALATION.mannequinGlance), freedom: 1 - smooth(0.3, line.near[0], t), haste: 2 }
+      a.eyeOffset = [0, shrink * -0.06, shrink * 0.05]
+      if (line.near.some((at) => t > at - line.flicker && t < at)) {
+        a.signal = 'off'
+        a.lamp = 0
+        a.ambient *= ESCALATION.outageDark
+      } else if (t >= line.near[0]) {
+        a.lamp *= 0.5
+        a.ambient *= 0.7
+      }
+      break
+    }
+    case 'flatline': {
+      const line = TIMELINE.flatline
+      a.staged = { ending, seconds: t }
+      const since = t - line.onset
+      if (since > 0) a.signal = 'off'
+      // 脈が打つたびに視界が膨らみ、間が空くほど暗く沈む
+      const last = pulseBeats(line.pulse).filter((at) => at <= since).at(-1)
+      const beat = last === undefined ? 0 : Math.exp((last - since) * 5)
+      const weak = smooth(line.front - 0.5, line.stop, t)
+      const fall = smooth(line.slump, line.fallen, t) ** 1.6
+      const toLeft = smooth(line.glance, line.glance + 0.7, t) * (1 - smooth(line.front, line.front + 0.8, t))
+      const { collapsedView, lineView, trainShake } = ESCALATION
+      a.view = {
+        yaw: toLeft * lineView + fall * collapsedView.yaw,
+        pitch: weak * -0.05 * (1 - fall) + fall * collapsedView.pitch,
+        freedom: 1 - smooth(line.onset, line.spread, t),
+        haste: 1.7,
+      }
+      a.fov = 1 - 0.035 * beat * (1 - fall)
+      a.roll = weak * 0.05 * Math.sin(time * 1.1) * (1 - fall) + fall * collapsedView.roll
+      a.eyeOffset = [fall * -0.3 + Math.sin(time * 67) * beat * trainShake * 0.12, fall * -0.88 - weak * 0.04, 0]
+      a.muffle = smooth(line.onset, line.spread, t)
+      a.lamp *= 1 - 0.8 * smooth(line.spread, line.front, t)
+      a.ambient *= 1 - 0.55 * smooth(line.spread, line.stop, t)
+      a.deafened = t >= line.stop
+      a.fog += weak * 0.8 * (1 - beat)
+      break
+    }
+    case 'skyEye': {
+      const line = TIMELINE.skyEye
+      const { windowView } = ESCALATION
+      a.staged = { ending, seconds: t }
+      const look = smooth(line.glance, line.glance + 0.7, t)
+      // 何があるのか確かめようと窓へ寄り、目が合って身を引き、最後は瞳孔へ吸い寄せられる
+      const lean = smooth(line.glance + 0.5, line.wide, t) * 0.62
+      const recoil = 0.2 * smooth(line.find, line.find + 0.15, t) * (1 - smooth(line.dilate, line.dilate + 0.5, t))
+      const drawn = smooth(line.dilate, blackout, t) ** 1.5
+      const near = lean + (1 - lean) * drawn
+      const pulse = Math.max(0, ...[...line.cracks, line.shatter].map((at) => (t >= at ? Math.exp((at - t) * 8) : 0)))
+      a.view = { yaw: look * windowView.yaw + near ** 4 * 0.27, pitch: look * windowView.pitch - near ** 4 * 0.1, freedom: 1 - look, haste: 1.6 }
+      a.eyeOffset = [near * 1.3 + Math.sin(time * 71) * pulse * 0.01, near * 0.5 + Math.sin(time * 83) * pulse * 0.01, near * -2.1 + recoil]
+      a.roll = drawn * 0.16
+      a.muffle = smooth(line.cover, line.open, t) * 0.8
+      a.lamp *= 1 - 0.75 * smooth(line.cover, line.open, t)
+      a.ambient *= 1 - 0.5 * smooth(line.cover, line.open, t)
+      if (t >= line.find && t < line.shatter && blink(time, 6, 0.8) === 0) a.interference = 0.7
+      break
+    }
+    case 'resuscitation': {
+      const line = TIMELINE.resuscitation
+      const { supineView, supineAt } = ESCALATION
+      a.staged = { ending, seconds: t }
+      const clutch = smooth(line.arrest, line.arrest + 0.2, t) * (1 - smooth(line.fall, line.fallen, t))
+      const down = smooth(line.fall, line.fallen, t) ** 1.7
+      const landed = t >= line.fallen ? Math.exp((line.fallen - t) * 7) : 0
+      // 胸を押されるたびに、体が沈んで跳ねる
+      const push = compressionAt(t)
+      a.view = {
+        yaw: down * supineView.yaw,
+        pitch: clutch * -0.34 + down * supineView.pitch - push * 0.05,
+        freedom: 1 - smooth(line.arrest, line.fall, t),
+        haste: 2.6,
+      }
+      a.eyeOffset = [
+        supineAt[0] * down + Math.sin(time * 71) * landed * 0.012,
+        supineAt[1] * down - clutch * 0.1 - push * 0.045,
+        supineAt[2] * down - clutch * 0.06,
+      ]
+      a.roll = down * supineView.roll + clutch * 0.07 + push * 0.02
+      a.fov = 1 + 0.1 * push
+      a.muffle = smooth(line.arrest, line.fall, t) * 0.85
+      a.lamp *= 1 - 0.35 * down
+      a.ambient *= 1 - 0.25 * down
+      a.fog += 0.7 * smooth(line.breath, line.sealed, t)
+      a.tvHidden = t > line.fallen + 0.6
+      break
+    }
+    case 'cupboard': {
+      const line = TIMELINE.cupboard
+      const { neighborView } = ESCALATION
+      a.staged = { ending, seconds: t }
+      const boxed = t >= line.wake
+      if (!boxed) {
+        // 骨が鳴るたびに、体が勝手に小さく畳まれる
+        const folded = line.cracks.reduce((sum, at) => sum + smooth(at, at + 0.09, t), 0) / line.cracks.length
+        const jolt = Math.max(0, ...line.cracks.map((at) => (t >= at ? Math.exp((at - t) * 12) : 0)))
+        a.view = { yaw: 0, pitch: folded * -0.42 - jolt * 0.06, freedom: 1 - folded, haste: 4 }
+        a.eyeOffset = [folded * -0.1 + jolt * 0.02, folded * -0.42, folded * 0.05]
+        a.roll = folded * 0.55 + jolt * 0.05
+        a.blackout = smooth(line.dark - 0.06, line.dark, t)
+        break
+      }
+      const turned = smooth(line.turn, line.turn + 0.9, t)
+      const slammed = t >= line.slam ? Math.exp((line.slam - t) * 6) : 0
+      const closed = t >= line.shut ? Math.exp((line.shut - t) * 6) : 0
+      const dread = smooth(line.reach, line.blackout, t)
+      a.view = { yaw: 0.16 + turned * (neighborView.yaw - 0.16), pitch: turned * neighborView.pitch, freedom: 0, haste: 3 }
+      a.eyeOffset = [Math.sin(time * 71) * (slammed + closed) * 0.004, Math.sin(time * 2.6) * 0.003 + Math.sin(time * 83) * (slammed + closed) * 0.004, 0]
+      a.roll = 0.05
+      a.fov = 1.12
+      // 戸棚の中には、部屋の灯がほとんど届かない
+      a.lamp *= 0.05
+      a.ambient *= 0.22
+      a.muffle = 0.45 + 0.4 * smooth(line.pull, line.shut, t)
+      a.blackout = Math.max(1 - smooth(line.wake, line.wake + 0.5, t), 0.35 * dread * closed)
+      a.tvHidden = t > line.turn + 1.1
       break
     }
     case 'airRaid': {

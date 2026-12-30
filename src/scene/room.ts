@@ -1,7 +1,7 @@
 import { BoxGeometry, Color, FogExp2, Group, HemisphereLight, type Material, Mesh, MeshBasicNodeMaterial, MeshStandardMaterial, PlaneGeometry, PointLight, type Scene } from 'three/webgpu'
 import { color, float, floor as floorNode, fract, hash, max, mix, sin, smoothstep, step, texture, time as timeNode, uniform, uv, vec2 } from 'three/tsl'
-import type { Atmosphere } from '../anomaly/escalation.ts'
-import { addMesh, markDynamic, mergeStatic, type Vec3 } from '../broadcast/kit.ts'
+import { type Atmosphere, TIMELINE } from '../anomaly/escalation.ts'
+import { addMesh, markDynamic, mergeStatic, smooth, type Vec3 } from '../broadcast/kit.ts'
 import { createMoonPicture } from '../broadcast/models/moon.ts'
 import { bake } from '../core/profiler.ts'
 import { createBed, createFixtures, createFrontDoor, createLamp, createStand, createWindowFittings } from './furniture.ts'
@@ -77,6 +77,14 @@ export interface Room {
   /** 部屋の材質。壁紙の絵は、壊れる壁と、壁の幻覚でも使う */
   surfaces: RoomSurfaces
   update(atmosphere: Atmosphere): void
+}
+
+/** 郵便受けの蓋の開き。一度鳴ってから、腕に押し上げられ、引っ込むと落ちる。 */
+function slotLift(t: number | null): number {
+  if (t === null) return 0
+  const { clack, reach, away } = TIMELINE.slotArm
+  const rattle = 0.4 * smooth(clack - 0.1, clack, t) * (1 - smooth(clack + 0.05, clack + 0.14, t))
+  return Math.max(rattle, smooth(reach - 0.35, reach, t) * (1 - smooth(away + 0.35, away + 0.5, t)))
 }
 
 export function createRoom(scene: Scene): Room {
@@ -241,7 +249,7 @@ export function createRoom(scene: Scene): Room {
       ambient.groundColor.copy(ambientGround).lerp(erosionTint, redness * 0.3)
       lampLight.intensity = MOOD.lampIntensity * atmosphere.lamp
       shadeLight.value.copy(shadeColor).multiplyScalar(0.03 + 0.97 * atmosphere.lamp)
-      const opened = atmosphere.breakIn !== null || atmosphere.peeper !== null || atmosphere.paleFace !== null || atmosphere.staged?.ending === 'airRaid'
+      const opened = atmosphere.breakIn !== null || atmosphere.peeper !== null || atmosphere.paleFace !== null || atmosphere.staged?.ending === 'airRaid' || atmosphere.staged?.ending === 'skyEye'
       backWall.visible = atmosphere.crash === null
       glass.visible = !opened && atmosphere.crash === null
       outside.visible = opened
@@ -275,7 +283,7 @@ export function createRoom(scene: Scene): Room {
         MOOD.daylightIntensity * atmosphere.daylight +
         MOOD.heatIntensity * atmosphere.heat +
         MOOD.flashIntensity * atmosphere.flash
-      door.setPose(atmosphere.door * 1.75 + atmosphere.doorShake * 0.012, atmosphere.knob)
+      door.setPose(atmosphere.door * 1.75 + atmosphere.doorShake * 0.012, atmosphere.knob, slotLift(atmosphere.slotArm))
       corridorLight.intensity = MOOD.corridorIntensity * atmosphere.door
     },
   }

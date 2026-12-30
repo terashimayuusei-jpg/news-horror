@@ -10,7 +10,7 @@ import {
   Timer,
   WebGPURenderer,
 } from 'three/webgpu'
-import { ANOMALIES, effectsOf } from './anomaly/anomalies.ts'
+import { ANOMALIES, effectsOf, type FatalEnding, FINALE_OUTCOME, type HauntId } from './anomaly/anomalies.ts'
 import { type Atmosphere, computeAtmosphere, createTicker, ESCALATION, hasOmen, TIMELINE } from './anomaly/escalation.ts'
 import { createSoundManager } from './audio/soundManager.ts'
 import { QUALITY } from './broadcast/broadcastConfig.ts'
@@ -24,7 +24,7 @@ import { assertOwnPictures, LIGHT_NEWS, NEWS, type NewsContent } from './broadca
 import type { BenchmarkGroup, GameView } from './core/benchmark.ts'
 import { createGame, GAME, isScripted, type Slot } from './core/gameState.ts'
 import { createEncyclopedia, ENCYCLOPEDIA } from './core/encyclopedia.ts'
-import { createInput } from './core/input.ts'
+import { createInput, VIEW } from './core/input.ts'
 import { beginLoadProfile, markLoad, PROFILING, reportLoad } from './core/profiler.ts'
 import { createHaunting } from './scene/haunting.ts'
 import { createRoom } from './scene/room.ts'
@@ -245,65 +245,114 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
   hideLoading()
   if (PROFILING) await markLoad('タイトルの表示')
 
-  // 怪異が現れる瞬間に止まらないよう、玄関側と TV 側を一度ずつ描いておく
-  const previews: { yaw: number; pitch?: number; scene: Partial<Atmosphere> }[] = [
+  // 怪異が現れる瞬間に止まらないよう、映りうる場面を一度ずつ描いておく。of は、その場面が起きる怪異か結末。書いていないものは、どの日にも準備する
+  const previews: { of?: HauntId | FatalEnding; yaw: number; pitch?: number; scene: Partial<Atmosphere> }[] = [
     { yaw: ESCALATION.doorYaw, scene: { door: 1, intruder: 0.5 } },
+    { of: 'doorVisitor', yaw: ESCALATION.doorYaw, scene: { door: 1, visitor: true } },
     { yaw: 0, scene: { shadow: 0.5, stain: 1, leak: 1 } },
-    { yaw: 0, scene: { wreck: TIMELINE.poltergeist.slam } },
-    { yaw: ESCALATION.pillowView.yaw, pitch: ESCALATION.pillowView.pitch, scene: { cabbage: TIMELINE.cabbage.away } },
-    { yaw: ESCALATION.shelfView.yaw, pitch: ESCALATION.shelfView.pitch, scene: { shelfFace: TIMELINE.shelfFace.away } },
-    { yaw: ESCALATION.climbView.yaw, pitch: ESCALATION.climbView.pitch[1], scene: { footprints: 60 } },
-    { yaw: 0, scene: { breakIn: TIMELINE.windowIntruder.aware } },
-    { yaw: ESCALATION.windowView.yaw, scene: { peeper: TIMELINE.windowPeeper.press } },
-    { yaw: ESCALATION.windowView.yaw, scene: { paleFace: TIMELINE.windowFace.cracks[2] } },
-    { yaw: ESCALATION.windowView.yaw, scene: { paleFace: TIMELINE.windowFace.shatter } },
-    { yaw: 0, scene: { staged: { ending: 'wallEyes', seconds: TIMELINE.wallEyes.stare } } },
-    { yaw: ESCALATION.behindYaw, pitch: 0.27, scene: { door: 1, staged: { ending: 'signWorker', seconds: TIMELINE.signWorker.swing } } },
-    { yaw: 0, scene: { staged: { ending: 'lastTrain', seconds: TIMELINE.lastTrain.cracks[2] } } },
-    { yaw: 0, scene: { crash: 0.2, staged: { ending: 'lastTrain', seconds: TIMELINE.lastTrain.crash + 0.2 } } },
-    { yaw: 0, scene: { staged: { ending: 'ceilingShade', seconds: TIMELINE.ceilingShade.near[2] } } },
-    { yaw: ESCALATION.doorYaw, scene: { staged: { ending: 'roomFire', seconds: TIMELINE.roomFire.back } } },
-    { yaw: ESCALATION.windowView.yaw, scene: { staged: { ending: 'airRaid', seconds: TIMELINE.airRaid.incoming } } },
-    { yaw: ESCALATION.windowView.yaw, scene: { staged: { ending: 'airRaid', seconds: TIMELINE.airRaid.burst + 0.2 } } },
-    { yaw: 0, scene: { staged: { ending: 'sealedFace', seconds: TIMELINE.sealedFace.struggles[1] } } },
-    { yaw: 0, pitch: ESCALATION.hairView, scene: { staged: { ending: 'drainHair', seconds: TIMELINE.drainHair.lift } } },
+    { of: 'poltergeist', yaw: 0, scene: { wreck: TIMELINE.poltergeist.slam } },
+    { of: 'cabbage', yaw: ESCALATION.pillowView.yaw, pitch: ESCALATION.pillowView.pitch, scene: { cabbage: TIMELINE.cabbage.away } },
+    { of: 'shelfFace', yaw: ESCALATION.shelfView.yaw, pitch: ESCALATION.shelfView.pitch, scene: { shelfFace: TIMELINE.shelfFace.away } },
+    { of: 'footprints', yaw: ESCALATION.climbView.yaw, pitch: ESCALATION.climbView.pitch[1], scene: { footprints: 60 } },
+    { of: 'wallHands', yaw: ESCALATION.wallView.yaw, pitch: ESCALATION.wallView.pitch, scene: { wallHands: TIMELINE.wallHands.away } },
+    { of: 'eyeballs', yaw: ESCALATION.eyesView.yaw, pitch: ESCALATION.eyesView.pitch, scene: { eyeballs: TIMELINE.eyeballs.away } },
+    { of: 'slotArm', yaw: ESCALATION.slotView.yaw, pitch: ESCALATION.slotView.pitch, scene: { doorLight: 1, slotArm: TIMELINE.slotArm.strike } },
+    { of: 'bentoFingers', yaw: ESCALATION.bentoView.yaw, pitch: ESCALATION.bentoView.pitch, scene: { bentoFingers: TIMELINE.bentoFingers.point } },
+    { of: 'foggedWindow', yaw: ESCALATION.windowView.yaw, scene: { foggedWindow: TIMELINE.foggedWindow.away } },
+    { of: 'xrayWall', yaw: ESCALATION.xrayView.yaw, scene: { xrayWall: TIMELINE.xrayWall.flashes[2] + 0.06 } },
+    { of: 'speakerDrum', yaw: ESCALATION.drumView.yaw, pitch: ESCALATION.drumView.pitch, scene: { speakerDrum: TIMELINE.speakerDrum.stare } },
+    { of: 'intercom', yaw: ESCALATION.intercomView.yaw, pitch: ESCALATION.intercomView.pitch, scene: { doorLight: 0.35, intercom: TIMELINE.intercom.away } },
+    { of: 'curtain', yaw: ESCALATION.windowView.yaw, scene: { curtain: TIMELINE.curtain.away } },
+    { of: 'windowIntruder', yaw: ESCALATION.windowView.yaw, scene: { breakIn: TIMELINE.windowIntruder.bangs[1] + 0.1 } },
+    { of: 'windowIntruder', yaw: 0, scene: { breakIn: TIMELINE.windowIntruder.aware } },
+    { of: 'windowPeeper', yaw: ESCALATION.windowView.yaw, scene: { peeper: TIMELINE.windowPeeper.press } },
+    { of: 'windowFace', yaw: ESCALATION.windowView.yaw, scene: { paleFace: TIMELINE.windowFace.cracks[2] } },
+    { of: 'windowFace', yaw: ESCALATION.windowView.yaw, scene: { paleFace: TIMELINE.windowFace.shatter } },
+    { of: 'wallEyes', yaw: 0, scene: { staged: { ending: 'wallEyes', seconds: TIMELINE.wallEyes.stare } } },
+    { of: 'signWorker', yaw: ESCALATION.behindYaw, pitch: 0.27, scene: { door: 1, eyeOffset: [0, 0.08, -0.95], fov: ESCALATION.workerFov, staged: { ending: 'signWorker', seconds: TIMELINE.signWorker.swing } } },
+    { of: 'signWorker', yaw: ESCALATION.behindYaw, pitch: 0.27, scene: { door: 1, eyeOffset: [0, 0.08, -0.95], fov: ESCALATION.workerFov, staged: { ending: 'signWorker', seconds: TIMELINE.signWorker.blackout - 0.4 } } },
+    { of: 'lastTrain', yaw: 0, scene: { staged: { ending: 'lastTrain', seconds: TIMELINE.lastTrain.cracks[2] } } },
+    { of: 'lastTrain', yaw: 0, scene: { crash: 0.2, staged: { ending: 'lastTrain', seconds: TIMELINE.lastTrain.crash + 0.2 } } },
+    { of: 'ceilingShade', yaw: 0, scene: { staged: { ending: 'ceilingShade', seconds: TIMELINE.ceilingShade.near[2] } } },
+    { of: 'roomFire', yaw: ESCALATION.doorYaw, scene: { staged: { ending: 'roomFire', seconds: TIMELINE.roomFire.back } } },
+    { of: 'airRaid', yaw: ESCALATION.windowView.yaw, scene: { staged: { ending: 'airRaid', seconds: TIMELINE.airRaid.incoming } } },
+    { of: 'airRaid', yaw: ESCALATION.windowView.yaw, scene: { staged: { ending: 'airRaid', seconds: TIMELINE.airRaid.burst + 0.2 } } },
+    { of: 'sealedFace', yaw: 0, scene: { staged: { ending: 'sealedFace', seconds: TIMELINE.sealedFace.struggles[1] } } },
+    { of: 'drainHair', yaw: 0, pitch: ESCALATION.hairView, scene: { staged: { ending: 'drainHair', seconds: TIMELINE.drainHair.lift } } },
+    { of: 'mannequins', yaw: 0, scene: { staged: { ending: 'mannequins', seconds: TIMELINE.mannequins.near[2] } } },
+    { of: 'flatline', yaw: 0, scene: { staged: { ending: 'flatline', seconds: TIMELINE.flatline.front } } },
+    { of: 'skyEye', yaw: ESCALATION.windowView.yaw, scene: { staged: { ending: 'skyEye', seconds: TIMELINE.skyEye.cracks[2] } } },
+    { of: 'skyEye', yaw: ESCALATION.windowView.yaw, scene: { staged: { ending: 'skyEye', seconds: TIMELINE.skyEye.shatter + 0.1 } } },
+    { of: 'resuscitation', yaw: 0, pitch: ESCALATION.supineView.pitch, scene: { eyeOffset: [...ESCALATION.supineAt], staged: { ending: 'resuscitation', seconds: TIMELINE.resuscitation.press } } },
+    { of: 'cupboard', yaw: ESCALATION.neighborView.yaw, scene: { staged: { ending: 'cupboard', seconds: TIMELINE.cupboard.pull } } },
   ]
   let previewing = false
   /**
-   * previews を1フレームに1つずつ用意して draw に渡す。
+   * shots を1フレームに1つずつ用意して draw に渡す。
    * 影は1フレームに1度しか描かれないため、まとめず、その間はタイトルの裏の部屋も描かない
    */
-  const visitPreviews = async (draw: () => void): Promise<void> => {
-    previewing = true
-    for (const { yaw, pitch = 0, scene: preview } of previews) {
+  const visitPreviews = async (shots: typeof previews, draw: () => void): Promise<void> => {
+    for (const { yaw, pitch = 0, scene: preview } of shots) {
+      // 放送を始めた後は、眠る演出や結果の画面が止まって見えないよう、合間に部屋を1枚描く
+      if (prepared) await nextFrame()
+      previewing = true
       await nextFrame()
       cancel.signal.throwIfAborted()
       const { x, y } = camera.rotation
-      camera.rotation.x = x + pitch
+      // いまの視線には足さない。結末で上を向いたままだと、見せたい物が画面から外れて準備されない
+      camera.rotation.x = VIEW.basePitch + pitch
       camera.rotation.y = yaw
       stage({ ...opening, ...preview }, 0)
       draw()
       camera.rotation.x = x
       camera.rotation.y = y
+      if (prepared) {
+        await nextFrame()
+        previewing = false
+      }
     }
     previewing = false
   }
 
-  /** タイトルの裏で、放送と結末に映りうるすべての場面を準備する。 */
-  const prepare = async (): Promise<void> => {
+  const previewed = new Set<(typeof previews)[number]>()
+  /** この進行表で起こりうる怪異と結末のうち、まだ準備していないもの */
+  const previewsOf = (slots: readonly Slot[]): typeof previews => {
+    const ids = new Set<string>(slots.some((slot) => slot.kind === 'news' && slot.finale) ? [FINALE_OUTCOME.ending] : [])
+    for (const slot of slots) {
+      if (!isScripted(slot)) continue
+      for (const { outcome } of slot.anomalies) {
+        if (outcome.kind === 'player_erode') ids.add(outcome.haunt)
+        if (outcome.kind === 'player_fatal') ids.add(outcome.ending)
+      }
+    }
+    return previews.filter((shot) => !previewed.has(shot) && (!shot.of || ids.has(shot.of)))
+  }
+  /** 部屋を動かし終えたら返す。返した準備は、番組の準備と重ねて進む */
+  const compileRoom = async (shots: typeof previews): Promise<Promise<void>[]> => {
     const compiling: Promise<void>[] = []
-    await visitPreviews(() => compiling.push(renderer.compileAsync(scene, camera)))
-    const today = game.state.program
-    await Promise.all([program.build(newsOf(today)), ...compiling])
-    await program.rehearse()
-    // 画面に出さないよう、同じ形式の小さな撮影先へ描く
+    await visitPreviews(shots, () => compiling.push(renderer.compileAsync(scene, camera)))
+    return compiling
+  }
+  /** 画面に出さないよう、同じ形式の小さな撮影先へ描いて、残りの準備を済ませる */
+  const rehearseRoom = async (shots: typeof previews): Promise<void> => {
     const offscreen = new RenderTarget(1, 1, { type: HalfFloatType, samples: renderer.samples, colorSpace: LinearSRGBColorSpace })
-    await visitPreviews(() => {
+    await visitPreviews(shots, () => {
       renderer.setRenderTarget(offscreen)
       renderer.render(scene, camera)
       renderer.setRenderTarget(null)
     })
     offscreen.dispose()
+    for (const shot of shots) previewed.add(shot)
+  }
+
+  /** タイトルの裏で、一日目の放送と結末に映りうるすべての場面を準備する。 */
+  const prepare = async (): Promise<void> => {
+    const today = game.state.program
+    const shots = previewsOf(today)
+    const compiling = await compileRoom(shots)
+    await Promise.all([program.build(newsOf(today)), ...compiling])
+    await program.rehearse()
+    await rehearseRoom(shots)
     await program.settle()
     // 最初の1枚は写し取りに時間がかかるため、放送中に止まらないよう、ここで一度済ませる
     await encyclopedia.warmUp(photographTv())
@@ -317,12 +366,18 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
   }
 
   let gathering: Promise<void> | null = null
-  /** 日が替わるかやり直すと、番組が変わる。新しい番組の取材現場と差し込み映像を作り足す。 */
+  /** この進行表で要る、取材現場・差し込み映像・怪異・結末のうち、まだない分を作り足す。 */
+  const gather = async (slots: readonly Slot[]): Promise<void> => {
+    const shots = previewsOf(slots)
+    const compiling = await compileRoom(shots)
+    await Promise.all([program.prepareNews(newsOf(slots)), ...compiling])
+    await rehearseRoom(shots)
+  }
+  /** 日が替わるかやり直すと、番組が変わる。新しい番組に要る物を作り足す。次の番組が決まっていれば、眠るかやり直すのを待たずに始める。 */
   const prepareToday = (): void => {
-    const today = game.state.program
+    const today = game.state.upcoming ?? game.state.program
     if (!prepared || gathering || readyProgram === today) return
-    gathering = program
-      .prepareNews(newsOf(today))
+    gathering = gather(today)
       .then(() => {
         readyProgram = today
       })

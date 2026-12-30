@@ -215,6 +215,21 @@ export type TvEffect =
   | 'shelfFace'
   | 'snowFootprints'
   | 'drainHair'
+  | 'tankHands'
+  | 'mannequin'
+  | 'flockFace'
+  | 'lotteryEyes'
+  | 'slotArms'
+  | 'pulseChart'
+  | 'skyEye'
+  | 'fingerSkewers'
+  | 'fogWriting'
+  | 'chestFilm'
+  | 'breathingDummy'
+  | 'drumFace'
+  | 'foldedMan'
+  | 'intercomFace'
+  | 'sheetFigure'
 
 /** 画面右上の時刻（0時からの秒数）。中継に映る時計も同じ値を使う。 */
 export function clockSeconds(broadcastSeconds: number): number {

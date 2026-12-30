@@ -92,6 +92,11 @@ const capture = {
       if (id.endsWith('/src/broadcast/program.ts')) {
         return patch(code, 'const cut = cutAt(news, slotSeconds, presented, pageSeconds)', 'const cut = globalThis.__captureCut ?? cutAt(news, slotSeconds, presented, pageSeconds)')
       }
+      // three の内部の ID は乱数で作られる。撮影の固定した乱数で作ると、別の絵の ID と重なり、絵が入れ替わったり、シェーダーが壊れたりする。
+      // 絵が変わらないよう、固定した乱数も同じ数だけ進めておく
+      if (/[\\/]three\.core-[^\\/]*\.js/.test(id)) {
+        return `const nativeRandom = Math.random.bind(Math)\nconst idRandom = () => (Math.random(), nativeRandom())\n${patch(code, 'function generateUUID() {', 'function generateUUID() { const Math = { random: idRandom }')}`
+      }
       // 固定した影は、先に撮った場面の姿が残る。撮る順番で絵が変わらないよう、毎回描き直す
       if (id.endsWith('/src/broadcast/kit.ts')) return patch(code, 'object.shadow.autoUpdate = false', 'object.shadow.autoUpdate = true')
     } catch (error) {

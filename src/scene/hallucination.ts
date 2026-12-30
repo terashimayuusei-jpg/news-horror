@@ -13,7 +13,6 @@ import {
   RedFormat,
   RepeatWrapping,
   RGBAFormat,
-  RGFormat,
   type Texture,
   Vector3,
   Vector4,
@@ -21,7 +20,7 @@ import {
 import { color, cos, exp, float, fract, mix, normalize, positionGeometry, positionWorld, screenUV, select, sin, smoothstep, step, texture, time as timeNode, transformNormalToView, uniform, vec2, vec3 } from 'three/tsl'
 import { QUALITY } from '../broadcast/broadcastConfig.ts'
 import { addMesh, type Vec3 } from '../broadcast/kit.ts'
-import { createFaceRelief } from '../broadcast/models/characters.ts'
+import { getFaceMap } from '../broadcast/models/faceMap.ts'
 import { createRandom, getNoise } from '../broadcast/textures.ts'
 import { bake } from '../core/profiler.ts'
 import type { NoiseVolume } from './noiseVolume.ts'
@@ -132,20 +131,6 @@ function scatterEyes({ size: [w, h], hole, faces }: Side, seed: number): Texture
   return table
 }
 
-/** 顔の起伏を、口を閉じた姿（R）と開いた姿（G）で持つ表。 */
-function createFaceMap(): Texture | null {
-  const relief = createFaceRelief()
-  if (!relief) return null
-  const { width, height, closed, open } = relief
-  const data = new Uint16Array(width * height * 2)
-  for (let i = 0; i < width * height; i++) data.set([DataUtils.toHalfFloat(closed[i]), DataUtils.toHalfFloat(open[i])], i * 2)
-  const map = new DataTexture(data, width, height, RGFormat, HalfFloatType)
-  map.minFilter = LinearFilter
-  map.magFilter = LinearFilter
-  map.needsUpdate = true
-  return map
-}
-
 /** 筋の流れを決める、継ぎ目のないなだらかなムラ（0〜1）。毎フレーム計算すると重いので、1枚に焼いて重ねる。 */
 function createStreamMap(): Texture {
   const { coarse } = getNoise(QUALITY.textureSize)
@@ -175,7 +160,7 @@ function createStreamMap(): Texture {
 export function createHallucination(noiseAt: NoiseVolume, wallpaper: Texture): Hallucination {
   const object = new Group()
   const [level, eyes, faces, stare, press] = [uniform(0), uniform(0), uniform(0), uniform(0), uniform(0)]
-  const faceMap = bake('壁の幻覚', createFaceMap)
+  const faceMap = getFaceMap()
   const streamMap = bake('壁の幻覚', createStreamMap)
   const depth = ROOM.frontZ - ROOM.backZ
   const [half, middle, middleZ, gap] = [ROOM.width / 2, ROOM.height / 2, (ROOM.frontZ + ROOM.backZ) / 2, 0.006]

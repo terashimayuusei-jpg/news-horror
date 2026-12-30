@@ -54,10 +54,10 @@ export function checkout(commit) {
   }
 }
 
-const COUNT_PIPELINES = `globalThis.__pipelines = 0
+const COUNT_PIPELINES = `globalThis.__pipelines = 0; globalThis.__pipelineNames = []
 for (const name of ['createRenderPipeline', 'createRenderPipelineAsync']) {
   const create = GPUDevice.prototype[name]
-  GPUDevice.prototype[name] = function (descriptor) { globalThis.__pipelines++; return create.call(this, descriptor) }
+  GPUDevice.prototype[name] = function (descriptor) { globalThis.__pipelines++; globalThis.__pipelineNames.push(descriptor.label); return create.call(this, descriptor) }
 }`
 
 const verify = {
@@ -75,14 +75,14 @@ const verify = {
     const { createPage } = await import('virtual:verify')
     // 比べる元のコミットには、図鑑がまだないことがある
     const book = typeof encyclopedia === 'undefined' ? null : encyclopedia
-    return createPage({ game, program, stage, camera, renderer, scene, tv, toBroadcastFrame, input, encyclopedia: book, loop, readyAt })
+    return createPage({ game, program, stage, camera, renderer, scene, tv, toBroadcastFrame, input, encyclopedia: book, loop, readyAt, gather: typeof gather === 'undefined' ? null : gather })
   })
   ${spot}`)
   },
 }
 
-/** root のゲームを開き、番組の準備が済むまで待つ。run は page.js の関数を呼び、返り値を受け取る。 */
-export async function openGame(root = ROOT) {
+/** root のゲームを開き、番組の準備が済むまで待つ。query は URL に付ける文字（'?profile' など）。run は page.js の関数を呼び、返り値を受け取る。 */
+export async function openGame(root = ROOT, query = '') {
   const server = await createServer({
     configFile: false,
     root,
@@ -96,7 +96,7 @@ export async function openGame(root = ROOT) {
   const profile = mkdtempSync(join(tmpdir(), 'news-horror-verify-'))
   const browser = spawn(findBrowser(), [
     '--headless=new', `--user-data-dir=${profile}`, `--remote-debugging-port=${DEBUG_PORT}`, '--enable-unsafe-webgpu',
-    '--window-size=1920,1080', '--force-device-scale-factor=1', '--no-first-run', '--mute-audio', `http://127.0.0.1:${PORT}/`,
+    '--window-size=1920,1080', '--force-device-scale-factor=1', '--no-first-run', '--mute-audio', `http://127.0.0.1:${PORT}/${query}`,
   ], { stdio: 'ignore' })
   const closed = new Promise((done) => browser.once('close', done))
   let errors = 0
@@ -130,6 +130,7 @@ export async function openGame(root = ROOT) {
         errors += 1
         console.error('  ERR', method === 'Runtime.exceptionThrown' ? params.exceptionDetails.exception?.description : params.args.map((arg) => arg.value ?? arg.description).join(' '))
       } else if (method === 'Runtime.consoleAPICalled' && params.args[0]?.value === '[verify]') console.log(params.args[1].value)
+      else if (method === 'Runtime.consoleAPICalled' && String(params.args[0]?.value).startsWith('[profile]')) console.log(params.args[0].value)
     }
     const send = (method, params = {}) => new Promise((done, failed) => {
       const id = ++sent

@@ -4,7 +4,6 @@ import {
   Color,
   CylinderGeometry,
   DirectionalLight,
-  ExtrudeGeometry,
   FogExp2,
   Group,
   HemisphereLight,
@@ -13,12 +12,11 @@ import {
   MeshStandardNodeMaterial,
   PlaneGeometry,
   PointLight,
-  Shape,
   SphereGeometry,
   type Texture,
   TorusGeometry,
 } from 'three/webgpu'
-import { projectUv, roundedBox, sheet } from '../scene/shapes.ts'
+import { projectUv, sheet } from '../scene/shapes.ts'
 import { ANOMALY_TIMING, QUALITY } from './broadcastConfig.ts'
 import { addSky, baseScene, boundsOf, type FieldScene, place, track } from './fieldKit.ts'
 import { addCable, addMesh, clamp01, type CameraSet, createSpot, FieldCamera, freezeShadows, glow, markDynamic, mergeStatic, smooth, type SurfaceLibrary, type Vec3, worldBox } from './kit.ts'
@@ -79,7 +77,6 @@ import {
 import type { ZombieFactory } from './models/zombie.ts'
 import {
   addPowerLines,
-  addRod,
   createBlockWall,
   createConeBar,
   createHouse,
@@ -97,8 +94,7 @@ import {
 import { createMoon } from './models/moon.ts'
 import { createGhostTrain } from './models/train.ts'
 import type { SceneId, ShotId } from './newsFeed.ts'
-import { createBackyard, createCabbageFarm, createHighland, createLibraryHall } from './reportScenes.ts'
-import { createPicture } from './textures.ts'
+import { createBackyard, createCabbageFarm, createClinicScene, createCorridor, createExchange, createFuelStation, createGymnasiumScene, createHighland, createKeyShopScene, createKitchenScene, createLibraryHall, createLivingRoomScene, createLotteryHall, createRooftopScene, createSaleFloor, createSkewerBar, createStarDome, createWashroomScene, createWaterside } from './reportScenes.ts'
 import { clockSeconds } from './tvCanvas.ts'
 
 /** 蛍光灯の寿命のような、不規則なちらつき。 */
@@ -625,92 +621,13 @@ function createResidential(library: SurfaceLibrary, createZombie: ZombieFactory)
   return field
 }
 
-/** ヘルメットと反射材を着けた、立ち姿の人物。工事の作業員と防災訓練の参加者に使う。 */
+/** ヘルメットと反射材を着けた、立ち姿の人物。工事の作業員に使う。 */
 function createHelmetedPerson(library: SurfaceLibrary, coat: number): PedestrianModel {
   const person = createPedestrian(library, { coat, umbrella: false, detail: 40 })
   person.setWalk(0.4)
   addMesh(person.object, new CylinderGeometry(0.207, 0.207, 0.06, 32, 1, true), glow(0xe8f0d8, 0.5), [0, 1.12, 0]).scale.z = 0.72
   addMesh(person.object, new SphereGeometry(0.125, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), library.material('paintedMetal', 0xe4e6e4), [0, 1.67, -0.005])
   return person
-}
-
-/** ANM-17: 防災訓練の受付テントと参加者。 */
-function createDrill(library: SurfaceLibrary): Group {
-  const drill = new Group()
-  const canvas = library.material('canvas', 0xe6e8ea)
-  const pole = library.material('paintedMetal', 0xa8aeb2, 0.6)
-  const [x, z, w, d] = [0.1, -2.6, 3.4, 2]
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) addMesh(drill, worldBox(0.05, 2.1, 0.05), pole, [x + (sx * w) / 2, 1.05, z + (sz * d) / 2])
-  const slope = 0.42
-  for (const s of [-1, 1]) {
-    addMesh(drill, worldBox(w + 0.2, 0.03, d / 2 / Math.cos(slope) + 0.06), canvas, [x, 2.1 + (Math.tan(slope) * d) / 4, z + (s * d) / 4], [s * slope, 0, 0])
-  }
-  // 前の垂れ幕は、下のふちが波形に切れている
-  const valance = new Shape()
-  valance.moveTo(-w / 2 - 0.1, 0.12)
-  valance.lineTo(-w / 2 - 0.1, -0.08)
-  const scallops = 12
-  for (let i = 0; i < scallops; i++) {
-    const step = (w + 0.2) / scallops
-    valance.quadraticCurveTo(-w / 2 - 0.1 + (i + 0.5) * step, -0.17, -w / 2 - 0.1 + (i + 1) * step, -0.08)
-  }
-  valance.lineTo(w / 2 + 0.1, 0.12)
-  const blue = library.material('canvas', 0x2c5fa8)
-  addMesh(drill, projectUv(new ExtrudeGeometry(valance, { depth: 0.012, bevelEnabled: false }), 1.6), blue, [x, 2.0, z + d / 2 + 0.03])
-  // 骨組み: 桁・棟・妻の斜材と、足元の重し
-  const ridgeY = 2.06 + (Math.tan(slope) * d) / 2
-  for (const s of [-1, 1]) addMesh(drill, worldBox(w, 0.035, 0.035), pole, [x, 2.06, z + (s * d) / 2])
-  addMesh(drill, worldBox(w, 0.035, 0.035), pole, [x, ridgeY, z])
-  for (const sx of [-1, 0, 1]) for (const s of [-1, 1]) addRod(drill, [x + (sx * w) / 2, 2.05, z + (s * d) / 2], [x + (sx * w) / 2, ridgeY, z], 0.016, pole)
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) {
-      addMesh(drill, worldBox(0.16, 0.02, 0.16), pole, [x + (sx * w) / 2, 0.01, z + (sz * d) / 2])
-      addMesh(drill, roundedBox([0.26, 0.14, 0.2], 0.03), library.material('canvas', 0x3b4a5a), [x + (sx * w) / 2 - sx * 0.14, 0.08, z + (sz * d) / 2])
-    }
-  }
-  // 会議用の折りたたみ机
-  addMesh(drill, roundedBox([2.2, 0.035, 0.6], 0.011), library.material('paintedMetal', 0xb9b2a0), [x, 0.72, z + 0.35])
-  addMesh(drill, worldBox(2.2, 0.018, 0.61), library.material('paintedMetal', 0x3a3d40), [x, 0.7, z + 0.35])
-  for (const s of [-1, 1]) {
-    for (const dz of [0.11, 0.59]) addRod(drill, [x + s * 0.95, 0, z + dz], [x + s * 0.92, 0.7, z + dz], 0.014, pole)
-    addRod(drill, [x + s * 0.95, 0.05, z + 0.11], [x + s * 0.95, 0.05, z + 0.59], 0.012, pole)
-    addRod(drill, [x + s * 0.93, 0.4, z + 0.59], [x + s * 0.5, 0.69, z + 0.59], 0.01, pole)
-  }
-  // 備蓄品の箱
-  const carton = library.material('cardboard', 0xb98f5e)
-  const label = new MeshStandardNodeMaterial({
-    map: createPicture(256, 160, 92, (ctx, bw, bh) => {
-      ctx.fillStyle = '#c9c6ba'
-      ctx.fillRect(0, 0, bw, bh)
-      ctx.fillStyle = '#b0281e'
-      ctx.fillRect(0, 0, bw, 34)
-      ctx.fillStyle = '#23262a'
-      ctx.textAlign = 'center'
-      ctx.font = '900 62px "Noto Sans JP", "BIZ UDPGothic", "Yu Gothic", sans-serif'
-      ctx.fillText('備蓄水', bw / 2, 112)
-    }),
-    roughness: 0.8,
-  })
-  for (const [bx, by, bz, turn] of [[-0.7, 0.88, 0.3, 0.1], [-0.3, 0.88, 0.4, -0.2], [0.75, 0.88, 0.3, 0.05], [1.95, 0.15, 0.7, 0.3], [2, 0.45, 0.72, 0.15]] as const) {
-    const box = new Group()
-    addMesh(box, worldBox(0.36, 0.28, 0.3, 0.8), carton)
-    // 合わせ目のテープと、前後の札
-    addMesh(box, worldBox(0.364, 0.003, 0.05), library.material('paintedMetal', 0x9c7a48), [0, 0.14, 0])
-    for (const s of [-1, 1]) {
-      addMesh(box, worldBox(0.003, 0.07, 0.05), library.material('paintedMetal', 0x9c7a48), [s * 0.181, 0.106, 0])
-      addMesh(box, new PlaneGeometry(0.16, 0.1), label, [0, -0.02, s * 0.151], [0, s > 0 ? 0 : Math.PI, 0])
-    }
-    place(drill, box, [x + bx, by, z + bz], turn)
-  }
-  for (const [px, pz, facing, coat] of [[-1.15, -0.5, 2.5, 0x4a5a6e], [-0.35, -0.75, 3.5, 0x6a5f55], [0.95, -0.4, 3.9, 0x4c1f24], [-0.55, -2.95, 0.2, 0xe07a1c], [0.6, -2.9, -0.2, 0xe07a1c]] as const) {
-    const person = createHelmetedPerson(library, coat)
-    person.setWalk(0)
-    person.object.position.set(px, 0, pz)
-    person.object.rotation.y = facing
-    drill.add(person.object)
-  }
-  mergeStatic(drill)
-  return markDynamic(drill)
 }
 
 /** ANM-28 / 38: 柵で囲った寝床に、カピバラの親子がいる獣舎。 */
@@ -837,10 +754,9 @@ function createPark(library: SurfaceLibrary): FieldScene {
   place(damaged, createBin(library), [2.3, 0, -2.4])
   place(damaged, createPlanter(library, 0.7), [-2.9, 0, -2.2])
   mergeStatic(damaged)
-  const drill = createDrill(library)
   const zoo = createZoo(library)
   const mourning = createMourning(library)
-  scene.add(markDynamic(damaged), drill, zoo.object, mourning.object)
+  scene.add(markDynamic(damaged), zoo.object, mourning.object)
 
   for (const [x, z, h, seed] of [[-3.6, -3.4, 8, 1], [3.2, -5.5, 9, 2], [-7.5, -9, 10, 3], [0.4, -11, 10, 4], [7.5, -10, 9, 5], [-3.4, -17, 11, 6]] as const) {
     const tree = createBareTree(library, seed, h)
@@ -886,11 +802,6 @@ function createPark(library: SurfaceLibrary): FieldScene {
     new FieldCamera(28, [-1, 0.75, 3.6], [-0.1, 0.5, -0.5], 0.8),
   ]
   const shotViews: Readonly<Partial<Record<ShotId, CameraSet>>> = {
-    drill: [
-      wideView,
-      new FieldCamera(36, [4, 2.1, 3], [0.1, 1.1, -1.8]),
-      new FieldCamera(30, [-2, 1.5, 4], [0.1, 1.2, -1.6], 1.2),
-    ],
     zoo: [
       new FieldCamera(30, [0.9, 1.15, 3.9], [0, 0.42, -0.3], 0.8),
       new FieldCamera(28, [2.4, 1.3, 2.6], [-0.1, 0.4, -0.3], 0.8),
@@ -918,7 +829,6 @@ function createPark(library: SurfaceLibrary): FieldScene {
       field.view.update(time, cut.seconds)
       lights[1].setLevel(flicker(time, 2))
       damaged.visible = shot === null
-      drill.visible = shot === 'drill'
       zoo.object.visible = shot === 'zoo'
       zoo.update(time)
       zoo.cage.setCorrupted(effect === 'brokenCage')
@@ -1230,6 +1140,21 @@ const FACTORIES: Readonly<Record<SceneId, (resources: FieldResources) => FieldSc
   library: ({ library }) => createLibraryHall(library),
   highland: ({ library }) => createHighland(library),
   backyard: ({ library }) => createBackyard(library),
+  fuelStation: ({ library }) => createFuelStation(library),
+  saleFloor: ({ library }) => createSaleFloor(library),
+  waterside: ({ library }) => createWaterside(library),
+  lotteryHall: ({ library }) => createLotteryHall(library),
+  corridor: ({ library }) => createCorridor(library),
+  exchange: ({ library }) => createExchange(library),
+  starDome: ({ library }) => createStarDome(library),
+  grillBar: ({ library }) => createSkewerBar(library),
+  livingRoom: ({ library }) => createLivingRoomScene(library),
+  clinic: ({ library }) => createClinicScene(library),
+  gymnasium: ({ library }) => createGymnasiumScene(library),
+  washroom: ({ library }) => createWashroomScene(library),
+  kitchen: ({ library }) => createKitchenScene(library),
+  keyShop: ({ library }) => createKeyShopScene(library),
+  rooftop: ({ library }) => createRooftopScene(library),
 }
 
 export function createFieldScene(id: SceneId, resources: FieldResources): FieldScene {

@@ -289,18 +289,20 @@ export interface CommentatorModel {
 }
 
 /** 元の模様の明暗を残したまま、別の色に染めた材質。 */
-function dye(source: MeshStandardMaterial, { tint, gain }: { tint: number; gain: number }): MeshStandardNodeMaterial {
+/** even は、元の絵の濃淡をならす割合（0〜1） */
+function dye(source: MeshStandardMaterial, { tint, gain, even = 0 }: { tint: number; gain: number; even?: number }): MeshStandardNodeMaterial {
   const material = new MeshStandardNodeMaterial({
     roughness: source.roughness,
     normalMap: source.normalMap,
     normalScale: source.normalScale,
     alphaTest: source.alphaTest,
     side: source.side,
-    vertexColors: source.vertexColors,
+    // 頂点の色は、生え際の赤み。ならした肌には、斑に見えるので付けない
+    vertexColors: source.vertexColors && even === 0,
   })
   if (source.map) {
     const pattern = texture(source.map)
-    material.colorNode = vec4(color(tint).mul(luminance(pattern.rgb)).mul(gain), pattern.a)
+    material.colorNode = vec4(color(tint).mul(luminance(pattern.rgb).mul(gain * (1 - even)).add(even)), pattern.a)
   } else material.color.set(tint)
   return material
 }
@@ -854,7 +856,7 @@ export function createLoadedShade(light?: PointLight): ShadeModel | null {
   }
 }
 
-type Dye = Parameters<typeof dye>[1]
+export type Dye = Parameters<typeof dye>[1]
 type Hand = { at: Vec3; aim: Vec3 }
 
 interface IntervieweeLook {
@@ -868,9 +870,11 @@ interface IntervieweeLook {
   /** 頭の幅・高さ・奥行きの倍率 */
   headScale: Vec3
   face: FaceShape
-  hat: { shape: 'cap' | 'knit' | 'helmet'; tint: number } | null
+  hat: { shape: 'cap' | 'knit' | 'helmet' | 'band'; tint: number } | null
   /** 首に巻く手拭いや襟巻きの色 */
   scarf: number | null
+  /** 胸当てのある前掛けの色 */
+  apron?: number
   /** 眼鏡の縁の色 */
   glasses: number | null
   /** 左右の手首の位置と、指先の向く先。null なら腕を下ろす */
@@ -935,6 +939,120 @@ const INTERVIEWEES = {
     glasses: null,
     hands: [{ at: [0.19, 1.05, 0.2], aim: [0.12, 1.03, 0.36] }, { at: [-0.19, 1.06, 0.2], aim: [-0.12, 1.04, 0.36] }],
   },
+  attendant: {
+    coat: { tint: 0xb03a28, gain: 9 },
+    trousers: { tint: 0x2c3444, gain: 5 },
+    hair: { tint: 0x241f1c, gain: 2.6 },
+    tie: null,
+    brow: 0x26201c,
+    skin: 0xf6d2b4,
+    headScale: [1.06, 0.99, 1],
+    face: { jaw: 0.3, nose: 0.24 },
+    hat: { shape: 'cap', tint: 0xb8301f },
+    scarf: 0xe4e0d2,
+    glasses: null,
+    hands: [{ at: [0.2, 0.98, 0.2], aim: [0.17, 0.95, 0.36] }, { at: [-0.2, 0.99, 0.2], aim: [-0.17, 0.96, 0.36] }],
+  },
+  chairman: {
+    coat: { tint: 0x2c4a8c, gain: 9 },
+    trousers: { tint: 0x35332f, gain: 5 },
+    hair: { tint: 0xa6a39c, gain: 4.4 },
+    tie: null,
+    brow: 0x77726a,
+    skin: 0xf2cbb0,
+    headScale: [1.09, 0.96, 1.05],
+    face: { jaw: 0.34, nose: 0.42 },
+    hat: null,
+    scarf: 0xb8342a,
+    glasses: 0x3a3026,
+    hands: null,
+  },
+  resident: {
+    coat: { tint: 0x7a7468, gain: 9 },
+    trousers: { tint: 0x33383e, gain: 5 },
+    hair: { tint: 0x35302c, gain: 3 },
+    tie: null,
+    brow: 0x2e2a26,
+    skin: 0xecd0ba,
+    headScale: [0.97, 1.02, 1],
+    face: { jaw: 0.1, nose: -0.05 },
+    hat: null,
+    scarf: 0x4c5a4e,
+    glasses: null,
+    hands: null,
+  },
+  astronomer: {
+    coat: { tint: 0x3f4f6e, gain: 9 },
+    trousers: { tint: 0x3a3a38, gain: 5 },
+    hair: { tint: 0x2c2620, gain: 3 },
+    tie: { tint: 0x5a2c34, gain: 2.4 },
+    brow: 0x2e2822,
+    skin: 0xf4dcc6,
+    headScale: [0.98, 1.04, 1.01],
+    face: { jaw: -0.02, nose: 0.3 },
+    hat: null,
+    scarf: null,
+    glasses: 0x6a6e72,
+    hands: null,
+  },
+  grillMaster: {
+    coat: { tint: 0x34383c, gain: 9 },
+    trousers: { tint: 0x2c2e32, gain: 5 },
+    hair: { tint: 0x5a5650, gain: 3.6 },
+    tie: null,
+    apron: 0x35508a,
+    brow: 0x3a3630,
+    skin: 0xeec09c,
+    headScale: [1.08, 0.97, 1.03],
+    face: { jaw: 0.4, nose: 0.5 },
+    hat: { shape: 'band', tint: 0xa8a69c },
+    scarf: 0x34507a,
+    glasses: null,
+    hands: null,
+  },
+  doctor: {
+    coat: { tint: 0x8d9394, gain: 14, even: 0.6 },
+    trousers: { tint: 0x3a4048, gain: 5 },
+    hair: { tint: 0x6e6a64, gain: 3.6 },
+    tie: { tint: 0x3a4a78, gain: 2.6 },
+    brow: 0x4a4640,
+    skin: 0xf2d4be,
+    headScale: [1.03, 1.02, 1.01],
+    face: { jaw: 0.12, nose: 0.42 },
+    hat: null,
+    scarf: null,
+    glasses: 0x34383c,
+    hands: null,
+  },
+  instructor: {
+    coat: { tint: 0x2c3c58, gain: 9 },
+    trousers: { tint: 0x2a3244, gain: 5 },
+    hair: { tint: 0x1f1c1a, gain: 2.4 },
+    tie: null,
+    brow: 0x241f1c,
+    skin: 0xf0caa6,
+    headScale: [1.05, 0.98, 1.02],
+    face: { jaw: 0.34, nose: 0.16 },
+    hat: { shape: 'cap', tint: 0x27344e },
+    scarf: 0xb0502c,
+    glasses: null,
+    hands: [{ at: [0.2, 1, 0.2], aim: [0.1, 0.97, 0.36] }, { at: [-0.2, 1.01, 0.2], aim: [-0.1, 0.98, 0.36] }],
+  },
+  locksmith: {
+    coat: { tint: 0x5c6470, gain: 10 },
+    trousers: { tint: 0x34363c, gain: 5 },
+    hair: { tint: 0x9c9a94, gain: 4 },
+    tie: null,
+    apron: 0x3a5a4c,
+    brow: 0x6e6a62,
+    skin: 0xf0d0b4,
+    headScale: [0.95, 1.05, 1.02],
+    face: { jaw: -0.12, nose: 0.24 },
+    hat: null,
+    scarf: 0x6a4434,
+    glasses: 0x2a2c30,
+    hands: null,
+  },
 } as const satisfies Record<string, IntervieweeLook>
 
 export type IntervieweeId = keyof typeof INTERVIEWEES
@@ -994,6 +1112,20 @@ function addHat(parent: Group, library: SurfaceLibrary, { shape, tint }: NonNull
     }), wool)
     return
   }
+  if (shape === 'band') {
+    // ねじって額に巻いた手拭い。2本の撚りと、横で結んだ端
+    const cloth = library.material('cloth', tint)
+    for (const phase of [0, Math.PI]) {
+      addMesh(parent, pipe(Array.from({ length: 72 }, (_, i): Vec3 => {
+        const a = (i / 72) * Math.PI * 2
+        const twist = a * 9 + phase
+        const r = 1.03 + 0.07 * Math.cos(twist)
+        return [Math.sin(a) * 0.094 * r, 1.672 + 0.008 * Math.sin(twist) + 0.014 * Math.cos(a), 0.004 + Math.cos(a) * 0.117 * r]
+      }), 0.0105, 216, 7, true), cloth)
+    }
+    for (const lift of [-0.5, 0.35]) addMesh(parent, pipe([[0.1, 1.672, 0.03], [0.118, 1.675 + lift * 0.02, 0.042], [0.134, 1.675 + lift * 0.055, 0.05]], 0.0085, 8, 7), cloth)
+    return
+  }
   // 作業用のヘルメット。頭頂から前後へ走る溝と、短いつば、顎の紐
   const shell = library.material('paintedMetal', tint, 0.5)
   addMesh(parent, createDome([0.112, 0.118, 0.137], { count: 6, depth: -0.022, sharp: 0.2 }), shell, [0, 1.65, 0.002], [-0.05, 0, 0])
@@ -1020,6 +1152,23 @@ function addScarf(parent: Group, cloth: Material): void {
       return [side * (0.018 + v * 0.03) + across, 1.44 - v * 0.24, 0.066 + 0.062 * smooth(0, 0.45, v) - Math.abs(across) * 0.25 + pleat + side * 0.003]
     }), cloth)
   }
+}
+
+/** 胸から腿までの前掛け。上着の合わせ目と釦を覆い、紐を首の後ろへ回す。 */
+function addApron(parent: Group, cloth: Material): void {
+  const depth = (x: number, y: number): number => -0.02 + (0.18 + 0.014 * smooth(1.3, 1.05, y)) * Math.sqrt(1 - (x / 0.23) ** 2)
+  addMesh(parent, sheet(24, 32, [0.4, 0.72], 0.2, (u, v) => {
+    const y = 1.392 - v * 0.72
+    const x = (0.5 - u) * (0.2 + 0.18 * smooth(0.18, 0.36, v))
+    return [x, y, depth(x, y) + 0.004 * Math.sin(u * 17) * smooth(0.45, 1, v)]
+  }), cloth)
+  // 腰の紐
+  addMesh(parent, sheet(24, 2, [0.4, 0.03], 0.2, (u, v) => {
+    const x = (0.5 - u) * 0.39
+    const y = 1.105 - v * 0.034
+    return [x, y, depth(x, y) + 0.005]
+  }), cloth)
+  for (const side of [-1, 1]) addMesh(parent, pipe([[side * 0.092, 1.385, depth(0.092, 1.385) + 0.003], [side * 0.086, 1.43, 0.098], [side * 0.08, 1.47, 0.04]], 0.006, 12, 6), cloth)
 }
 
 /** 取材に答える人。読み込めなければ null。 */
@@ -1056,6 +1205,7 @@ export function createInterviewee(library: SurfaceLibrary, id: IntervieweeId): I
   if (look.hat) addHat(worn, library, look.hat)
   if (look.glasses !== null) addGlasses(worn, look.glasses, STANDING_FACE)
   if (look.scarf !== null) addScarf(object, library.material('cloth', look.scarf))
+  if (look.apron !== undefined) addApron(object, library.material('cloth', look.apron))
 
   const held = new Group()
   held.position.set(0, 1, 0.225)
