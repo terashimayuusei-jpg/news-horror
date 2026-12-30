@@ -1,13 +1,13 @@
 import { CylinderGeometry, Group, MeshStandardNodeMaterial, SphereGeometry, TorusGeometry } from 'three/webgpu'
-import { createRelief, projectUv, sheet } from '../../scene/shapes.ts'
+import { createRelief, projectUv, roundedBox, sheet } from '../../scene/shapes.ts'
 import { addMesh, markDynamic, mergeStatic, type SurfaceLibrary, type Vec3, worldBox } from '../kit.ts'
 import { createRandom } from '../textures.ts'
 import { createSmoke } from './grillBar.ts'
 import { createCapybaras, createParkFence, createStraw } from './park.ts'
 import { brush, createCagePanel, type PropModel } from './props.ts'
 
-/** 獣舎の寸法（m）。fence は柵の奥行き、gapX は、異変で破られる1区画の中心。pool は湯船の中心と半径 */
-export const YARD = { fence: -1.9, gapX: 0.35, pool: { x: -1.55, z: 0.25, radius: 1.05 } } as const
+/** 獣舎の寸法（m）。fence は柵の奥行き、gapX は、異変で破られる1区画の中心。pool は湯船の中心と半径、bale は赤ちゃんの乗る藁の束 */
+export const YARD = { fence: -1.9, gapX: -0.35, pool: { x: -1.55, z: 0.25, radius: 1.05 }, bale: { x: 0.6, z: 0.08, w: 0.98, h: 0.3, d: 0.46 } } as const
 
 export interface CapybaraYard {
   object: Group
@@ -38,6 +38,12 @@ export function createCapybaraYard(library: SurfaceLibrary): CapybaraYard {
   addMesh(set, new CylinderGeometry(0.2, 0.17, 0.14, 32, 1, true), tub, [1.75, 0.07, -0.75])
   addMesh(set, new TorusGeometry(0.2, 0.009, 8, 32), tub, [1.75, 0.14, -0.75], [Math.PI / 2, 0, 0])
   addMesh(set, new CylinderGeometry(0.19, 0.19, 0.004, 32), new MeshStandardNodeMaterial({ color: 0x141d20, roughness: 0.06 }), [1.75, 0.115, -0.75])
+  // 赤ちゃんの乗る、藁の束
+  const { bale } = YARD
+  addMesh(set, roundedBox([bale.w, bale.h, bale.d], 0.05, 0.5), library.material('soil', 0xffe49c), [bale.x, bale.h / 2, bale.z])
+  addMesh(set, createStraw(520, [bale.w * 0.52, bale.d * 0.54], 94), library.material('plant', 0xc8ac64), [bale.x, bale.h, bale.z])
+  addMesh(set, createStraw(620, [bale.w * 0.49, bale.h * 0.46], 95), library.material('plant', 0xb89c58), [bale.x, bale.h / 2, bale.z + bale.d / 2], [Math.PI / 2, 0, 0])
+  for (const s of [-1, 1]) addMesh(set, worldBox(0.012, bale.h + 0.01, bale.d + 0.01), library.material('cloth', 0x6a4a30), [bale.x + s * bale.w * 0.27, bale.h / 2, bale.z])
   // 板を張り合わせた寝小屋と、波板の屋根
   const wood = library.material('wood', 0xb08a60)
   const post = library.material('wood', 0x8a6c4e)
@@ -90,7 +96,7 @@ export function createCapybaraYard(library: SurfaceLibrary): CapybaraYard {
 
   const animals = createCapybaras(library, 5)
   // 湯につかる2頭（沈めてある）と、藁の上の母親と赤ちゃん2頭
-  const family = ([[pool.x - 0.25, -0.2, pool.z - 0.12, 0.7, 0.95], [pool.x + 0.42, -0.19, pool.z + 0.18, 1.9, 0.9], [0.95, 0.04, -0.55, -0.85, 1], [0.42, 0.04, 0.3, 0.55, 0.42], [0.98, 0.04, 0.36, -0.4, 0.38]] as const).map(([x, y, z, turn, scale], i) => {
+  const family = ([[pool.x - 0.25, -0.2, pool.z - 0.12, 0.7, 0.95], [pool.x + 0.42, -0.19, pool.z + 0.18, 1.9, 0.9], [1.16, 0.04, -0.62, -0.4, 1], [0.36, 0.31, 0.06, 0.75, 0.42], [0.84, 0.31, 0.1, -0.5, 0.38]] as const).map(([x, y, z, turn, scale], i) => {
     const animal = animals[i]
     animal.object.position.set(x, y, z)
     animal.object.rotation.y = turn

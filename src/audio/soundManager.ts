@@ -129,6 +129,9 @@ const FIELD_AMBIENCE: Readonly<Record<SceneId, readonly [frequency: number, leve
   skyDeck: [320, 0.45],
   balloonField: [560, 1],
   yearMarket: [740, 1.2],
+  bonusSeason: [460, 0.8],
+  capybaraYard: [980, 0.7],
+  memorialSite: [560, 0.6],
 }
 
 /** 声に聞こえるための母音の共鳴（Hz）。あ・い・う・え・お */

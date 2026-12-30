@@ -55,8 +55,8 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
   const scenesFor = (filter) => {
     const scenes = {
       'studio': () => viewOf(newsSlot(NEWS[0], null, true), 2),
-      'cityNight': () => viewOf(newsSlot(NEWS.find((news) => news.scene === 'cityNight'), null, true), 12),
-      'shoppingStreet': () => viewOf(newsSlot(NEWS.find((news) => news.scene === 'shoppingStreet'), null, true), 12),
+      'NRM-24': () => viewOf(newsSlot(NEWS.find(({ id }) => id === 'NRM-24'), null, true), cameraAt(NEWS.find(({ id }) => id === 'NRM-24'), 0)),
+      'NRM-32': () => viewOf(newsSlot(NEWS.find(({ id }) => id === 'NRM-32'), null, true), cameraAt(NEWS.find(({ id }) => id === 'NRM-32'), 0)),
       'commentary': () => viewOf({ kind: 'commentary', content: COMMENTARIES[0], seconds: 60, pageSeconds: PAGE_SECONDS, anomalies: [] }, 12),
     }
     if (!filter) return scenes

@@ -39,6 +39,9 @@ export type SceneId =
   | 'skyDeck'
   | 'balloonField'
   | 'yearMarket'
+  | 'bonusSeason'
+  | 'capybaraYard'
+  | 'memorialSite'
 
 /**
  * 同じ現場を別の構図・別の題材で撮る指定。
@@ -117,6 +120,8 @@ export type InsertId =
   | 'deckTickets'
   | 'balloonToys'
   | 'crabPot'
+  | 'paySlip'
+  | 'babyScale'
   | 'zooGate'
   | 'roadBoard'
   | 'flowers'
@@ -482,12 +487,15 @@ export const NEWS: readonly NewsContent[] = [
       '民間の調査会社が、国内の企業およそ500社の回答をまとめました。',
       '前年より「増やす」と答えた企業は、全体の2割でした。',
       '最も多かったのは「前年と変わらない」で、6割を占めています。',
-      '使い道としては、貯蓄や旅行を挙げる人が目立ちました。',
+      '家電量販店は、賞与の時期に合わせ、テレビの売り場を広げました。',
       '調査会社は「慎重な企業が多い」と分析しています。',
     ],
-    scene: 'office',
-    caption: { kind: 'live', place: '都心 オフィス街' },
-    inserts: ['officeRoom', 'money'],
+    scene: 'bonusSeason',
+    caption: { kind: 'report', place: '都心 駅前ほか' },
+    inserts: ['paySlip'],
+    // 賞与の明細 → 街頭ビジョンの駅前 → 調査会社の話 → 駅前 → テレビ売り場 → 調査会社の話
+    cuts: ['insert', 0, 2, 0, 1, 2],
+    speaker: { camera: 2, role: '調査会社 主任研究員', name: '相川 徹さん（44）' },
   },
   {
     id: 'NWS-21',
@@ -586,15 +594,17 @@ export const NEWS: readonly NewsContent[] = [
     body: [
       '市立動物園で、カピバラの赤ちゃんが2頭生まれました。',
       '体重はどちらも1.5キロほどで、元気に育っています。',
-      '母親のそばを離れず、寄り添って過ごしているということです。',
+      '母親のそばを離れず、ゆず湯につかる家族を眺めて過ごしています。',
       '生まれて数日で、もう柔らかい草を食べ始めました。',
       '動物園は来月、2頭の名前を来園者から募集します。',
       '飼育員は「温かく見守ってください」と話しています。',
     ],
-    scene: 'park',
-    shot: 'zoo',
-    caption: { kind: 'file', place: '市立動物園 夜間公開' },
-    inserts: ['feed', 'zooGate'],
+    scene: 'capybaraYard',
+    caption: { kind: 'report', place: '市立動物園（きょう午後）' },
+    inserts: ['babyScale'],
+    // 体重を量る赤ちゃん → 藁の上の赤ちゃん → 獣舎の全景 → 赤ちゃん → 全景 → 飼育員の話
+    cuts: ['insert', 1, 0, 1, 0, 2],
+    speaker: { camera: 2, role: '飼育員', name: '三枝 晴さん（34）' },
   },
   {
     id: 'NWS-30',
@@ -605,12 +615,13 @@ export const NEWS: readonly NewsContent[] = [
       '遺族の代表は「忘れた日は一日もありません」と述べました。',
       '鉄道会社の社長も出席し、改めて安全への誓いを述べました。',
       '事故のあと、現場の周辺には新しい信号の設備が整えられました。',
-      '慰霊碑の前には、夜になっても花を供える人の姿がありました。',
+      '慰霊碑の前には、日が暮れても花を供える人の姿がありました。',
     ],
-    scene: 'park',
-    shot: 'memorial',
-    caption: { kind: 'file', place: '霧ヶ浜 慰霊碑前' },
-    inserts: ['flowers', 'signal'],
+    scene: 'memorialSite',
+    caption: { kind: 'report', place: '霧ヶ浜 慰霊碑前（夕方）' },
+    inserts: ['flowers'],
+    // 供花 → 献花台 → 参列者と碑 → 献花台 → 線路と信号 → 参列者と碑。遺族への取材は入れない
+    cuts: ['insert', 1, 0, 1, 2, 0],
   },
   {
     id: 'NRM-21',
@@ -994,7 +1005,7 @@ export const isShort = ({ body }: NewsContent): boolean => body.length <= 3
 
 /** 専用の絵をまだ作っていないニュース。作ったら、inserts の先頭に置いて、ここから消す（CLAUDE.md §9 の 7-5b）。 */
 const PENDING_PICTURES: ReadonlySet<string> = new Set([
-  'NRM-01', 'NRM-23', 'NWS-15', 'NWS-20', 'NWS-28',
+  'NRM-01', 'NRM-23', 'NWS-15',
 ])
 
 /** DEV 専用: 専用の絵（inserts の先頭）が、ほかのニュースと重なっていたら止める。 */

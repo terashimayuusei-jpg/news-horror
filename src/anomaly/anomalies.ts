@@ -727,7 +727,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     target: 'video',
     effect: 'brokenCage',
     prop: true,
-    fits: at('park', 'zoo'),
+    fits: at('capybaraYard'),
     outcome: {
       kind: 'world',
       omen: 'dark',
@@ -744,7 +744,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     target: 'video',
     effect: 'staringMourner',
     prop: true,
-    fits: at('park', 'memorial'),
+    fits: at('memorialSite'),
     outcome: {
       kind: 'player_erode',
       message: '玄関のドアが、少し開いている。喪服の誰かが、こちらを見ている。',
@@ -806,7 +806,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     target: 'video',
     effect: 'roomOnVision',
     prop: true,
-    fits: at('office'),
+    fits: at('bonusSeason'),
     outcome: {
       kind: 'player_erode',
       message: '街じゅうの画面に、この部屋が映っている。……見られている。',

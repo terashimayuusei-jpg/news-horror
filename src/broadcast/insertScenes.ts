@@ -39,9 +39,10 @@ import { cardFace, cardMaterial, POSTCARD } from './models/postOffice.ts'
 import { createCrab } from './models/yearMarket.ts'
 import { createKeyBlank } from './models/keyShop.ts'
 import { createStove } from './models/livingRoom.ts'
-import { createBareTree, createGrassTufts, growFur } from './models/park.ts'
+import { createBareTree, createCapybaras, createGrassTufts, growFur } from './models/park.ts'
 import { createSkewerGrill, createSmoke } from './models/grillBar.ts'
 import { addFaucet } from './models/plumbing.ts'
+import { createSignalPost } from './models/railMemorial.ts'
 import { createPavementCore } from './models/roadwork.ts'
 import { type Brush, brush, createBookbinder, createDuck, createPlatformBench, tinted } from './models/props.ts'
 import { addRod, createTrafficCone } from './models/street.ts'
@@ -1287,29 +1288,10 @@ function createSignal(library: SurfaceLibrary): InsertSet {
   const sleeper = library.material('concrete', 0x8c8a84)
   for (const x of [1.0, 2.07]) addMesh(object, worldBox(0.07, 0.15, 80), rail, [x, 0.14, -25])
   for (let z = 6; z > -50; z -= 0.65) addMesh(object, worldBox(1.9, 0.12, 0.22), sleeper, [1.53, 0.02, z])
-  const steel = library.material('paintedMetal', 0x8a9094, 0.6)
+  const post = createSignalPost(library)
+  post.position.x = -0.5
+  object.add(post)
   const black = brush(0.85)
-  addMesh(object, new CylinderGeometry(0.07, 0.08, 4.6, 24), steel, [-0.5, 2.3, 0])
-  // 角の丸い背板と、灯の入る箱・上下の取り付け金具
-  const plate = new Shape()
-  plate.moveTo(-0.3, -0.42)
-  plate.absarc(0, -0.42, 0.3, Math.PI, Math.PI * 2, false)
-  plate.absarc(0, 0.42, 0.3, 0, Math.PI, false)
-  black(object, new ExtrudeGeometry(plate, { depth: 0.025, bevelSize: 0.008, bevelThickness: 0.008, bevelSegments: 2, curveSegments: 20 }), 0x111315, [-0.5, 3.9, 0.15])
-  black(object, roundedBox([0.38, 1.16, 0.2], 0.04), 0x1a1d20, [-0.5, 3.9, 0.06])
-  for (const y of [3.45, 4.35]) black(object, worldBox(0.2, 0.06, 0.24), 0x24282b, [-0.5, y, -0.03])
-  for (const [y, tint, level] of [[4.28, 0x25e08a, 2.2], [3.9, 0x3c2a04, 0], [3.52, 0x3c0808, 0]] as const) {
-    // 膨らんだレンズと、縁の輪・深い庇
-    addMesh(object, new SphereGeometry(0.105, 32, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.35, 1), level ? glow(tint, level) : plain(tint, 0.5), [-0.5, y, 0.175], [Math.PI / 2, 0, 0]).castShadow = false
-    black(object, new TorusGeometry(0.113, 0.012, 8, 36), 0x24282b, [-0.5, y, 0.182])
-    for (const [r, flip] of [[0.126, 1], [0.12, -1]] as const) {
-      black(object, sheet(24, 4, [1, 1], 1, (u, v) => {
-        const a = (flip > 0 ? u : 1 - u) * Math.PI * 1.24 - Math.PI * 0.12
-        return [Math.cos(a) * r, Math.sin(a) * r, v * (0.06 + 0.22 * Math.max(0, Math.sin(a) + 0.35) / 1.35)]
-      }), 0x15181a, [-0.5, y, 0.18])
-    }
-  }
-  for (let y = 0.5; y < 3.2; y += 0.35) addRod(object, [-0.72, y, -0.05], [-0.3, y, -0.05], 0.012, steel)
   addMesh(object, roundedBox([0.7, 1.1, 0.45], 0.02), library.material('paintedMetal', 0xb4b8b4, 0.2), [-1.5, 0.6, -0.4])
   addMesh(object, worldBox(0.8, 0.1, 0.55), sleeper, [-1.5, 0.05, -0.4])
   black(object, worldBox(0.006, 0.96, 0.006), 0x5a5e5c, [-1.5, 0.6, -0.173])
@@ -5066,6 +5048,170 @@ function createCrabPot(library: SurfaceLibrary): InsertSet {
   return { place: '振る舞われるカニ汁', object, views: [new FieldCamera(32, [0.5, 1.02, 1.75], [-0.02, 0.24, -0.02], 0.22), new FieldCamera(25, [0.36, 0.92, 1.05], [0, 0.29, 0], 0.12, 0.1)], lighting: { key: { at: [-1.3, 1.9, 1.2], to: [0, 0.2, 0], intensity: 12, tint: 0xffe8c8, angle: 0.6 }, fill: { at: [1.3, 0.9, 1.1], intensity: 1, tint: 0xffc890 }, sky: 1.1, backdrop: 0x16120f } }
 }
 
+/** 冬の賞与の明細と、袋・電卓・通帳。金額は、伏せた印だけにする。 */
+function createPaySlip(library: SurfaceLibrary): InsertSet {
+  const object = createTable(library, library.material('wood', 0xa07c58), 0x8f959a)
+  const [matte, gloss, steel] = [brush(0.85), brush(0.35), brush(0.3, 0.7)]
+  const slip = createPicture(1024, 720, 410, (ctx, w, h) => {
+    ctx.fillStyle = '#b2aea2'
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = '#2c4a5c'
+    ctx.fillRect(40, 36, w - 80, 84)
+    ctx.fillStyle = '#c4c0b4'
+    center(ctx, 54)
+    ctx.fillText('冬季賞与 支給明細書', w / 2, 80)
+    ctx.textAlign = 'left'
+    ctx.font = `700 34px ${JP_FONT}`
+    for (const [k, [title, rows]] of ([['支給', ['基本賞与', '業績加算', '特別手当', '支給合計']], ['控除', ['健康保険', '厚生年金', '所得税', '控除合計']]] as const).entries()) {
+      const x = 40 + k * 480
+      ctx.fillStyle = '#8fa3a8'
+      ctx.fillRect(x, 148, 464, 54)
+      ctx.fillStyle = '#22303a'
+      ctx.fillText(title, x + 18, 177)
+      for (const [i, row] of rows.entries()) {
+        const y = 202 + i * 82
+        ctx.strokeStyle = '#5c6c70'
+        ctx.lineWidth = 2
+        ctx.strokeRect(x, y, 464, 82)
+        ctx.fillStyle = '#2a2c2c'
+        ctx.fillText(row, x + 18, y + 42)
+        // 金額は、伏せた印だけ
+        ctx.fillStyle = '#6c6e6a'
+        for (let n = 0; n < 6; n++) ctx.fillRect(x + 236 + n * 34 + (n > 2 ? 12 : 0), y + 30, 22, 24)
+      }
+    }
+    ctx.fillStyle = '#22303a'
+    ctx.fillRect(40, 566, w - 80, 4)
+    ctx.font = `900 42px ${JP_FONT}`
+    ctx.fillText('差引支給額', 60, 626)
+    ctx.fillStyle = '#56584f'
+    for (let n = 0; n < 6; n++) ctx.fillRect(520 + n * 56 + (n > 2 ? 22 : 0), 604, 38, 42)
+  })
+  const paper = new PlaneGeometry(0.58, 0.41, 24, 1).rotateX(-Math.PI / 2)
+  const position = paper.getAttribute('position')
+  for (let i = 0; i < position.count; i++) position.setY(i, 0.004 + 0.02 * Math.abs(position.getX(i) / 0.29) ** 4)
+  paper.computeVertexNormals()
+  addMesh(object, paper, printed(slip), [0.02, 0.002, 0.1], [0, 0.12, 0])
+  // 窓の付いた封筒と、赤い帯の賞与袋
+  const bag = printed(createPicture(360, 720, 411, (ctx, w, h) => {
+    ctx.fillStyle = '#b49a68'
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = '#8c2a22'
+    ctx.fillRect(0, 60, w, 14)
+    ctx.fillRect(0, h - 74, w, 14)
+    ctx.fillStyle = '#3a2c1c'
+    center(ctx, 108)
+    for (const [i, letter] of [...'賞与'].entries()) ctx.fillText(letter, w / 2, 220 + i * 150)
+    ctx.font = `700 44px ${JP_FONT}`
+    ctx.fillText('在中', w / 2, 520)
+  }))
+  for (const [x, z, turn, y] of [[-0.56, -0.06, 0.34, 0.008], [-0.5, 0.0, 0.16, 0.022]] as const) {
+    matte(object, roundedBox([0.24, 0.012, 0.48], 0.004), 0xa8905e, [x, y, z], [0, turn, 0])
+    addMesh(object, new PlaneGeometry(0.236, 0.476), bag, [x, y + 0.0068, z], [-Math.PI / 2, 0, turn])
+  }
+  // 電卓
+  const calculator = new Group()
+  gloss(calculator, roundedBox([0.2, 0.026, 0.3], 0.01), 0x33383e, [0, 0.022, 0])
+  matte(calculator, worldBox(0.165, 0.004, 0.056), 0x5e6a5c, [0, 0.036, -0.1])
+  for (let r = 0; r < 5; r++) for (let c = 0; c < 4; c++) matte(calculator, roundedBox([0.033, 0.012, 0.027], 0.004), c === 3 ? 0x8a5a2c : r === 0 ? 0x7a3a34 : 0x8c9094, [-0.063 + c * 0.042, 0.039, -0.043 + r * 0.038])
+  calculator.position.set(0.56, 0, 0.0)
+  calculator.rotation.y = -0.28
+  object.add(calculator)
+  // 通帳と、万年筆
+  for (const [i, tone] of [0x2c4a78, 0x7a3440].entries()) {
+    matte(object, roundedBox([0.3, 0.008, 0.2], 0.003), tone, [0.44 + i * 0.05, 0.006 + i * 0.009, -0.36 + i * 0.02], [0, 0.2 - i * 0.24, 0])
+    matte(object, worldBox(0.16, 0.001, 0.016), 0xa8a48c, [0.44 + i * 0.05, 0.0106 + i * 0.009, -0.4 + i * 0.02], [0, 0.2 - i * 0.24, 0])
+  }
+  const pen = new Group()
+  gloss(pen, turned([[0, -0.13], [0.006, -0.128], [0.0095, -0.1], [0.011, 0], [0.0105, 0.05], [0.006, 0.1], [0, 0.13]], 28), 0x1a1c24)
+  steel(pen, new CylinderGeometry(0.0114, 0.0114, 0.008, 24), 0xa88c50, [0, 0.0, 0])
+  steel(pen, roundedBox([0.004, 0.08, 0.004], 0.0015), 0xa88c50, [0, -0.07, 0.0125])
+  pen.rotation.set(Math.PI / 2, 0, 1.0)
+  pen.position.set(0.24, 0.014, 0.38)
+  object.add(pen)
+  return { place: '冬の賞与の明細書', object, views: [new FieldCamera(31, [0.32, 1.02, 1.66], [0.06, 0.0, -0.02], 0.22), new FieldCamera(24, [0.2, 0.8, 0.98], [0.02, 0.01, 0.08], 0.12, 0.1)], lighting: tableLight(9) }
+}
+
+/** 台秤で体重を量る、カピバラの赤ちゃん。 */
+function createBabyScale(library: SurfaceLibrary): InsertSet {
+  const object = createTable(library, library.material('paintedMetal', 0x9aa2a4, 0.2), 0x9aa092)
+  const [matte, gloss, steel] = [brush(0.85), brush(0.4), brush(0.28, 0.7)]
+  // 秤の台と皿・表示
+  gloss(object, roundedBox([0.62, 0.075, 0.46], 0.022), 0x8e969a, [0, 0.05, 0])
+  for (const s of [-1, 1]) for (const z of [-0.17, 0.17]) matte(object, new CylinderGeometry(0.022, 0.025, 0.014, 16), 0x24272a, [s * 0.25, 0.007, z])
+  steel(object, new CylinderGeometry(0.06, 0.08, 0.03, 32), 0x74797c, [0, 0.1, -0.03])
+  steel(object, turned([[0, 0], [0.3, 0.001], [0.325, 0.006], [0.338, 0.03], [0.345, 0.03], [0.332, 0], [0.31, -0.008], [0, -0.008]], 64), 0x9da2a4, [0, 0.123, -0.03]).scale.z = 0.62
+  const panel = new Group()
+  matte(panel, roundedBox([0.3, 0.075, 0.012], 0.006), 0x1b1e21)
+  const display = screen(createPicture(512, 128, 412, (ctx, w, h) => {
+    ctx.fillStyle = '#1a2a20'
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = '#8fc49a'
+    center(ctx, 98)
+    ctx.fillText('1.52', w * 0.4, h * 0.55)
+    ctx.font = `700 56px ${JP_FONT}`
+    ctx.fillText('kg', w * 0.8, h * 0.62)
+  }), 0.9)
+  addMesh(panel, new PlaneGeometry(0.2, 0.05), display, [-0.03, 0, 0.0068])
+  for (const [i, tone] of [0x4a7c54, 0x8c3a30].entries()) gloss(panel, new CylinderGeometry(0.0095, 0.0095, 0.006, 18), tone, [0.094 + i * 0.028, 0, 0.008], [Math.PI / 2, 0, 0])
+  panel.position.set(0, 0.052, 0.232)
+  panel.rotation.x = -0.12
+  object.add(panel)
+  // 皿に敷いたタオルと、赤ちゃん
+  addMesh(object, sheet(40, 26, [1, 1], 1, (u, v) => {
+    const [x, z] = [(u - 0.5) * 0.56, (0.5 - v) * 0.33]
+    return [x, 0.0 + 0.006 * Math.sin(x * 38 + z * 21) + 0.004 * Math.sin(z * 54) + (Math.abs(u - 0.5) * 2) ** 6 * 0.016, z]
+  }), library.material('cloth', 0xb8a88c), [0, 0.136, -0.03])
+  const [baby] = createCapybaras(library, 1)
+  baby.object.position.set(-0.03, 0.142, -0.04)
+  baby.object.rotation.y = 0.95
+  baby.object.scale.setScalar(0.36)
+  object.add(markDynamic(baby.object))
+  // 記録の用紙と、哺乳瓶・餌の青菜
+  matte(object, roundedBox([0.24, 0.008, 0.33], 0.004), 0x7a5c3c, [0.62, 0.006, 0.12], [0, -0.3, 0])
+  const record = printed(createPicture(512, 720, 413, (ctx, w, h) => {
+    ctx.fillStyle = '#b4b0a4'
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = '#28302c'
+    center(ctx, 44)
+    ctx.fillText('カピバラ 成長の記録', w / 2, 60, w * 0.86)
+    ctx.strokeStyle = '#6c746c'
+    ctx.lineWidth = 2
+    for (let i = 0; i < 9; i++) ctx.strokeRect(36, 110 + i * 62, w - 72, 62)
+    for (const x of [170, 330]) {
+      ctx.beginPath()
+      ctx.moveTo(x, 110)
+      ctx.lineTo(x, 110 + 9 * 62)
+      ctx.stroke()
+    }
+    ctx.font = `700 30px ${JP_FONT}`
+    for (const [i, title] of ['なまえ', '体重', '元気'].entries()) ctx.fillText(title, [103, 250, 403][i], 142)
+    for (const [i, row] of [['1号', '1.49', '◎'], ['2号', '1.52', '◎']].entries()) for (const [k, cell] of row.entries()) ctx.fillText(cell, [103, 250, 403][k], 204 + i * 62)
+  }))
+  addMesh(object, new PlaneGeometry(0.216, 0.304), record, [0.62, 0.0115, 0.125], [-Math.PI / 2, 0, -0.3])
+  steel(object, roundedBox([0.08, 0.014, 0.03], 0.005), 0x8a8e90, [0.575, 0.017, -0.022], [0, -0.3, 0])
+  const glass = new MeshStandardNodeMaterial({ color: 0xb4b2a8, roughness: 0.18 })
+  addMesh(object, turned([[0, 0], [0.036, 0.002], [0.04, 0.012], [0.04, 0.12], [0.03, 0.142], [0.026, 0.15], [0, 0.15]], 36), glass, [-0.56, 0, -0.1])
+  gloss(object, new CylinderGeometry(0.031, 0.031, 0.026, 28), 0x4a7898, [-0.56, 0.161, -0.1])
+  gloss(object, turned([[0.024, 0.174], [0.02, 0.182], [0.009, 0.19], [0.008, 0.208], [0, 0.213]], 24), 0xa88060, [-0.56, 0, -0.1])
+  const random = createRandom(414)
+  const leaf = brush(0.7)
+  for (let i = 0; i < 46; i++) {
+    const long = 0.13 + random() * 0.1
+    leaf(object, new CylinderGeometry(0.0012, 0.0042, long, 5).scale(1, 1, 0.4), [0x5a7a34, 0x6c8a3c, 0x486a2c][i % 3], [-0.6 + random() * 0.16, 0.008 + random() * 0.03, 0.22 + random() * 0.1], [1.35 + random() * 0.4, random() * 1.2, (random() - 0.5) * 1.4])
+  }
+  return {
+    place: '赤ちゃんの体重測定',
+    object,
+    views: [new FieldCamera(29, [0.42, 0.62, 1.62], [0.08, 0.17, 0], 0.22), new FieldCamera(24, [0.42, 0.42, 1.02], [0.03, 0.2, 0], 0.14, 0.1)],
+    lighting: { key: { at: [-1.4, 2.1, 1.7], to: [0, 0.15, 0], intensity: 13, tint: 0xfff0dc, angle: 0.6 }, fill: { at: [1.6, 0.9, 1.5], intensity: 1.5, tint: 0xe4ecff }, sky: 1.2, backdrop: 0x1a1a16 },
+    update(time) {
+      baby.head.rotation.x = 0.06 + 0.1 * Math.max(0, Math.sin(time * 1.1)) + 0.02 * Math.sin(time * 7)
+      baby.head.rotation.y = Math.sin(time * 0.7) * 0.22
+    },
+  }
+}
+
 const FACTORIES: Readonly<Record<InsertId, (library: SurfaceLibrary) => InsertSet>> = {
   goods: createGoods,
   sale: createSale,
@@ -5103,6 +5249,8 @@ const FACTORIES: Readonly<Record<InsertId, (library: SurfaceLibrary) => InsertSe
   deckTickets: createDeckTickets,
   balloonToys: createBalloonToys,
   crabPot: createCrabPot,
+  paySlip: createPaySlip,
+  babyScale: createBabyScale,
   observatory: createObservatory,
   ledTubes: createLedTubes,
   waterMeter: createWaterMeter,

@@ -23,12 +23,12 @@ function createDemoPicture(kind: number): Texture {
         ctx.translate(0, h * 0.55)
         ctx.scale(1, flip)
         ctx.globalAlpha = flip > 0 ? 0.45 : 1
-        for (let i = 0; i < 260; i++) {
+        for (let i = 0; i < 1100; i++) {
           const x = random() * w
           const tall = 20 + 62 * Math.abs(Math.sin(x * 0.011 + 1)) + random() * 20
           ctx.fillStyle = ['#a83a18', '#c8761c', '#8a2414', '#b89428', '#4a5a24'][Math.floor(random() * 5)]
           ctx.beginPath()
-          ctx.ellipse(x, random() * tall, 11 + random() * 13, 9 + random() * 12, 0, 0, Math.PI * 2)
+          ctx.ellipse(x, random() * tall, 4 + random() * 6, 3 + random() * 5, 0, 0, Math.PI * 2)
           ctx.fill()
         }
         ctx.restore()
@@ -46,18 +46,18 @@ function createDemoPicture(kind: number): Texture {
       }
     } else {
       slope(ctx, w, h, [[0, '#3c7cc0'], [0.4, '#a4c8dc'], [0.41, '#5c7a3c'], [1, '#2c4a1c']])
-      for (let i = 0; i < 900; i++) {
+      for (let i = 0; i < 3200; i++) {
         const near = random() ** 0.6
         ctx.fillStyle = ['#c8a020', '#c0587c', '#b8b4a8', '#a83028'][Math.floor(random() * 4)]
         ctx.beginPath()
-        ctx.arc(random() * w, h * (0.42 + near * 0.58), 1.5 + near * 9, 0, Math.PI * 2)
+        ctx.arc(random() * w, h * (0.42 + near * 0.58), 0.8 + near ** 2 * 5, 0, Math.PI * 2)
         ctx.fill()
       }
     }
   })
 }
 
-/** 何台もの画面に、普段の絵か、テレビを観ている誰かの部屋（ANM-43）を映す。 */
+/** 画面に、普段の絵か、テレビを観ている誰かの部屋（ANM-43）を映す。 */
 function createScreens(parent: Group, target: Group): { add(size: readonly [number, number], at: Vec3, normal: Material): void; setCorrupted(corrupted: boolean): void } {
   const room = glow(0xffffff, 1.15, createRoomPicture())
   room.color.set(0x181818)
@@ -119,10 +119,13 @@ export function createTvCorner(library: SurfaceLibrary): PropModel {
     }
   })
   const card = new MeshStandardNodeMaterial({ map: cards, roughness: 0.7 })
+  // 誰かの部屋に替わるのは、下の段の中央の1台だけ（すべて替えると、画面のどこを押しても正解になる）
+  const watched = 1
   const addSet = (i: number, w: number, [x, y, z]: Vec3, standing: boolean): void => {
     const h = (w * 9) / 16
     gloss(object, roundedBox([w + 0.024, h + 0.034, 0.05], 0.008), 0x101214, [x, y - 0.004, z])
-    screens.add([w, h], [x, y, z + 0.0262], demos[i % 3])
+    if (i === watched) screens.add([w, h], [x, y, z + 0.0262], demos[i % 3])
+    else addMesh(object, new PlaneGeometry(w, h), demos[i % 3], [x, y, z + 0.0262]).castShadow = false
     if (standing) {
       steel(object, roundedBox([w * 0.42, 0.012, 0.24], 0.005), 0x3a3e42, [x, 0.482, z])
       steel(object, worldBox(0.08, y - h / 2 - 0.47, 0.03), 0x3a3e42, [x, (y - h / 2 + 0.47) / 2, z - 0.01])
