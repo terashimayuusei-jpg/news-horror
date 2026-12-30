@@ -639,6 +639,51 @@ export const SURFACES = {
       roughness: 0.92,
     }),
 
+  /** 古いれんがの壁（1枚で 14段 x 5列。1.1m 四方） */
+  brick: () =>
+    createSurface({
+      seed: 41,
+      color(ctx, size, random) {
+        fill(ctx, size, '#6d675c')
+        const tones = Array.from({ length: 70 }, (): [number, number, number] => {
+          const v = 0.72 + random() * 0.42
+          return random() < 0.16 ? [74 * v, 54 * v, 50 * v] : [128 * v, 72 * v, 54 * v]
+        })
+        eachBlock(size, 14, 5, (x, y, w, h, index) => {
+          const [r, g, b] = tones[index]
+          ctx.fillStyle = `rgb(${r}, ${g}, ${b})`
+          ctx.fillRect(x + 5, y + 5, w - 10, h - 10)
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.2)'
+          ctx.fillRect(x + 5, y + h - 11, w - 10, 6)
+        })
+        paintGrains(ctx, size, random, 9000, [30, 70], 0.3, [1, 3.5])
+        paintGrains(ctx, size, random, 5000, [160, 205], 0.16, [1, 3])
+        // 目地から染み出した白い粉と、湿った所の黒ずみ・苔
+        for (let i = 0; i < 22; i++) {
+          const y = (Math.floor(random() * 14) * size) / 14
+          streak(ctx, size, random() * size, y, 5 + random() * 20, size * (0.04 + random() * 0.14), '206, 202, 190', 0.42 * random())
+        }
+        paintStains(ctx, size, random, 12, '22, 22, 20', 0.3, [0.05, 0.16])
+        paintStains(ctx, size, random, 10, '58, 68, 38', 0.3, [0.04, 0.11])
+        paintStreaks(ctx, size, random, 0.5)
+      },
+      height(ctx, size, random) {
+        fill(ctx, size, '#343434')
+        const levels = Array.from({ length: 70 }, () => 128 + random() * 34)
+        eachBlock(size, 14, 5, (x, y, w, h, index) => {
+          for (const [inset, drop] of [[4, 44], [6, 18], [9, 0]] as const) {
+            const v = levels[index] - drop
+            ctx.fillStyle = `rgb(${v}, ${v}, ${v})`
+            ctx.fillRect(x + inset, y + inset, w - inset * 2, h - inset * 2)
+          }
+        })
+        paintGrains(ctx, size, random, 11000, [40, 96], 0.34, [1, 4])
+      },
+      mottling: 0.2,
+      bump: 0.18,
+      roughness: 0.88,
+    }),
+
   /** 歩道や広場の平板（1枚で 8 x 8） */
   paving: () =>
     createSurface({

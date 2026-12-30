@@ -32,7 +32,7 @@ import {
 } from './models/infrastructure.ts'
 import { createBareTree, createBrokenBench, createCapybaras, createMemorial, createParkFence, createStraw } from './models/park.ts'
 import { createPedestrian, type PedestrianModel, TURNING_PEDESTRIAN } from './models/people.ts'
-import { createLensPrints, createMeteor, createMushroomCloud } from './models/phenomena.ts'
+import { createMeteor, createMushroomCloud } from './models/phenomena.ts'
 import {
   createAdBalloon,
   createBicycle,
@@ -86,7 +86,7 @@ import {
 import { createMoon } from './models/moon.ts'
 import { createGhostTrain } from './models/train.ts'
 import type { SceneId, ShotId } from './newsFeed.ts'
-import { createBackyard, createCabbageFarm, createClinicScene, createCorridor, createExchange, createFuelStation, createGymnasiumScene, createHighland, createKeyShopScene, createKitchenScene, createLibraryHall, createLivingRoomScene, createLotteryHall, createPileupScene, createRoadworkScene, createRooftopScene, createSaleFloor, createSkewerBar, createSnowPassScene, createStarDome, createWashroomScene, createWaterside } from './reportScenes.ts'
+import { createAquariumScene, createBackyard, createCabbageFarm, createClinicScene, createCorridor, createExchange, createFuelStation, createGymnasiumScene, createHighland, createJizoRoadScene, createKeyShopScene, createKitchenScene, createLibraryHall, createLivingRoomScene, createLotteryHall, createOldTunnelScene, createPileupScene, createRoadworkScene, createRooftopScene, createSaleFloor, createSkewerBar, createSnowPassScene, createStarDome, createWashroomScene, createWaterside } from './reportScenes.ts'
 import { clockSeconds } from './tvCanvas.ts'
 
 /** 蛍光灯の寿命のような、不規則なちらつき。 */
@@ -452,7 +452,7 @@ function createShoppingStreet(library: SurfaceLibrary): FieldScene {
   return field
 }
 
-/** NWS-01・ANM-01 / 05 / 16 / 18 / 22 / 25 / 34〜36: 防犯カメラが見下ろす住宅街。人影は左端の電柱の陰から現れる。 */
+/** NWS-05・ANM-01 / 05 / 16 / 18 / 25: 防犯カメラが見下ろす住宅街。人影は左端の電柱の陰から現れる。 */
 function createResidential(library: SurfaceLibrary, createZombie: ZombieFactory): FieldScene {
   const scene = baseScene(0x11151d, 0.026)
   addSky(scene, 0x030509, 0x171a22, 0.4)
@@ -508,15 +508,11 @@ function createResidential(library: SurfaceLibrary, createZombie: ZombieFactory)
   machineLight.position.set(2.3, 1.3, -9.6)
   scene.add(machineLight)
 
-  // 異変の起きる小物: 一時停止の標識・カーブミラー・地蔵の祠
-  const props = markDynamic(new Group())
-  const sign = createStopSign(library)
-  place(props, sign.object, [-2.85, 0, -6.3], 0.25)
-  const mirror = createCurveMirror(library)
-  place(props, mirror.object, [2.7, 0, -12.5], -0.1)
-  const shrine = createJizoShrine(library)
-  place(props, shrine.object, [-3.05, 0, -9], 0.5)
   // 道端を埋める小物
+  const props = markDynamic(new Group())
+  place(props, createStopSign(library).object, [-2.85, 0, -6.3], 0.25)
+  place(props, createCurveMirror(library, 'town').object, [2.7, 0, -12.5], -0.1)
+  place(props, createJizoShrine(library), [-3.05, 0, -9], 0.5)
   const clutter = new Group()
   place(clutter, createNoticeStand(library), [-3.2, 0, -12.4], 0.6)
   place(clutter, createBicycle(library, 0x8a2f2f), [3.25, 0, -7.6], 0.12)
@@ -568,7 +564,6 @@ function createResidential(library: SurfaceLibrary, createZombie: ZombieFactory)
     view: patrolViews[0],
     exposure: 1.15,
     saturation: 0.45,
-    props: { stopSign: boundsOf(sign.target), mirrorStranger: boundsOf(mirror.target), extraJizo: boundsOf(shrine.target) },
     update({ time, cut, effectSeconds, shot, effect }) {
       const visible = effect === 'zombie'
       const lurking = effect === 'ownRoom'
@@ -587,9 +582,6 @@ function createResidential(library: SurfaceLibrary, createZombie: ZombieFactory)
       apartment.object.visible = upward
       // アパートを見上げる構図では、建物を隠さないよう道端の小物を置かない
       props.visible = !upward
-      sign.setCorrupted(effect === 'stopSign')
-      mirror.setCorrupted(effect === 'mirrorStranger')
-      shrine.setCorrupted(effect === 'extraJizo')
       // 自室の TV と同じ、不規則な明滅
       const screen = 0.75 + 0.25 * Math.sin(time * 5.3) * Math.sin(time * 1.7) + 0.12 * Math.sin(time * 13.1)
       apartment.setScreenLight(surveying ? null : screen)
@@ -939,8 +931,8 @@ function createRiver(library: SurfaceLibrary): FieldScene {
   return field
 }
 
-/** ANM-04 / 27 / 46〜48: 終電後の誰もいない駅ホーム。手形は中継カメラのレンズに付く。 */
-function createStation(library: SurfaceLibrary, handprint: Texture): FieldScene {
+/** ANM-27 / 46〜48: 終電後の誰もいない駅ホーム。 */
+function createStation(library: SurfaceLibrary): FieldScene {
   const scene = baseScene(0x0c1016, 0.03)
   addSky(scene, 0x030509, 0x1c1f27, 0.4)
   scene.add(new HemisphereLight(0x8fa6c4, 0x6a665e, 2.6))
@@ -972,9 +964,6 @@ function createStation(library: SurfaceLibrary, handprint: Texture): FieldScene 
     new FieldCamera(40, [-5, 2.2, 3.6], [-1.4, 1.3, -8], 0.5),
     new FieldCamera(34, [-2.2, 1.5, -4.2], [-1.4, 1.5, -14], 0.6),
   ]
-  const prints = createLensPrints(handprint)
-  scene.add(...views.map(({ camera }) => camera))
-  views[0].camera.add(prints.object)
   const field: FieldScene = {
     scene,
     view: views[0],
@@ -984,15 +973,12 @@ function createStation(library: SurfaceLibrary, handprint: Texture): FieldScene 
     update({ time, cut, effectSeconds, effect }) {
       field.view = views[cut.camera]
       field.view.update(time, cut.seconds)
-      // 切り替えた先のカメラのレンズにも、同じ手形が付いている
-      if (prints.object.parent !== field.view.camera) field.view.camera.add(prints.object)
       tubes[2].intensity = 22 * flicker(time, 6)
       display.setCorrupted(effect === 'youAreNext')
       train.update(effect === 'ghostTrain' ? effectSeconds : null)
       if (effect === 'ghostTrain') track(trainBounds, train.target)
       hands.update(effect === 'edgeHands' ? effectSeconds : null)
       if (effect === 'edgeHands') track(handsBounds, hands.target)
-      prints.update(effect === 'handprints' ? effectSeconds : null)
     },
     dispose() {},
   }
@@ -1013,7 +999,7 @@ const FACTORIES: Readonly<Record<SceneId, (resources: FieldResources) => FieldSc
   residential: ({ library, createZombie }) => createResidential(library, createZombie),
   park: ({ library }) => createPark(library),
   river: ({ library }) => createRiver(library),
-  station: ({ library, handprint }) => createStation(library, handprint),
+  station: ({ library }) => createStation(library),
   cabbageField: ({ library }) => createCabbageFarm(library),
   library: ({ library }) => createLibraryHall(library),
   highland: ({ library }) => createHighland(library),
@@ -1036,6 +1022,9 @@ const FACTORIES: Readonly<Record<SceneId, (resources: FieldResources) => FieldSc
   roadwork: ({ library }) => createRoadworkScene(library),
   pileup: ({ library }) => createPileupScene(library),
   snowPass: ({ library }) => createSnowPassScene(library),
+  jizoRoad: ({ library }) => createJizoRoadScene(library),
+  oldTunnel: ({ library }) => createOldTunnelScene(library),
+  aquarium: ({ library, handprint }) => createAquariumScene(library, handprint),
 }
 
 export function createFieldScene(id: SceneId, resources: FieldResources): FieldScene {

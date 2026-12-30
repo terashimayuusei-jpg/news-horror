@@ -31,6 +31,9 @@ export type SceneId =
   | 'roadwork'
   | 'pileup'
   | 'snowPass'
+  | 'jizoRoad'
+  | 'oldTunnel'
+  | 'aquarium'
 
 /**
  * 同じ現場を別の構図・別の題材で撮る指定。
@@ -99,6 +102,9 @@ export type InsertId =
   | 'keyCutting'
   | 'pavementCore'
   | 'tireChain'
+  | 'strawHats'
+  | 'tunnelPhoto'
+  | 'divingGear'
   | 'zooGate'
   | 'roadBoard'
   | 'flowers'
@@ -285,21 +291,6 @@ export const NEWS: readonly NewsContent[] = [
     // 屋外の水道管 → 裏庭 → 凍った蛇口 → 担当者の話 → 蛇口 → 担当者の話
     cuts: ['insert', 0, 1, 2, 1, 2],
     speaker: { camera: 2, role: '市水道局', name: '西尾 大輔さん' },
-  },
-  {
-    id: 'NWS-01',
-    headline: '住宅街で防犯パトロール 住民が参加',
-    body: [
-      '年末の空き巣被害を防ごうと、住民らが夜の住宅街を見回りました。',
-      '参加したのは、町内会の会員や警察官などおよそ20人です。',
-      '2つの班に分かれ、懐中電灯を手に1時間ほど歩きました。',
-      '門灯の消えている家には、点灯を呼びかけるチラシを配りました。',
-      '参加者は「顔見知りが増えるのも、見回りの良さです」と話しています。',
-      '見回りは今月末まで、週に2回続けられるということです。',
-    ],
-    scene: 'residential',
-    caption: { kind: 'live', place: '北区 住宅街 防犯カメラ' },
-    inserts: ['patrolGear', 'lock'],
   },
   {
     id: 'NWS-02',
@@ -511,21 +502,6 @@ export const NEWS: readonly NewsContent[] = [
     inserts: ['wardOffice', 'lumber'],
   },
   {
-    id: 'NWS-16',
-    headline: '玄関の無施錠に注意 空き巣被害の4割',
-    body: [
-      '空き巣被害の約4割は、鍵の掛かっていない玄関や窓からの侵入でした。',
-      '警察が、今年市内で起きた被害を調べてまとめたものです。',
-      'ごみ出しなど、数分の外出の間に狙われた例もありました。',
-      '被害の多い時間帯は、住人が仕事などで留守にする昼間です。',
-      '補助の鍵を付けると、侵入に時間がかかり防犯に役立ちます。',
-      '警察は、出かける前にもう一度鍵を確かめるよう呼びかけています。',
-    ],
-    scene: 'residential',
-    caption: { kind: 'live', place: '市内 住宅街' },
-    inserts: ['lock', 'windowLock'],
-  },
-  {
     id: 'NWS-17',
     headline: '西区で防災訓練 心肺蘇生の手順を確認',
     body: [
@@ -698,21 +674,6 @@ export const NEWS: readonly NewsContent[] = [
     inserts: ['bookshelf', 'returnPost'],
   },
   {
-    id: 'NWS-27',
-    headline: '中央駅 ホーム照明の交換が完了',
-    body: [
-      '中央駅で進められていた、ホームの照明の交換が終わりました。',
-      '新しい照明は、合わせて120台の省エネ型LEDです。',
-      '消費電力は、これまでの半分ほどに減るということです。',
-      '足元が明るくなり、段差や隙間も見やすくなりました。',
-      '交換の作業は、利用者の少ない夜間に進められました。',
-      '鉄道会社は、ほかの駅でも順次交換する計画です。',
-    ],
-    scene: 'station',
-    caption: { kind: 'live', place: '中央駅 3番線ホーム' },
-    inserts: ['emergencyButton', 'ledTubes'],
-  },
-  {
     id: 'NWS-28',
     headline: '市立動物園 カピバラの赤ちゃん誕生',
     body: [
@@ -866,6 +827,59 @@ export const NEWS: readonly NewsContent[] = [
     // チェーンを巻いたタイヤ → 通行止めの峠道 → 雪の壁に突っ込んだ車 → 除雪車 → 峠道 → 突っ込んだ車
     cuts: ['insert', 0, 1, 2, 0, 1],
   },
+  {
+    id: 'NRM-28',
+    headline: '雪の地蔵に手編みの笠 山あいの集落',
+    body: [
+      '雪の積もった山あいの集落で、地蔵に笠をかぶせる行事がありました。',
+      '道ばたに並ぶ6体の地蔵に、住民が手編みの笠をかぶせます。',
+      '地蔵が雪で冷えないようにと、100年以上前から続く習わしです。',
+      '笠を編んだ住民は「1体に1つ、毎年6つ編みます」と話します。',
+      '笠は菅を干して編んだもので、1つ仕上げるのに3日かかります。',
+      '笠は春の彼岸まで、地蔵の頭を雪から守ります。',
+    ],
+    scene: 'jizoRoad',
+    caption: { kind: 'report', place: '北峠のふもとの集落（けさ）' },
+    inserts: ['strawHats'],
+    // 編んだ笠 → 6体の並ぶ道 → 笠と顔 → 住民の話 → 笠と顔 → 道
+    cuts: ['insert', 0, 1, 2, 1, 0],
+    speaker: { camera: 2, role: '笠を編んだ住民', name: '小野寺 清さん（78）' },
+  },
+  {
+    id: 'NRM-29',
+    headline: '山あいの旧トンネル閉鎖 92年の歴史に幕',
+    body: [
+      '開通から92年になる山あいの旧トンネルが、きょう閉鎖されました。',
+      '長さはおよそ380メートルで、車1台がやっと通れる幅です。',
+      '入り口には柵が立てられ、市の職員が錠前をかけました。',
+      'れんがの壁は水がしみ出し、あちこちで傷みが進んでいます。',
+      '車は3年前から、隣にできた新しいトンネルを通っています。',
+      '市は、取り壊さずに入り口を残し、案内板を立てる予定です。',
+    ],
+    scene: 'oldTunnel',
+    caption: { kind: 'report', place: '西区 旧澤見トンネル（きょう夕方）' },
+    inserts: ['tunnelPhoto'],
+    // 開通した頃の写真 → 坑口 → 柵と錠前 → 中から見た外 → 坑口 → 柵
+    cuts: ['insert', 0, 1, 2, 0, 1],
+  },
+  {
+    id: 'NRM-30',
+    headline: '水族館の大水槽 年に1度の大掃除',
+    body: [
+      '市立水族館で、年に1度の大水槽の大掃除が行われました。',
+      '水槽は深さ5メートルで、およそ60種3千匹が泳いでいます。',
+      'ダイバーが水に潜り、ガラスに付いた藻をブラシで落とします。',
+      '飼育員は「魚を驚かせないよう、ゆっくり動きます」と話します。',
+      '水は抜かずに進めるため、作業は4時間近くかかりました。',
+      'きれいになった水槽は、あすの朝から見られるということです。',
+    ],
+    scene: 'aquarium',
+    caption: { kind: 'report', place: '市立水族館（きょう）' },
+    inserts: ['divingGear'],
+    // 潜る道具 → 水槽の全景 → 窓を磨くダイバー → 飼育員の話 → 全景 → ダイバー
+    cuts: ['insert', 0, 1, 2, 0, 1],
+    speaker: { camera: 2, role: '飼育員', name: '汐見 拓さん（34）' },
+  },
 ]
 
 /** 異変が絶対に起きない、どうでもいいニュース（ダミー）。短いニュースと同じ長さで流れる。異変と紛らわしいことは書かない。 */
@@ -950,7 +964,7 @@ export const isShort = ({ body }: NewsContent): boolean => body.length <= 3
 /** 専用の絵をまだ作っていないニュース。作ったら、inserts の先頭に置いて、ここから消す（CLAUDE.md §9 の 7-5b）。 */
 const PENDING_PICTURES: ReadonlySet<string> = new Set([
   'NRM-01', 'NRM-23', 'NWS-04', 'NWS-06',
-  'NWS-15', 'NWS-20', 'NWS-26', 'NWS-27', 'NWS-28',
+  'NWS-15', 'NWS-20', 'NWS-26', 'NWS-28',
 ])
 
 /** DEV 専用: 専用の絵（inserts の先頭）が、ほかのニュースと重なっていたら止める。 */

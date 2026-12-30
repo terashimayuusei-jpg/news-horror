@@ -28,7 +28,12 @@ try {
     const before = await game.run('tally')
     await game.click(...on)
     await game.run('wait', 1.6)
-    const after = await game.run('tally', id)
+    let after = await game.run('tally', id)
+    // 写真の変換は別のスレッドで進み、まれに数秒かかる
+    for (let i = 0; i < 9 && !after.photo; i++) {
+      await game.run('wait', 0.4)
+      after = await game.run('tally', id)
+    }
     console.log(id, `範囲 ${(share * 100).toFixed(1)}%`, miss ? check('外は誤指摘', miss.mistakes === 1) : '外の点なし', check('上は正解', after.corrects === before.corrects + 1), check('図鑑の写真', after.photo))
   }
   for (const id of ids) console.log(id, '放置 →', await game.run('leave', id))

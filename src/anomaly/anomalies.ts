@@ -220,7 +220,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     difficulty: 'easy',
     target: 'video',
     effect: 'handprints',
-    fits: at('station'),
+    fits: at('aquarium'),
     outcome: {
       kind: 'player_erode',
       message: 'テレビの画面に、黒い手形が付いている。……外側から。',
@@ -492,7 +492,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     difficulty: 'medium',
     target: 'body',
     effect: 'roomReport',
-    fits: only('NWS-01', 'NWS-16', 'NWS-22'),
+    fits: only('NWS-22'),
     sentence: '22時過ぎに仕事から帰宅した住人は、鞄を置いたまま画面を見つめています。',
     outcome: {
       kind: 'player_fatal',
@@ -671,7 +671,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     target: 'video',
     effect: 'stopSign',
     prop: true,
-    fits: at('residential'),
+    fits: at('oldTunnel'),
     outcome: {
       kind: 'player_fatal',
       message: '見てしまった。……壁が、見返している。',
@@ -685,7 +685,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     target: 'video',
     effect: 'mirrorStranger',
     prop: true,
-    fits: at('residential'),
+    fits: at('oldTunnel'),
     outcome: {
       kind: 'player_erode',
       message: '玄関のドアが、少し開いている。鏡の中にいた人が、立っている。',
@@ -699,7 +699,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     target: 'video',
     effect: 'extraJizo',
     prop: true,
-    fits: at('residential'),
+    fits: at('jizoRoad'),
     outcome: {
       kind: 'player_erode',
       message: 'この部屋にも、1人多い。すぐ後ろで、息をしている。',

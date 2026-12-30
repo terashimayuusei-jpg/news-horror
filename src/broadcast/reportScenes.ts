@@ -17,6 +17,8 @@ import {
   Quaternion,
   type Scene,
   SphereGeometry,
+  type SpotLight,
+  type Texture,
   Vector3,
 } from 'three/webgpu'
 import { createRelief, projectUv, roundedBox, sheet } from '../scene/shapes.ts'
@@ -26,6 +28,7 @@ import { addSky, baseScene, boundsOf, type FieldScene, place, track } from './fi
 import { addCable, addMesh, CAMERA_INDEXES, type CameraIndex, type CameraSet, createSpot, FieldCamera, freezeShadows, glow, markDynamic, mergeStatic, smooth, type SurfaceLibrary, type Vec3, worldBox } from './kit.ts'
 import { createBuriedHead, createInterviewee, type IntervieweeId, type IntervieweeModel, SHELF_PALLOR } from './models/characters.ts'
 import { createClinicDesk, createClinicRoom, createExamBed, createLightBox, createNeckStethoscope, createPartition, createStethoscope, LIGHT_BOX } from './models/clinic.ts'
+import { createAquariumHall, createDiver, createFishes, createGlassPrints, createLightShafts, createRay, createSeabed, createTankWindow } from './models/aquarium.ts'
 import { createCorridorLamp, createDoorstep, createFlatDoor, createRailing, FLAT_DOOR } from './models/corridor.ts'
 import { createDealerDesk, createExchangeScreens, createOfficeChair, createPriceWall, createTickerRing } from './models/exchange.ts'
 import { createDrumLoad } from './models/drumLoad.ts'
@@ -42,6 +45,7 @@ import { createFlakes, createLodge, createSnowFence, createSnowField, createSnow
 import { CAN, createCanopy, createFuelCans, createKeroseneDispenser, createPetrolPump, createPriceSign, createStationShop, createTankHands } from './models/fuelStation.ts'
 import { createBalloonLight, createBridge, createGantry, createRiverWater, createWorkTruck } from './models/infrastructure.ts'
 import { createDoorCamera, createIntercom, INTERCOM } from './models/intercom.ts'
+import { createHamletGround, createJizoRow, createLivingJizo, createSnowyFarmhouse, createStonePost, createStrawHat, hamletLevel, JIZO } from './models/jizo.ts'
 import { createKeyShop, KEY_SHOP } from './models/keyShop.ts'
 import { createDiningTable, createKitchen, createQuakingCupboard, createShakenGlass, CUPBOARD } from './models/kitchen.ts'
 import { createBookCart, createCeilingPanel, createNightNotice, createPottedPlant, createReadingTable, createShelfRow, SHELF, type ShelfGap } from './models/library.ts'
@@ -50,9 +54,11 @@ import { createDryingRail, createHumidifier, createHygrometer, createKettlePot, 
 import { createBallTray, createClothedTable, createFestiveCurtain, createLotteryDrum, createPrizeBoard, createPrizeShelf, DRUM } from './models/lottery.ts'
 import { createMannequin } from './models/mannequin.ts'
 import { createDome, createObservingDesk, createReflector, createStarViews, STAR_MONITOR } from './models/observatory.ts'
+import { createAbandonedRoad, createHillside, createTunnelGate, createTunnelPortal, createTunnelSign, hillLevel } from './models/oldTunnel.ts'
 import { createPedestrian } from './models/people.ts'
+import { createLensPrints } from './models/phenomena.ts'
 import { createDrainHair, createFoamTube, createFrozenSink, createHouseBack, createIcicleRow, createIcyPail } from './models/plumbing.ts'
-import { brush, createApologySign, createBookbinder, createDuck, createMessageBoard, createRoadCrack, type PropModel } from './models/props.ts'
+import { brush, createApologySign, createBookbinder, createCurveMirror, createDuck, createMessageBoard, createRoadCrack, type PropModel } from './models/props.ts'
 import { createAsphaltRake, createExpressway, createFreshMat, createPaver, createRoadRoller, EXPRESSWAY } from './models/roadwork.ts'
 import { addHangingTowel, addPeg, createRooftop, createWickerBasket, DRYING } from './models/rooftop.ts'
 import { createSkyEye } from './models/skyEye.ts'
@@ -2122,6 +2128,277 @@ export function createSnowPassScene(library: SurfaceLibrary): FieldScene {
       roving.moveTo(cut.camera)
       board.setCorrupted(effect === 'roadless')
       refreshShadows(`${cut.camera}/${plowing ? Math.floor(cut.seconds * 6) : 0}`)
+    },
+    dispose() {},
+  }
+  return field
+}
+
+/** NRM-28・ANM-36: 雪の集落で、地蔵に笠をかぶせる行事。道ばたの6体・笠と顔のアップ・笠を編んだ住民への取材をつなぐ。 */
+export function createJizoRoadScene(library: SurfaceLibrary): FieldScene {
+  const scene = baseScene(0xb0bac6, 0.021)
+  addSky(scene, 0x8c9aac, 0xb8c1cb, 1).set({ day: 0.35 })
+  scene.add(new HemisphereLight(0xc8d4e6, 0xa4a8ae, 2.7))
+  addSun(scene, 0xfff0dc, 2.6, [-6, 5.5, 10], [0, 0.4, 0], 7)
+  scene.add(createHamletGround(), createJizoRow(library))
+  const random = createRandom(165)
+  const trees = Array.from({ length: 52 }, (_, i): readonly [number, number, number] => [(i / 51 - 0.5) * 46 + random() * 2, -4.6 - random() * 13, 4 + random() * 4.5])
+  scene.add(createSnowyWood(trees, hamletLevel))
+  place(scene, createMountains(27, 420, 70, 0x9aa6b4), [40, -24, -200])
+  place(scene, createSnowyFarmhouse(library), [7.6, hamletLevel(7.6, -3.4), -3.2], -0.5)
+  const trunk = createBareTree(library, 23, 6.4)
+  place(scene, trunk, [-3.35, hamletLevel(-3.35, -0.9) - 0.1, -0.95])
+  const name = createPicture(160, 680, 166, (ctx, w, h) => {
+    ctx.fillStyle = '#8d8d86'
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = '#2a2a27'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.font = '700 104px "Noto Serif JP", "BIZ UDPMincho", "Yu Mincho", serif'
+    ;[...'北峠道'].forEach((letter, i) => ctx.fillText(letter, w / 2, 150 + i * 178))
+  })
+  place(scene, createStonePost(library, new MeshStandardNodeMaterial({ map: name, roughness: 0.95 })), [2.65, 0.1, 0.12], -0.1)
+  // 住民の足跡。道を、行って戻った
+  const sole = new MeshStandardNodeMaterial({ map: createBootSole(), color: 0x6c737c, transparent: true, depthWrite: false, roughness: 0.95, side: DoubleSide })
+  for (const [from, to] of [[[-4.6, 1.35], [3.9, 1.6]], [[4.2, 2.5], [-3.8, 2.25]]] as const) {
+    const steps = walk({ from: [from[0], 0, from[1]], to: [to[0], 0, to[1]], normal: [0, 1, 0], stride: 0.58, spread: 0.12 }, (at) => {
+      at.y = hamletLevel(at.x, at.z) + 0.012
+    })
+    const prints = createFootprints(sole, 0.3, steps)
+    prints.setCount(steps.length)
+    scene.add(prints.mesh)
+  }
+  // カメラの間近を落ちる粒は、大きな白い点に見えるので、道より奥だけに降らせる
+  const flakes = [createFlakes([0, 0, -3.4]), createFlakes([0.5, 0, -9])]
+  for (const { object } of flakes) scene.add(object)
+
+  const weaver = addInterview(scene, library, 'hatWeaver', [0.72, 0.02, 1.62], -0.2, [0.92, 1.24, 2.12], 0x55606c)
+  const spare = createStrawHat(8, false)
+  spare.rotation.set(1.05, 0, 0)
+  spare.position.set(0, 0.02, 0.13)
+  weaver.held.add(spare)
+
+  // 異変の間だけ、6体の間や脇に、もう1体が立つ
+  const living = createLivingJizo(library)
+  const roving = addRoving(scene, { object: living.object, target: living.target, setCorrupted: () => {} }, [
+    { at: [0.7, 0.13, 0.72], turn: 0.1 },
+    { at: [-0.7, JIZO.step, -0.27], turn: 0.12, scale: 1.18 },
+    { at: [-0.3, hamletLevel(-0.3, -1.7) - 0.06, -1.7], turn: 0.05, scale: 1.2 },
+  ])
+  const breath = createSmoke([0.2, 0.13], 1, 0xc4ccd4, 0.6)
+  scene.add(breath)
+
+  const views: CameraSet = [
+    new FieldCamera(40, [-1.7, 1.45, 4.5], [0.1, 0.62, 0], 0.6),
+    new FieldCamera(29, [-1.25, 0.92, 2.05], [-0.62, 0.8, 0], 0.4),
+    new FieldCamera(36, [0.05, 1.42, 4.2], [0.42, 1.34, 1.6], 0.7),
+  ]
+  const refreshShadows = createShadowRefresh(scene)
+  const field: FieldScene = {
+    scene,
+    view: views[0],
+    exposure: 0.92,
+    saturation: 0.95,
+    props: { extraJizo: roving.bounds },
+    update({ time, cut, effectSeconds, effect }) {
+      field.view = views[cut.camera]
+      field.view.update(time, cut.seconds)
+      for (const flake of flakes) flake.update(time)
+      const interview = cut.camera === 2
+      weaver.person.visible = interview
+      weaver.update(time, interview)
+
+      const joined = effect === 'extraJizo'
+      roving.moveTo(cut.camera)
+      living.object.visible = joined
+      refreshShadows(`${cut.camera}/${joined}`)
+      const { jizoTurn, jizoOpen, jizoBreath } = ANOMALY_TIMING
+      const { x, y, z } = living.object.position
+      const seen = field.view.camera.position
+      const toward = Math.atan2(seen.x - x, seen.z - z) - living.object.rotation.y
+      const turn = smooth(jizoTurn, jizoTurn + 5, effectSeconds) * toward
+      if (joined) living.setPose({ turn, open: smooth(jizoOpen, jizoOpen + 1.2, effectSeconds) * (1 - smooth(0.985, 0.998, Math.sin(effectSeconds * 1.3))) })
+      // 口元から、白い息が漏れる
+      const puff = (effectSeconds % jizoBreath) / jizoBreath
+      const facing = living.object.rotation.y + turn
+      const size = living.object.scale.x
+      breath.position.set(x + Math.sin(facing + 0.35) * (0.15 + puff * 0.13) * size, y + (0.555 + puff * 0.03) * size, z + Math.cos(facing + 0.35) * (0.15 + puff * 0.13) * size)
+      breath.rotation.y = Math.atan2(seen.x - x, seen.z - z)
+      breath.scale.setScalar(joined ? smooth(0, 0.3, puff) * (1 - smooth(0.55, 0.95, puff)) * (0.7 + puff) * size : 0)
+    },
+    dispose() {},
+  }
+  return field
+}
+
+/** 映像ごとに、同じ灯を置き直す */
+function aimLamp(lamp: SpotLight, at: Vec3, to: Vec3): void {
+  lamp.position.set(...at)
+  lamp.target.position.set(...to)
+}
+
+/** NRM-29・ANM-34 / 35: 夕方の山あいで、閉鎖された古いトンネル。坑口・柵のアップ・中から見た外をつなぐ。人は映さない。 */
+export function createOldTunnelScene(library: SurfaceLibrary): FieldScene {
+  const scene = baseScene(0x5c6470, 0.019)
+  addSky(scene, 0x34445c, 0x9a8c84, 0.9).set({ day: 0.16 })
+  scene.add(new HemisphereLight(0x9fb0ca, 0x6a5e50, 3.1))
+  addSun(scene, 0xffd4a8, 2.6, [-2.4, 7, 15], [0, 1.6, 0], 8)
+  scene.add(createHillside(), createTunnelPortal(library), createAbandonedRoad(library))
+  place(scene, createTunnelGate(library), [0, 0, 0.32])
+  const random = createRandom(198)
+  // 坑口の上と、道の両脇に迫る木立
+  for (let i = 0; i < 6; i++) {
+    const row = createTreeLine(40 + i, 34)
+    place(scene, row, [(random() - 0.5) * 6, hillLevel(0, -5.5 - i * 5) - 0.4, -5.5 - i * 5])
+  }
+  for (const s of [-1, 1]) for (let i = 0; i < 2; i++) place(scene, createTreeLine(50 + i * 2 + s, 22), [s * (8.6 + i * 4), 3.2 + i * 1.6, 9], Math.PI / 2)
+  // 中から見たときに、道の先に見える山
+  for (const [i, [x, z, h]] of ([[-4.9, 3.4, 5.2], [5.2, 2.6, 6], [6, 8, 5.5], [-5.4, 9.5, 6.4]] as const).entries()) place(scene, createBareTree(library, 60 + i, h), [x, hillLevel(x, z) - 0.15, z])
+  place(scene, createTreeLine(58, 60), [0, 0.4, 27])
+  place(scene, createMountains(29, 420, 74, 0x59636f), [0, -14, 190], Math.PI)
+  const lichen: Vec3[] = Array.from({ length: 90 }, () => {
+    const [x, z] = [(random() < 0.5 ? -1 : 1) * (2.2 + random() ** 1.5 * 3), 0.5 + random() * 9]
+    return [x, hillLevel(x, z) - 0.02, z]
+  })
+  addMesh(scene, createGrassTufts(lichen, 7, 0.34, 199), new MeshStandardNodeMaterial({ color: 0x7c7048, roughness: 0.95, side: DoubleSide }))
+  // 取材の灯。外からは坑口の中を、中からは標識と鏡を照らす
+  const lamp = createSpot(scene, 0xffe6c0, 60, [0, 2.6, 6.2], [0, 0.9, -5], 0.42, 26)
+
+  const sign = createTunnelSign(library)
+  const signs = addRoving(scene, sign, [
+    { at: [-2.75, 0.1, 2.1], turn: 0.16 },
+    { at: [-1.2, -0.17, 1.15], turn: 0.1, scale: 0.9 },
+    { at: [-1.25, 0.2, 1.5], turn: Math.PI - 0.06 },
+  ])
+  const mirror = createCurveMirror(library, 'mountain')
+  const mirrors = addRoving(scene, mirror, [
+    { at: [2.75, 0.1, 1.7], turn: -0.22 },
+    { at: [0.62, -1.02, 1], turn: -0.1 },
+    { at: [0.95, -0.35, 1.9], turn: Math.PI + 0.12 },
+  ])
+
+  const views: CameraSet = [
+    new FieldCamera(46, [0.75, 1.7, 9.8], [0.1, 2.7, 0], 0.7),
+    new FieldCamera(38, [0.25, 1.55, 5], [-0.35, 1.45, 0.4], 0.5),
+    new FieldCamera(40, [0.35, 1.45, -6.4], [-0.1, 1.75, 1], 0.6),
+  ]
+  const refreshShadows = createShadowRefresh(scene)
+  const field: FieldScene = {
+    scene,
+    view: views[0],
+    exposure: 1.02,
+    saturation: 0.9,
+    props: { stopSign: signs.bounds, mirrorStranger: mirrors.bounds },
+    update({ time, cut, effectSeconds, effect }) {
+      field.view = views[cut.camera]
+      field.view.update(time, cut.seconds)
+      field.exposure = cut.camera === 2 ? 1.1 : 1.25
+      const inside = cut.camera === 2
+      if (inside) aimLamp(lamp, [0.6, 1.9, -5.8], [-0.1, 1.9, 1.5])
+      else aimLamp(lamp, [0, 2.6, 6.2], [0, 0.9, -5])
+      lamp.intensity = inside ? 90 : 60
+      signs.moveTo(cut.camera)
+      mirrors.moveTo(cut.camera)
+      refreshShadows(`${cut.camera}`)
+      const warned = effect === 'stopSign'
+      sign.setCorrupted(warned)
+      sign.setWatched(warned && effectSeconds > ANOMALY_TIMING.signWatched)
+      // 立ち止まっては、また近づく
+      const walked = Math.min(effectSeconds / ANOMALY_TIMING.strangerSeconds, 1)
+      mirror.setCorrupted(effect === 'mirrorStranger')
+      mirror.setNearness(Math.max(0, walked + 0.03 * Math.sin(walked * Math.PI * 10)) ** 1.6)
+    },
+    dispose() {},
+  }
+  return field
+}
+
+/** ANM-04 で、水槽の窓に付く手形。1つ目は引き、2つ目はダイバーのアップ、3つ目は取材の映像に映る */
+const GLASS_PRINTS = [
+  [-0.9, 1.6, 0.2], [-1.9, 1.95, -0.3], [0.35, 1.45, 0.1], [-0.25, 2.05, -0.15], [-1.45, 1.35, 0.35], [0.05, 1.05, -0.2], [-2.35, 1.5, 0.12],
+  [-1.15, 2.3, -0.4], [0.75, 1.9, 0.3], [-0.55, 1.2, -0.1], [-1.75, 2.45, 0.22], [0.3, 2.4, -0.28], [-2.6, 2.1, 0.4], [-0.75, 2.65, 0.05],
+] as const
+
+/** NRM-30・ANM-04: 休館日の水族館の、大水槽の掃除。広間からの全景・窓を磨くダイバー・飼育員への取材をつなぐ。手形は、窓と中継カメラのレンズに付く。 */
+export function createAquariumScene(library: SurfaceLibrary, handprint: Texture): FieldScene {
+  const scene = baseScene(0x07324c, 0.062)
+  scene.add(new HemisphereLight(0x8fd4f0, 0x1c4a5c, 1.5))
+  scene.add(createAquariumHall(library), createSeabed())
+  // 水面の上の灯。窓の外へは、青い光だけが漏れる
+  createSpot(scene, 0xc4f0ff, 150, [-0.6, 7.4, -2.6], [-0.2, 0.4, -3.2], 0.85, 16)
+  const spill = new PointLight(0x4fb8e0, 9, 9, 1.6)
+  spill.position.set(0, 2.2, 0.9)
+  scene.add(spill)
+  const rows: readonly (readonly [number, number, number])[] = [[-1.05, 1.95, 0.62], [1.95, 2.7, 0.5]]
+  const pane = createTankWindow([...rows, [-3, 2.6, 0.8], [-2.2, 3.1, 0.6], [0.4, 3, 0.7]])
+  scene.add(pane)
+  const back = addMesh(scene, new PlaneGeometry(22, 9), new MeshBasicNodeMaterial({ color: 0x0a4a6a, fog: false }), [0, 3, -7.4])
+  back.castShadow = false
+  scene.add(createLightShafts())
+  const [fishes, ray] = [createFishes(), createRay()]
+  scene.add(fishes.object, ray.object)
+  const divers = [createDiver(library, 0xc87428), createDiver(library, 0x3a8aa0)]
+  for (const { object } of divers) scene.add(object)
+  // 広間に置いた、休館日の札
+  const closed = createPicture(384, 512, 204, (ctx, w, h) => {
+    ctx.fillStyle = '#8f989c'
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = '#17405c'
+    ctx.fillRect(0, 0, w, 120)
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = '#d4dcde'
+    ctx.font = `900 62px ${JP_FONT}`
+    ctx.fillText('本日休館', w / 2, 64)
+    ctx.fillStyle = '#1a2a34'
+    ctx.font = `800 50px ${JP_FONT}`
+    ;['大水槽の', '清掃を', 'しています'].forEach((line, i) => ctx.fillText(line, w / 2, 210 + i * 78))
+  })
+  const stand = new Group()
+  addMesh(stand, roundedBox([0.5, 0.66, 0.03], 0.01), library.material('paintedMetal', 0x5c666c, 0.4), [0, 1.0, -0.018])
+  addMesh(stand, new PlaneGeometry(0.47, 0.627), new MeshStandardNodeMaterial({ map: closed, roughness: 0.6 }), [0, 1.0, 0])
+  addMesh(stand, new CylinderGeometry(0.018, 0.018, 0.72, 12), library.material('paintedMetal', 0x5c666c, 0.4), [0, 0.36, -0.03])
+  addMesh(stand, new CylinderGeometry(0.19, 0.2, 0.025, 32), library.material('paintedMetal', 0x5c666c, 0.4), [0, 0.012, -0.03])
+  place(scene, stand, [-2.35, 0, 1.25], 0.22)
+
+  const aquarist = addInterview(scene, library, 'aquarist', [0.6, 0, 2.15], -0.16, [0.78, 1.24, 2.62], 0x2f6f86)
+  const lamp = createSpot(scene, 0xfff0dc, 0, [-0.7, 2.7, 4.6], [0.6, 1.3, 2.1], 0.4, 9)
+
+  const views: CameraSet = [
+    new FieldCamera(48, [0.9, 1.6, 6.2], [-0.4, 1.85, 0], 0.5),
+    new FieldCamera(36, [-0.15, 1.85, 2.5], [-0.8, 1.88, -0.3], 0.6),
+    new FieldCamera(38, [0.02, 1.52, 4.25], [0.28, 1.42, 2.1], 0.7),
+  ]
+  const glassPrints = createGlassPrints(handprint, GLASS_PRINTS.map(([x, y, roll], i) => ({ at: [x, y] as const, roll, left: i % 2 === 0, when: ANOMALY_TIMING.glassPrintAt[i] })))
+  const lensPrints = createLensPrints(handprint)
+  scene.add(glassPrints.object, ...views.map(({ camera }) => camera))
+  views[0].camera.add(lensPrints.object)
+  const refreshShadows = createShadowRefresh(scene)
+  const field: FieldScene = {
+    scene,
+    view: views[0],
+    exposure: 1.1,
+    saturation: 0.95,
+    update({ time, cut, effectSeconds, effect }) {
+      field.view = views[cut.camera]
+      field.view.update(time, cut.seconds)
+      fishes.update(time)
+      ray.update(time)
+      for (const diver of divers) diver.update(time)
+      const interview = cut.camera === 2
+      aquarist.person.visible = interview
+      aquarist.update(time, interview)
+      // 取材の間は、飼育員の頭の後ろに重ならない所で潜る
+      divers.forEach(({ object }, i) => object.position.set(interview ? [-0.5, 3.6][i] : rows[i][0] - 0.36, rows[i][1] - (interview ? 0.85 : 0.52), -0.62))
+      if (interview) aimLamp(lamp, [-0.7, 2.7, 4.6], [0.6, 1.3, 2.1])
+      else aimLamp(lamp, [-1.4, 2.6, 4.4], [-2.35, 0.9, 1.25])
+      lamp.intensity = interview ? 26 : cut.camera === 0 ? 12 : 0
+      refreshShadows(`${cut.camera}`)
+      // 切り替えた先のカメラのレンズにも、同じ手形が付いている
+      if (lensPrints.object.parent !== field.view.camera) field.view.camera.add(lensPrints.object)
+      const touched = effect === 'handprints' ? effectSeconds : null
+      lensPrints.update(touched)
+      glassPrints.update(touched)
     },
     dispose() {},
   }

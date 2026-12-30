@@ -130,6 +130,7 @@ export async function openGame(root = ROOT, query = '') {
         errors += 1
         console.error('  ERR', method === 'Runtime.exceptionThrown' ? params.exceptionDetails.exception?.description : params.args.map((arg) => arg.value ?? arg.description).join(' '))
       } else if (method === 'Runtime.consoleAPICalled' && params.args[0]?.value === '[verify]') console.log(params.args[1].value)
+      else if (method === 'Runtime.consoleAPICalled' && params.type === 'warning' && String(params.args[0]?.value).startsWith('図鑑')) console.warn('  警告', params.args.map((arg) => arg.value ?? arg.description).join(' '))
       else if (method === 'Runtime.consoleAPICalled' && String(params.args[0]?.value).startsWith('[profile]')) console.log(params.args[0].value)
     }
     const send = (method, params = {}) => new Promise((done, failed) => {

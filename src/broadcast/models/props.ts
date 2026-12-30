@@ -23,13 +23,12 @@ import {
   ShapeGeometry,
   SphereGeometry,
   SRGBColorSpace,
-  type Texture,
   TorusGeometry,
   TubeGeometry,
   Vector2,
   Vector3,
 } from 'three/webgpu'
-import { color, materialEmissive, mix, normalView, smoothstep } from 'three/tsl'
+import { color, float, materialEmissive, mix, normalView, smoothstep, step, texture, uniform, uv, vec2 } from 'three/tsl'
 import { ANOMALY_TIMING } from '../broadcastConfig.ts'
 import { addMesh, clamp01, glow, loft, markDynamic, mergeStatic, type Ring, smooth, type SurfaceLibrary, type Vec3, worldBox } from '../kit.ts'
 import { createRelief, roundedBox, sheet, turned } from '../../scene/shapes.ts'
@@ -350,8 +349,202 @@ export function createStopSign(library: SurfaceLibrary): PropModel {
   return { object, target, setCorrupted }
 }
 
-/** カーブミラー。鏡は +Z を向き、原点は足元。ANM-35 では、誰もいない道に立つ人が映る。 */
-export function createCurveMirror(library: SurfaceLibrary): PropModel {
+/** 凸面の鏡に映る、木立の迫る夕方の山道。 */
+function paintMountainRoad(ctx: Ctx, w: number, h: number, random: () => number): void {
+  const horizon = h * 0.47
+  const sky = ctx.createLinearGradient(0, 0, 0, horizon)
+  sky.addColorStop(0, '#5a6a7e')
+  sky.addColorStop(1, '#a89c90')
+  ctx.fillStyle = sky
+  ctx.fillRect(0, 0, w, h)
+  ctx.fillStyle = '#4e4a3e'
+  ctx.fillRect(0, horizon, w, h - horizon)
+  // 縁へ向かって反りながら広がる、古い舗装の道
+  ctx.fillStyle = '#64676a'
+  ctx.beginPath()
+  ctx.moveTo(w * 0.475, horizon)
+  ctx.quadraticCurveTo(w * 0.36, h * 0.64, w * 0.12, h)
+  ctx.lineTo(w * 0.88, h)
+  ctx.quadraticCurveTo(w * 0.64, h * 0.64, w * 0.525, horizon)
+  ctx.fill()
+  for (let i = 0; i < 420; i++) {
+    const v = 50 + random() * 70
+    ctx.fillStyle = `rgba(${v}, ${v * 0.96}, ${v * 0.86}, 0.3)`
+    const y = horizon + random() ** 0.7 * (h - horizon)
+    ctx.fillRect(random() * w, y, 2 + ((y - horizon) / h) * 22, 1.5 + ((y - horizon) / h) * 5)
+  }
+  // 奥の山と、両側の杉。遠いほど小さく、縁では大きく反る
+  ctx.fillStyle = '#6c7680'
+  ctx.beginPath()
+  ctx.moveTo(w * 0.1, horizon + 4)
+  ctx.quadraticCurveTo(w * 0.36, h * 0.3, w * 0.52, h * 0.39)
+  ctx.quadraticCurveTo(w * 0.7, h * 0.33, w * 0.92, horizon + 4)
+  ctx.fill()
+  for (const s of [-1, 1]) {
+    for (let i = 15; i >= 0; i--) {
+      const t = 1 - i / 15
+      const x = w / 2 + s * w * (0.055 + 0.43 * t ** 1.7) + (random() - 0.5) * 10
+      const base = horizon + 6 + t ** 2 * h * 0.24
+      const tall = h * (0.07 + 0.5 * t ** 1.4) * (0.85 + random() * 0.3)
+      const lean = -s * t * tall * 0.16
+      const v = 0.5 + 0.7 * (1 - t)
+      ctx.fillStyle = `rgb(${44 * v}, ${54 * v}, ${48 * v})`
+      ctx.beginPath()
+      const half = tall * 0.17
+      ctx.moveTo(x + lean, base - tall)
+      for (let k = 1; k <= 6; k++) {
+        ctx.lineTo(x + lean * (1 - k / 6) + (half * k) / 6 + 3, base - tall * (1 - k / 6))
+        ctx.lineTo(x + lean * (1 - k / 6) + (half * k) / 8, base - tall * (1 - k / 6) - 2)
+      }
+      for (let k = 6; k >= 1; k--) {
+        ctx.lineTo(x + lean * (1 - k / 6) - (half * k) / 8, base - tall * (1 - k / 6) - 2)
+        ctx.lineTo(x + lean * (1 - k / 6) - (half * k) / 6 - 3, base - tall * (1 - k / 6))
+      }
+      ctx.fill()
+    }
+  }
+}
+
+/** 山道に立つ人。濡れた長い髪で顔が半ば隠れ、腕が膝より下まで届く。背景は透明で、足元は絵の下端の近く。 */
+function paintStranger(ctx: Ctx, w: number, _h: number, random: () => number): void {
+  const x = w / 2
+  ctx.filter = 'blur(1.6px)'
+  // 裾の裂けた長い服から伸びる、細い脚と素足
+  for (const s of [-1, 1]) {
+    const leg = ctx.createLinearGradient(0, 560, 0, 735)
+    leg.addColorStop(0, '#0b0c0d')
+    leg.addColorStop(1, '#4a4844')
+    ctx.fillStyle = leg
+    ctx.beginPath()
+    ctx.moveTo(x + s * 14, 560)
+    ctx.quadraticCurveTo(x + s * 17, 640, x + s * 20, 716)
+    ctx.lineTo(x + s * 48, 738)
+    ctx.lineTo(x + s * 22, 740)
+    ctx.quadraticCurveTo(x + s * 38, 700, x + s * 40, 560)
+    ctx.fill()
+  }
+  const dress = ctx.createLinearGradient(x - 90, 0, x + 90, 0)
+  dress.addColorStop(0, '#0c0e10')
+  dress.addColorStop(0.42, '#30343a')
+  dress.addColorStop(0.6, '#1f2226')
+  dress.addColorStop(1, '#090a0c')
+  ctx.fillStyle = dress
+  ctx.beginPath()
+  ctx.moveTo(x - 16, 236)
+  ctx.bezierCurveTo(x - 40, 262, x - 72, 256, x - 78, 300)
+  ctx.quadraticCurveTo(x - 60, 420, x - 84, 612)
+  for (let i = 0; i <= 14; i++) ctx.lineTo(x - 84 + i * 12, 600 + random() * 34)
+  ctx.quadraticCurveTo(x + 58, 420, x + 76, 306)
+  ctx.bezierCurveTo(x + 72, 264, x + 40, 262, x + 16, 236)
+  ctx.fill()
+  // 水を吸って垂れた布の襞
+  for (let i = 0; i < 16; i++) {
+    const from = x - 52 + i * 7
+    ctx.strokeStyle = i % 2 ? 'rgba(4, 5, 6, 0.55)' : 'rgba(90, 96, 104, 0.16)'
+    ctx.lineWidth = 2 + random() * 3
+    ctx.beginPath()
+    ctx.moveTo(from, 330 + random() * 60)
+    ctx.quadraticCurveTo(from + (from - x) * 0.05, 480, from + (from - x) * 0.4, 608)
+    ctx.stroke()
+  }
+  // 長すぎる腕と、指
+  for (const s of [-1, 1]) {
+    ctx.strokeStyle = '#121416'
+    ctx.lineWidth = 25
+    ctx.lineCap = 'round'
+    ctx.beginPath()
+    ctx.moveTo(x + s * 68, 292)
+    ctx.quadraticCurveTo(x + s * 92, 400, x + s * 84, 520)
+    ctx.stroke()
+    ctx.strokeStyle = '#6a665f'
+    ctx.lineWidth = 11
+    ctx.beginPath()
+    ctx.moveTo(x + s * 84, 528)
+    ctx.lineTo(x + s * 82, 590)
+    ctx.stroke()
+    ctx.lineWidth = 4.5
+    for (let i = 0; i < 4; i++) {
+      ctx.beginPath()
+      ctx.moveTo(x + s * (76 + i * 4), 588)
+      ctx.quadraticCurveTo(x + s * (72 + i * 7), 616, x + s * (74 + i * 5), 640 - Math.abs(i - 1.5) * 7)
+      ctx.stroke()
+    }
+  }
+  // 片側へ、深く傾いた頭
+  ctx.translate(x, 232)
+  ctx.rotate(0.24)
+  ctx.fillStyle = '#4c4a46'
+  ctx.fillRect(-15, -34, 30, 52)
+  const skin = ctx.createRadialGradient(8, -72, 4, 2, -62, 62)
+  skin.addColorStop(0, '#c4beb2')
+  skin.addColorStop(0.6, '#8c877d')
+  skin.addColorStop(1, '#1e1d1c')
+  ctx.fillStyle = skin
+  ctx.beginPath()
+  ctx.ellipse(0, -62, 37, 54, 0, 0, Math.PI * 2)
+  ctx.fill()
+  // 影に沈んだ目元の奥で、目だけが小さく光る
+  for (const s of [-1, 1]) {
+    const socket = ctx.createRadialGradient(s * 15, -68, 1, s * 15, -68, 16)
+    socket.addColorStop(0, 'rgba(6, 5, 5, 0.95)')
+    socket.addColorStop(0.5, 'rgba(12, 10, 10, 0.75)')
+    socket.addColorStop(1, 'rgba(20, 18, 18, 0)')
+    ctx.fillStyle = socket
+    ctx.fillRect(s * 15 - 18, -88, 36, 40)
+    ctx.fillStyle = '#b4b0a4'
+    ctx.beginPath()
+    ctx.ellipse(s * 15, -67, 2.6, 1.9, 0, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  const nose = ctx.createLinearGradient(-8, 0, 8, 0)
+  nose.addColorStop(0, 'rgba(14, 12, 12, 0.6)')
+  nose.addColorStop(1, 'rgba(14, 12, 12, 0)')
+  ctx.fillStyle = nose
+  ctx.fillRect(-7, -66, 13, 25)
+  // 縦に開いた口
+  const mouth = ctx.createRadialGradient(0, -26, 2, 0, -26, 17)
+  mouth.addColorStop(0, '#040303')
+  mouth.addColorStop(0.6, 'rgba(8, 5, 5, 0.9)')
+  mouth.addColorStop(1, 'rgba(20, 14, 14, 0)')
+  ctx.fillStyle = mouth
+  ctx.save()
+  ctx.translate(0, -26)
+  ctx.scale(0.72, 1.25)
+  ctx.translate(0, 26)
+  ctx.fillRect(-18, -44, 36, 36)
+  ctx.restore()
+  // 頭を包み、胸まで垂れた濡れ髪
+  ctx.fillStyle = '#07080a'
+  ctx.beginPath()
+  ctx.moveTo(-20, -106)
+  ctx.bezierCurveTo(-58, -132, -56, -20, -66, 92)
+  ctx.quadraticCurveTo(-46, 104, -34, 78)
+  ctx.quadraticCurveTo(-40, -30, -6, -108)
+  ctx.bezierCurveTo(30, -100, 40, -40, 32, 74)
+  ctx.quadraticCurveTo(44, 96, 58, 66)
+  ctx.bezierCurveTo(50, -20, 58, -140, 0, -124)
+  ctx.closePath()
+  ctx.fill()
+  for (let i = 0; i < 46; i++) {
+    // 顔の真ん中には、2、3本だけがかかる
+    const side = i % 2 ? -1 : 1
+    const from = side * (i < 3 ? 12 : 27 + random() * 12)
+    ctx.strokeStyle = random() < 0.22 ? 'rgba(74, 80, 88, 0.5)' : '#060708'
+    ctx.lineWidth = 1 + random() * 3
+    ctx.beginPath()
+    ctx.moveTo(from * 0.4, -116 + Math.abs(from) * 0.2)
+    ctx.bezierCurveTo(from * 1.1, -90, from * (0.95 + random() * 0.5) + side * 5, -20, from * 1.2 + side * (6 + random() * 14), 40 + random() * 66)
+    ctx.stroke()
+  }
+}
+
+export interface CurveMirror extends PropModel {
+  /** 映っている人の近さ（0〜1） */
+  setNearness(near: number): void
+}
+
+/** カーブミラー。鏡は +Z を向き、原点は足元。後ろの道は、town が住宅街の路地、mountain が夕方の山道。ANM-35 では、誰もいない山道に立つ人が映り、近づいてくる。 */
+export function createCurveMirror(library: SurfaceLibrary, behind: 'town' | 'mountain'): CurveMirror {
   const object = new Group()
   const target = new Group()
   target.position.y = 2.75
@@ -442,73 +635,6 @@ export function createCurveMirror(library: SurfaceLibrary): PropModel {
     shine(w * 0.68, h * 0.24, 62, 1, 1)
     shine(w * 0.6, h * 0.66, 34, 2.6, 0.35)
   }
-  // 道の真ん中に立ち、こちらを見上げる人。濡れた髪と肩だけが灯に浮かぶ
-  const stranger = (ctx: Ctx, w: number, h: number): void => {
-    const x = w / 2
-    // 灯を背負った外套。肩の線だけが、わずかに明るい
-    const coat = ctx.createLinearGradient(0, h * 0.5, 0, h * 0.8)
-    coat.addColorStop(0, '#232830')
-    coat.addColorStop(0.3, '#0e1115')
-    coat.addColorStop(1, '#07090b')
-    ctx.fillStyle = coat
-    ctx.beginPath()
-    ctx.moveTo(x - 20, h * 0.5)
-    ctx.bezierCurveTo(x - 40, h * 0.545, x - 92, h * 0.545, x - 104, h * 0.62)
-    ctx.quadraticCurveTo(x - 118, h * 0.8, x - 108, h * 1.02)
-    ctx.lineTo(x + 108, h * 1.02)
-    ctx.quadraticCurveTo(x + 118, h * 0.8, x + 104, h * 0.62)
-    ctx.bezierCurveTo(x + 92, h * 0.545, x + 40, h * 0.545, x + 20, h * 0.5)
-    ctx.fill()
-    ctx.fillStyle = '#6d6c69'
-    ctx.fillRect(x - 17, h * 0.48, 34, h * 0.055)
-    // 肩まで垂れた、濡れた髪
-    ctx.fillStyle = '#060708'
-    ctx.beginPath()
-    ctx.moveTo(x - 58, h * 0.6)
-    ctx.bezierCurveTo(x - 62, h * 0.42, x - 60, h * 0.245, x, h * 0.245)
-    ctx.bezierCurveTo(x + 60, h * 0.245, x + 62, h * 0.42, x + 54, h * 0.57)
-    ctx.quadraticCurveTo(x + 40, h * 0.53, x + 34, h * 0.45)
-    ctx.lineTo(x - 34, h * 0.45)
-    ctx.quadraticCurveTo(x - 40, h * 0.55, x - 58, h * 0.6)
-    ctx.fill()
-    const skin = ctx.createRadialGradient(x + 10, h * 0.36, 6, x, h * 0.39, 66)
-    skin.addColorStop(0, '#e2dfd5')
-    skin.addColorStop(0.7, '#bdbab1')
-    skin.addColorStop(1, '#55565a')
-    ctx.fillStyle = skin
-    // 顎へ向かって細くなる顔
-    ctx.beginPath()
-    ctx.moveTo(x, h * 0.285)
-    ctx.bezierCurveTo(x + 44, h * 0.285, x + 46, h * 0.42, x + 30, h * 0.468)
-    ctx.quadraticCurveTo(x + 12, h * 0.515, x, h * 0.515)
-    ctx.quadraticCurveTo(x - 12, h * 0.515, x - 30, h * 0.468)
-    ctx.bezierCurveTo(x - 46, h * 0.42, x - 44, h * 0.285, x, h * 0.285)
-    ctx.fill()
-    // 落ちくぼんだ目・鼻筋・わずかに開いた口
-    for (const s of [-1, 1]) {
-      const socket = ctx.createRadialGradient(x + s * 17, h * 0.378, 2, x + s * 17, h * 0.378, 14)
-      socket.addColorStop(0, '#040405')
-      socket.addColorStop(0.55, 'rgba(8, 8, 10, 0.92)')
-      socket.addColorStop(1, 'rgba(20, 20, 24, 0)')
-      ctx.fillStyle = socket
-      ctx.fillRect(x + s * 17 - 17, h * 0.378 - 17, 34, 34)
-    }
-    ctx.fillStyle = 'rgba(40, 38, 40, 0.5)'
-    ctx.fillRect(x - 5, h * 0.4, 4, 18)
-    ctx.fillStyle = '#100a0c'
-    ctx.beginPath()
-    ctx.ellipse(x, h * 0.463, 12, 5, 0, 0, Math.PI * 2)
-    ctx.fill()
-    // 顔に貼りついた髪
-    ctx.strokeStyle = '#060708'
-    ctx.lineWidth = 5
-    for (const [from, to] of [[-34, -36], [-20, -33], [28, 36]] as const) {
-      ctx.beginPath()
-      ctx.moveTo(x + from * 0.5, h * 0.27)
-      ctx.quadraticCurveTo(x + from * 1.3, h * 0.34, x + to, h * 0.47)
-      ctx.stroke()
-    }
-  }
   // 凸面の縁の陰りと、雨の滴
   const wet = (ctx: Ctx, w: number, h: number, random: () => number): void => {
     const rim = ctx.createRadialGradient(w / 2, h / 2, w * 0.33, w / 2, h / 2, w * 0.5)
@@ -526,18 +652,30 @@ export function createCurveMirror(library: SurfaceLibrary): PropModel {
       ctx.fillRect(x - r * 0.4, y - r * 0.5, r * 0.7, r * 0.6)
     }
   }
-  const reflection = (haunted: boolean): Texture =>
-    createPicture(512, 512, 16, (ctx, w, h, random) => {
-      road(ctx, w, h)
-      if (haunted) stranger(ctx, w, h)
-      wet(ctx, w, h, random)
-    })
-  const mirror = (haunted: boolean): MeshStandardNodeMaterial => {
-    const material = glow(0xffffff, 0.75, reflection(haunted))
-    material.roughness = 0.5
-    return material
+  const mountain = behind === 'mountain'
+  const reflection = createPicture(512, 512, 16, (ctx, w, h, random) => {
+    if (mountain) paintMountainRoad(ctx, w, h, random)
+    else road(ctx, w, h)
+    wet(ctx, w, h, random)
+  })
+  const mirror = glow(0xffffff, mountain ? 0.62 : 0.75, reflection)
+  mirror.roughness = mountain ? 1 : 0.5
+  const [present, near] = [uniform(0), uniform(0)]
+  if (mountain) {
+    // 道の奥から、足元を道に付けたまま大きくなる
+    const figure = createPicture(768, 768, 17, paintStranger)
+    const size = mix(float(0.15), float(1.5), near)
+    const at = uv().sub(vec2(0.5, mix(float(0.49), float(-0.4), near))).div(size).add(vec2(0.5, 0.036))
+    const inside = step(0.002, at.x).mul(step(at.x, 0.998)).mul(step(0.002, at.y)).mul(step(at.y, 0.998))
+    const seen = texture(figure, at.clamp(0.001, 0.999))
+    const level = seen.a.mul(inside).mul(present)
+    const back = texture(reflection, uv())
+    // 遠いうちは、夕もやに霞む
+    const shade = mix(seen.rgb, color(0x3a4450), near.oneMinus().mul(0.45))
+    mirror.colorNode = mix(back.rgb, shade, level).mul(0.05)
+    mirror.emissiveNode = mix(back.rgb, shade, level).mul(0.62)
   }
-  const setCorrupted = addSwappable(target, new CircleGeometry(0.46, 48), [mirror(false), mirror(true)], [0, 0, 0.05])
+  addMesh(target, new CircleGeometry(0.46, 48), mirror, [0, 0, 0.05])
   const orange = library.material('paintedMetal', 0xe06a18)
   // 皿のように丸い背と、縁の枠
   addMesh(target, turned([[0, -0.09], [0.2, -0.082], [0.38, -0.05], [0.47, 0], [0.5, 0.03], [0.512, 0.055], [0.505, 0.075], [0.48, 0.08], [0.462, 0.062], [0.458, 0.045]], 48), orange, [0, 0, 0], [Math.PI / 2, 0, 0])
@@ -555,13 +693,21 @@ export function createCurveMirror(library: SurfaceLibrary): PropModel {
   mergeStatic(object)
   mergeStatic(target)
   object.add(target)
-  return { object: markDynamic(object), target, setCorrupted }
+  return {
+    object: markDynamic(object),
+    target,
+    setCorrupted(corrupted) {
+      present.value = corrupted ? 1 : 0
+    },
+    setNearness(value) {
+      near.value = value
+    },
+  }
 }
 
-/** 屋根の下に3体の地蔵が並ぶ祠。正面は +Z、原点は足元。ANM-36 では、屋根の外にもう1体立っている。 */
-export function createJizoShrine(library: SurfaceLibrary): PropModel {
-  const object = markDynamic(new Group())
-  const target = new Group()
+/** 屋根の下に3体の地蔵が並ぶ祠。正面は +Z、原点は足元。 */
+export function createJizoShrine(library: SurfaceLibrary): Group {
+  const target = markDynamic(new Group())
   const stone = library.material('granite', 0xb4b3ab)
   const bib = library.material('cloth', 0xb81f24)
   const wood = library.material('wood', 0x8a6a4c)
@@ -631,21 +777,8 @@ export function createJizoShrine(library: SurfaceLibrary): PropModel {
     }
   }
   for (const x of [-0.19, 0.19]) addMesh(target, turned([[0.018, 0], [0.026, 0.012], [0.029, 0.05], [0.024, 0.05], [0.022, 0.03], [0, 0.03]], 14), plinth, [x, 0.16, 0.24])
-  const extra = new Group()
-  jizo(extra, 0.98, 0, 0.22)
-  mergeStatic(extra)
-  markDynamic(extra)
-  extra.visible = false
-  target.add(extra)
   mergeStatic(target)
-  object.add(target)
-  return {
-    object,
-    target,
-    setCorrupted(corrupted) {
-      extra.visible = corrupted
-    },
-  }
+  return target
 }
 
 /** 丸型の郵便ポスト。投函口は +Z、原点は足元。ANM-33 では、投函口から黒い水が溢れ続ける。 */

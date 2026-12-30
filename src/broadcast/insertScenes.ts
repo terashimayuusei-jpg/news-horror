@@ -30,6 +30,7 @@ import {
 import { addMesh, createSpot, type Cut, FieldCamera, freezeShadows, glow, loft, markDynamic, mergeStatic, type Ring, smooth, type SurfaceLibrary, type Vec3, worldBox } from './kit.ts'
 import { createCabbageGeometry, createLeafMaterial } from './models/farm.ts'
 import { createPlatform, createRiverWater } from './models/infrastructure.ts'
+import { createStrawHat } from './models/jizo.ts'
 import { createKeyBlank } from './models/keyShop.ts'
 import { createStove } from './models/livingRoom.ts'
 import { createBareTree, createGrassTufts, growFur } from './models/park.ts'
@@ -3361,6 +3362,308 @@ function createCoreSamples(library: SurfaceLibrary): InsertSet {
   }
 }
 
+/** 菅で編んだ笠と、編みかけの笠・干した菅の束。 */
+function createStrawHats(library: SurfaceLibrary): InsertSet {
+  const object = createTable(library, library.material('wood', 0x8a6a48), 0x9c917c)
+  const [matte, steel] = [brush(0.85), brush(0.3, 0.65)]
+  // 敷いた筵
+  const mat = sheet(120, 60, [1.7, 1], 1, (u, v) => [(u - 0.5) * 1.7, 0.006 + 0.002 * Math.sin(u * 377) * Math.cos(v * 40), (0.5 - v) * 0.96])
+  matte(object, mat, (x, _y, z) => new Color(0x9a8a58).multiplyScalar(0.86 + 0.08 * Math.sin(x * 190) + 0.07 * Math.sin(z * 31 + x * 5)), [0, 0, 0.06])
+  // 仕上がった笠。1つは置き、2つは重ねて、奥へ立てかける
+  const hats: readonly (readonly [Vec3, Vec3])[] = [[[-0.26, 0.012, 0.2], [0, 0.4, 0]], [[-0.44, 0.17, -0.24], [1.12, 0, 0.1]], [[-0.4, 0.172, -0.16], [1.06, 0, -0.06]]]
+  hats.forEach(([at, turn], i) => {
+    const hat = createStrawHat(20 + i, false)
+    hat.position.set(...at)
+    hat.rotation.set(...turn)
+    object.add(hat)
+  })
+  // 編みかけ。竹の骨が見え、途中まで菅が渡してある
+  const half = new Group()
+  const [wide, tall] = [0.225, 0.135]
+  const rise = (r: number): number => tall * (1 - r ** 1.18)
+  const bamboo = 0xb89a5a
+  for (let i = 0; i < 20; i++) {
+    const a = (i / 20) * Math.PI * 2
+    matte(half, pipe([[0, rise(0), 0], [Math.sin(a) * wide * 0.5, rise(0.5), Math.cos(a) * wide * 0.5], [Math.sin(a) * wide, 0.002, Math.cos(a) * wide]], 0.0024, 10, 5), bamboo)
+  }
+  for (const r of [0.34, 0.67, 1]) matte(half, new TorusGeometry(wide * r, r === 1 ? 0.0052 : 0.0028, 8, 72).rotateX(Math.PI / 2), bamboo, [0, rise(r) + 0.001, 0])
+  const random = createRandom(231)
+  const blades = Array.from({ length: 140 }, () => 0.78 + random() * 0.34)
+  const leaf = tinted(sheet(140, 20, [1, 1], 1, (u, v) => {
+    const a = -u * 4.1 + 0.9
+    const r = 0.02 + (1 - v) * 0.98
+    return [Math.sin(-a) * r * wide, rise(r) + 0.005 + 0.0012 * Math.abs(Math.sin(a * 80)), Math.cos(-a) * r * wide]
+  }), (x, _y, z) => new Color(0xbfa262).multiplyScalar(blades[Math.floor((Math.atan2(x, z) / 6.2832 + 1) * 140) % 140]))
+  addMesh(half, leaf, new MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.85, side: DoubleSide }))
+  // 次に渡す1本が、縁から伸びている
+  for (const [a, reach] of [[-1.02, 0.36], [-1.12, 0.31]] as const) {
+    matte(half, pipe([[0, tall + 0.008, 0], [Math.sin(a) * wide * 0.6, rise(0.6) + 0.008, Math.cos(a) * wide * 0.6], [Math.sin(a) * wide, 0.012, Math.cos(a) * wide], [Math.sin(a) * reach, 0.004, Math.cos(a) * reach]], 0.0026, 20, 4), 0xc8ae70)
+  }
+  half.position.set(0.27, 0.012, 0.12)
+  half.rotation.set(0.12, 2.5, 0)
+  object.add(half)
+  // 干した菅の束。根元と中ほどを、縄で結わえてある
+  const sheaf = new Group()
+  for (let i = 0; i < 120; i++) {
+    const [a, r] = [random() * 6.283, Math.sqrt(random()) * 0.036]
+    const [y, z, spread] = [Math.sin(a) * r, Math.cos(a) * r, 1.5 + random() * 0.9]
+    matte(sheaf, pipe([[-0.44 + random() * 0.03, y, z], [0, y * 0.9, z * 0.9], [0.4 + random() * 0.16, y * spread - 0.012, z * spread]], 0.0021, 5, 4), new Color(random() < 0.3 ? 0x98924e : 0xb49e5c).multiplyScalar(0.8 + random() * 0.35))
+  }
+  for (const x of [-0.3, 0.06]) for (let k = 0; k < 3; k++) matte(sheaf, new TorusGeometry(0.0385, 0.0042, 6, 30).rotateY(Math.PI / 2), 0x7c6434, [x + k * 0.0075, 0, 0])
+  sheaf.position.set(0.24, 0.048, -0.25)
+  sheaf.rotation.y = -0.12
+  object.add(sheaf)
+  // 糸巻きと、握りばさみ
+  matte(object, turned([[0, 0], [0.026, 0], [0.026, 0.006], [0.016, 0.009], [0.021, 0.014], [0.021, 0.042], [0.016, 0.047], [0.026, 0.05], [0.026, 0.056], [0, 0.056]], 28), (_x, y) => new Color(y > 0.012 && y < 0.044 ? 0xb8b0a0 : 0x8a6238), [0.0, 0.01, 0.34])
+  const scissors = new Group()
+  steel(scissors, pipe([[0.012, 0, 0], [0.013, 0, -0.045], [0, 0, -0.06], [-0.013, 0, -0.045], [-0.012, 0, 0]], 0.0034, 30, 8), 0x3c4044)
+  for (const s of [-1, 1]) steel(scissors, loft([{ center: [s * 0.012, 0, 0], rx: 0.0055, rz: 0.004 }, { center: [s * 0.006, 0.05, 0], rx: 0.008, rz: 0.002 }, { center: [s * 0.001, 0.085, 0], rx: 0.001, rz: 0.001 }], 0.4, 0, 12).rotateX(Math.PI / 2), 0x9aa0a4)
+  scissors.position.set(0.08, 0.014, 0.33)
+  scissors.rotation.y = 0.7
+  object.add(scissors)
+  return {
+    place: '菅を編んだ笠',
+    object,
+    views: [new FieldCamera(30, [0.36, 0.72, 1.62], [-0.02, 0.09, 0], 0.25), new FieldCamera(24, [0.5, 0.52, 1.05], [0.2, 0.06, 0.1], 0.15, 0.1)],
+    lighting: { key: { at: [-1.4, 1.9, 1.3], to: [0, 0.05, 0], intensity: 13, tint: 0xfff0d8, angle: 0.6 }, fill: { at: [1.4, 0.9, 1.4], intensity: 1.1, tint: 0xdfe8ff }, sky: 1, backdrop: 0x14110c },
+  }
+}
+
+/** 旧澤見トンネルが開通した頃の、白黒の写真。人は写っていない。 */
+function createTunnelPhoto(library: SurfaceLibrary): InsertSet {
+  const object = createTable(library, library.material('cloth', 0x4a4438), 0x8f8878)
+  const [matte, resin] = [brush(0.8), brush(0.4)]
+  const photo = createPicture(1024, 724, 232, (ctx, w, h) => {
+    const random = createRandom(233)
+    const grey = (level: number, alpha = 1): string => `rgba(${level * 1.02 | 0}, ${level * 0.95 | 0}, ${level * 0.82 | 0}, ${alpha})`
+    ctx.fillStyle = grey(196)
+    ctx.fillRect(0, 0, w, h)
+    // 山の斜面と木立
+    ctx.fillStyle = grey(74)
+    ctx.fillRect(0, 250, w, 352)
+    for (let row = 0; row < 11; row++) {
+      for (let x = -20; x < w + 30; x += 17) {
+        const y = 60 + row * 46 + Math.abs(x - w / 2) * -0.06 + random() * 26
+        const size = 26 + random() * 22
+        ctx.fillStyle = grey(150 - row * 9 + random() * 26, 0.92)
+        ctx.beginPath()
+        ctx.moveTo(x, y - size * 1.7)
+        ctx.lineTo(x + size * 0.62, y + size)
+        ctx.lineTo(x - size * 0.62, y + size)
+        ctx.fill()
+      }
+    }
+    // 坑口の石積み
+    ctx.fillStyle = grey(150)
+    ctx.fillRect(236, 218, 552, 380)
+    for (let row = 0; row < 14; row++) {
+      for (let k = -1; k < 10; k++) {
+        ctx.fillStyle = grey(138 + random() * 40)
+        const [from, to] = [Math.max(238, 238 + k * 62 + (row % 2) * 31), Math.min(786, 297 + k * 62 + (row % 2) * 31)]
+        if (to > from) ctx.fillRect(from, 220 + row * 27, to - from, 24)
+      }
+    }
+    ctx.fillStyle = grey(176)
+    ctx.fillRect(216, 196, 592, 26)
+    const arch = (r: number): void => {
+      ctx.beginPath()
+      ctx.moveTo(512 - r, 600)
+      ctx.lineTo(512 - r, 440)
+      ctx.arc(512, 440, r, Math.PI, 0)
+      ctx.lineTo(512 + r, 600)
+      ctx.fill()
+    }
+    ctx.fillStyle = grey(190)
+    arch(166)
+    ctx.strokeStyle = grey(104)
+    ctx.lineWidth = 3
+    for (let i = 0; i <= 16; i++) {
+      const a = Math.PI + (i / 16) * Math.PI
+      ctx.beginPath()
+      ctx.moveTo(512 + Math.cos(a) * 136, 440 + Math.sin(a) * 136)
+      ctx.lineTo(512 + Math.cos(a) * 166, 440 + Math.sin(a) * 166)
+      ctx.stroke()
+    }
+    ctx.fillStyle = grey(30)
+    arch(136)
+    // 向こう側の口の明かり
+    ctx.fillStyle = grey(172)
+    ctx.beginPath()
+    ctx.arc(512, 520, 13, Math.PI, 0)
+    ctx.lineTo(525, 536)
+    ctx.lineTo(499, 536)
+    ctx.fill()
+    ctx.fillStyle = grey(206)
+    ctx.fillRect(408, 226, 208, 44)
+    ctx.fillStyle = grey(44)
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.font = '700 32px "Noto Serif JP", "BIZ UDPMincho", "Yu Mincho", serif'
+    ctx.fillText('道隧見澤', 512, 249)
+    // 踏み固められた道と、祝いの幕
+    ctx.fillStyle = grey(184)
+    ctx.beginPath()
+    ctx.moveTo(400, 596)
+    ctx.lineTo(624, 596)
+    ctx.lineTo(850, h)
+    ctx.lineTo(150, h)
+    ctx.fill()
+    ctx.fillStyle = grey(112)
+    ctx.beginPath()
+    ctx.moveTo(0, 560)
+    ctx.lineTo(400, 596)
+    ctx.lineTo(150, h)
+    ctx.lineTo(0, h)
+    ctx.moveTo(w, 560)
+    ctx.lineTo(624, 596)
+    ctx.lineTo(850, h)
+    ctx.lineTo(w, h)
+    ctx.fill()
+    for (let i = 0; i < 1500; i++) {
+      ctx.fillStyle = grey(random() < 0.5 ? 90 : 210, 0.25)
+      ctx.fillRect(random() * w, 590 + random() * 134, 2 + random() * 6, 1.5)
+    }
+    for (const s of [-1, 1]) {
+      ctx.strokeStyle = grey(92)
+      ctx.lineWidth = 9
+      ctx.beginPath()
+      ctx.moveTo(512 + s * 236, 610)
+      ctx.lineTo(512 + s * 236, 190)
+      ctx.stroke()
+    }
+    const droop = (x: number): number => 206 + 46 * (1 - ((x - 512) / 236) ** 2)
+    ctx.lineWidth = 2.5
+    ctx.beginPath()
+    for (let x = 276; x <= 748; x += 8) ctx.lineTo(x, droop(x) - 24)
+    ctx.stroke()
+    for (let i = 0; i < 15; i++) {
+      const x = 292 + i * 31
+      ctx.fillStyle = grey(i % 2 ? 228 : 118)
+      ctx.beginPath()
+      ctx.moveTo(x - 12, droop(x) - 23)
+      ctx.lineTo(x + 12, droop(x) - 23)
+      ctx.lineTo(x, droop(x) + 5)
+      ctx.fill()
+    }
+    // 粒子・褪せた縁・折り目
+    for (let i = 0; i < 16000; i++) {
+      ctx.fillStyle = grey(random() < 0.5 ? 20 : 235, 0.06)
+      ctx.fillRect(random() * w, random() * h, 2, 2)
+    }
+    const fade = ctx.createRadialGradient(w / 2, h / 2, h * 0.4, w / 2, h / 2, h * 0.9)
+    fade.addColorStop(0, 'rgba(206, 190, 150, 0)')
+    fade.addColorStop(1, 'rgba(206, 190, 150, 0.45)')
+    ctx.fillStyle = fade
+    ctx.fillRect(0, 0, w, h)
+    ctx.strokeStyle = 'rgba(232, 222, 196, 0.5)'
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    ctx.moveTo(w, h - 120)
+    ctx.lineTo(w - 96, h)
+    ctx.stroke()
+  })
+  // 厚い台紙の写真帳。見開きの片側だけが見える
+  const album = new Group()
+  matte(album, roundedBox([1.06, 0.026, 0.72], 0.01), 0x2c2620, [0, 0.013, 0])
+  for (let i = 0; i < 4; i++) matte(album, roundedBox([1.02 - i * 0.004, 0.004, 0.69], 0.001), 0x8f8468, [0, 0.0285 + i * 0.0046, 0])
+  addMesh(album, new PlaneGeometry(0.66, 0.472).rotateX(-Math.PI / 2), new MeshStandardNodeMaterial({ color: 0xb8ac90, roughness: 0.6 }), [-0.06, 0.0452, -0.05])
+  addMesh(album, new PlaneGeometry(0.622, 0.44).rotateX(-Math.PI / 2), new MeshStandardNodeMaterial({ map: photo, roughness: 0.55 }), [-0.06, 0.046, -0.05])
+  // 写真の四隅を留める、三角の台紙
+  const mount = new Shape()
+  mount.moveTo(0, 0)
+  mount.lineTo(0.055, 0)
+  mount.lineTo(0, 0.055)
+  for (const [x, z, turn] of [[-1, 1, 0], [1, 1, Math.PI / 2], [1, -1, Math.PI], [-1, -1, -Math.PI / 2]] as const) matte(album, new ExtrudeGeometry(mount, { depth: 0.0012, bevelEnabled: false }).rotateX(-Math.PI / 2).rotateY(turn), 0x3a3228, [-0.06 + x * 0.315, 0.0458, -0.05 + z * 0.224])
+  const caption = printed(lettering(512, 72, '#b0a486', '#2a241a', ['旧澤見トンネル 開通の日']))
+  addMesh(album, new PlaneGeometry(0.34, 0.048).rotateX(-Math.PI / 2), caption, [-0.06, 0.0458, 0.246])
+  album.rotation.y = 0.07
+  object.add(album)
+  // 白い手袋と、虫眼鏡
+  const glass = new Group()
+  resin(glass, new TorusGeometry(0.062, 0.006, 10, 48).rotateX(Math.PI / 2), 0x24221f)
+  resin(glass, pipe([[0.066, 0, 0], [0.09, 0.002, 0], [0.18, 0.002, 0]], 0.0085, 16, 12), 0x4a2c1a)
+  glass.position.set(0.44, 0.053, 0.2)
+  glass.rotation.y = -0.7
+  object.add(glass)
+  return {
+    place: '開通した頃の写真',
+    object,
+    views: [new FieldCamera(31, [0.16, 1.32, 1.05], [0.02, 0.04, 0.06], 0.2), new FieldCamera(24, [0.06, 0.86, 0.66], [-0.05, 0.05, -0.06], 0.12, 0.1)],
+    lighting: { key: { at: [-1.6, 2, 0.4], to: [0, 0.05, 0], intensity: 10, tint: 0xffeed8, angle: 0.6 }, fill: { at: [1.4, 1.2, 1.2], intensity: 0.8, tint: 0xdfe8ff }, sky: 1, backdrop: 0x12110f },
+  }
+}
+
+/** 水槽の掃除の前に並べた、空気の筒・水中めがね・足ひれ・ブラシ。 */
+function createDivingGear(library: SurfaceLibrary): InsertSet {
+  const object = new Group()
+  const [gloss, matte, steel] = [brush(0.3, 0.1), brush(0.8), brush(0.3, 0.65)]
+  addMesh(object, worldBox(5, 0.08, 2.4, 0.9), library.material('concrete', 0x5c6a70, 0.5), [0, -0.04, 0])
+  addMesh(object, worldBox(7, 3.4, 0.1, 1.6), library.material('interior', 0x4c6470), [0, 1, -1.1])
+  // 滑り止めの敷物
+  matte(object, roundedBox([1.75, 0.012, 0.86], 0.004), 0x2a4450, [0, 0.006, 0.04])
+  // 空気の筒を2本、立てた枠に固定してある
+  for (const [i, x] of [-0.56, -0.34].entries()) {
+    steel(object, turned([[0, 0], [0.066, 0.004], [0.088, 0.04], [0.088, 0.5], [0.07, 0.555], [0.028, 0.585], [0.026, 0.61], [0, 0.61]], 36), (_x, y) => new Color(y > 0.46 ? (i ? 0x3a8aa0 : 0xb8702c) : y < 0.05 ? 0x24282c : 0xa8a68e), [x, 0.012, -0.24])
+    steel(object, new CylinderGeometry(0.02, 0.024, 0.05, 18), 0x8d9296, [x, 0.645, -0.24])
+    steel(object, new CylinderGeometry(0.013, 0.013, 0.1, 14).rotateZ(Math.PI / 2), 0x8d9296, [x, 0.652, -0.24])
+    matte(object, new CylinderGeometry(0.022, 0.022, 0.024, 12).rotateZ(Math.PI / 2), 0x17191c, [x + 0.06, 0.652, -0.24])
+  }
+  for (const y of [0.14, 0.42]) matte(object, roundedBox([0.48, 0.03, 0.02], 0.004), 0x1c2024, [-0.45, y, -0.145])
+  // 筒の口から垂れた、呼吸の管
+  matte(object, pipe([[-0.34, 0.66, -0.22], [-0.24, 0.62, -0.05], [-0.2, 0.3, 0.04], [-0.16, 0.05, 0.16], [-0.05, 0.03, 0.26]], 0.011, 50, 10), 0x15181b)
+  gloss(object, new CylinderGeometry(0.036, 0.04, 0.03, 28), 0x1e2226, [-0.02, 0.032, 0.28])
+  gloss(object, new CylinderGeometry(0.022, 0.022, 0.004, 24), 0xb8702c, [-0.02, 0.049, 0.28])
+  // 水中めがね
+  const mask = new Group()
+  gloss(mask, roundedBox([0.17, 0.09, 0.055], 0.024), 0x17191c)
+  gloss(mask, roundedBox([0.142, 0.062, 0.008], 0.004), 0x58808e, [0, 0, 0.028])
+  gloss(mask, roundedBox([0.032, 0.05, 0.03], 0.012), 0x17191c, [0, -0.036, 0.03])
+  matte(mask, pipe([[-0.084, 0, -0.01], [-0.11, 0.004, -0.09], [0, 0.01, -0.15], [0.11, 0.004, -0.09], [0.084, 0, -0.01]], 0.0085, 40, 8), 0x101214)
+  mask.position.set(-0.33, 0.056, 0.2)
+  mask.rotation.set(-0.22, 0.24, 0)
+  object.add(mask)
+  // 足ひれ
+  for (const [x, turn] of [[0.22, 0.1], [0.41, -0.06]] as const) {
+    const fin = new Group()
+    matte(fin, sheet(24, 24, [1, 1], 1, (u, v) => [(u - 0.5) * (0.1 + 0.1 * v), 0.03 - 0.018 * v + 0.006 * Math.cos(u * 25), 0.05 - v * 0.44]), (x2) => new Color(0x24788e).multiplyScalar(0.86 + 0.2 * Math.cos(x2 * 130)))
+    for (const s of [-1, 1]) matte(fin, pipe([[s * 0.05, 0.034, 0.06], [s * 0.075, 0.026, -0.18], [s * 0.1, 0.018, -0.39]], 0.0085, 16, 8), 0x15181b)
+    matte(fin, loft([{ center: [0, 0.034, -0.02], rx: 0.052, rz: 0.024 }, { center: [0, 0.042, 0.06], rx: 0.055, rz: 0.036 }, { center: [0, 0.046, 0.15], rx: 0.05, rz: 0.04 }, { center: [0, 0.044, 0.19], rx: 0.036, rz: 0.034 }], 0.3, 0, 24), 0x17191c)
+    fin.position.set(x, 0.014, 0.1)
+    fin.rotation.y = turn
+    object.add(fin)
+  }
+  // 藻を落とすブラシ。毛先に、緑の藻が残っている
+  const random = createRandom(236)
+  for (const [x, z, turn, tone] of [[-0.02, 0.1, 0.3, 0xb86428], [0.6, 0.12, -0.35, 0x3a7a58]] as const) {
+    const tool = new Group()
+    gloss(tool, roundedBox([0.21, 0.024, 0.066], 0.009), tone, [0, 0.05, 0])
+    gloss(tool, pipe([[-0.07, 0.058, 0], [-0.05, 0.1, 0], [0.05, 0.1, 0], [0.07, 0.058, 0]], 0.0095, 30, 10), tone)
+    for (let i = 0; i < 24; i++) for (let k = 0; k < 6; k++) {
+      const lean = (random() - 0.5) * 0.22
+      matte(tool, new CylinderGeometry(0.0034, 0.0026, 0.036, 5), (_x, y) => new Color(y < 0 ? 0x5c7a3c : 0xaaa690), [-0.094 + i * 0.0082, 0.02, -0.026 + k * 0.0104], [lean, 0, lean])
+    }
+    tool.position.set(x, 0.012, z)
+    tool.rotation.y = turn
+    object.add(tool)
+  }
+  // 重りの帯と、水を汲んだ桶
+  for (let i = 0; i < 5; i++) steel(object, roundedBox([0.07, 0.05, 0.034], 0.01), 0x5c6468, [0.62 + i * 0.012, 0.037, -0.02 - i * 0.078], [0, 1.45, 0])
+  matte(object, pipe([[0.6, 0.03, 0.08], [0.632, 0.05, -0.1], [0.672, 0.05, -0.34], [0.72, 0.025, -0.46]], 0.012, 24, 8), 0x1a1e22)
+  gloss(object, turned([[0, 0.004], [0.12, 0], [0.128, 0.01], [0.158, 0.25], [0.166, 0.256], [0.166, 0.266], [0.15, 0.262], [0.122, 0.02], [0, 0.016]], 44), 0x4a7488, [0.2, 0.012, -0.36])
+  steel(object, pipe([[-0.16, 0.25, 0], [-0.13, 0.17, 0.12], [0, 0.13, 0.19], [0.13, 0.17, 0.12], [0.16, 0.25, 0]], 0.0035, 40, 6), 0x9aa0a4, [0.2, 0.012, -0.36])
+  // 床にこぼれた水の粒
+  for (let i = 0; i < 46; i++) {
+    const size = 0.003 + random() ** 2 * 0.012
+    gloss(object, new SphereGeometry(1, 10, 6).scale(size, size * 0.22, size * 0.8), 0x3c5560, [(random() - 0.5) * 1.5, 0.012, -0.34 + random() * 0.76])
+  }
+  return {
+    place: '清掃に使う道具',
+    object,
+    views: [new FieldCamera(32, [0.42, 1.0, 2.1], [0, 0.17, 0], 0.25), new FieldCamera(26, [0.5, 0.62, 1.4], [0.1, 0.06, 0.02], 0.15, 0.1)],
+    lighting: { key: { at: [-1.2, 2, 1.7], to: [0, 0.1, 0], intensity: 26, tint: 0xf4f6fa, angle: 0.6 }, fill: { at: [1.6, 0.9, 0.9], intensity: 2.4, tint: 0xa8dcf0 }, sky: 1.9, backdrop: 0x0c1418 },
+  }
+}
+
 /** 雪道に備えて、チェーンを巻いたタイヤ。 */
 function createTireChain(library: SurfaceLibrary): InsertSet {
   const object = new Group()
@@ -4334,6 +4637,9 @@ const FACTORIES: Readonly<Record<InsertId, (library: SurfaceLibrary) => InsertSe
   roadGear: createRoadGear,
   pavementCore: createCoreSamples,
   tireChain: createTireChain,
+  strawHats: createStrawHats,
+  tunnelPhoto: createTunnelPhoto,
+  divingGear: createDivingGear,
   observatory: createObservatory,
   ledTubes: createLedTubes,
   waterMeter: createWaterMeter,

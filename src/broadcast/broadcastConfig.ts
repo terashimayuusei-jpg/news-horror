@@ -165,6 +165,16 @@ export const ANOMALY_TIMING = {
   /** ANM-04: 左右の手形が付く時刻と、滴が垂れきるまで */
   handprintAt: [2.4, 3.7],
   handprintDripSeconds: 9,
+  /** ANM-04: 水槽の窓に、内側から手形が付く時刻。レンズに付くより前から始まり、その後も増える */
+  glassPrintAt: [0.3, 0.75, 1.35, 1.9, 5.2, 6.1, 6.7, 7.9, 8.4, 9.6, 10.1, 11.3, 12.4, 13],
+  /** ANM-34: 補助標識まで書き換わる時刻 */
+  signWatched: 5,
+  /** ANM-35: 鏡の中の人が、道の奥から目の前へ来るまで */
+  strangerSeconds: 13,
+  /** ANM-36: 1体多い地蔵が、首を回し始める時刻と、目を開く時刻。息の間隔 */
+  jizoTurn: 1.5,
+  jizoOpen: 6.5,
+  jizoBreath: 3.4,
   /** ANM-05: 自室の窓へ寄りきるまで */
   ownRoomZoomSeconds: 18,
   /** ANM-06: 増水が始まる時刻と、橋を飲み込むまで */

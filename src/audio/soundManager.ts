@@ -121,6 +121,9 @@ const FIELD_AMBIENCE: Readonly<Record<SceneId, readonly [frequency: number, leve
   roadwork: [150, 1.5],
   pileup: [420, 1.1],
   snowPass: [740, 1],
+  jizoRoad: [700, 0.6],
+  oldTunnel: [300, 0.9],
+  aquarium: [260, 0.75],
 }
 
 /** 声に聞こえるための母音の共鳴（Hz）。あ・い・う・え・お */
@@ -1144,8 +1147,15 @@ const RELAY_CUES: Partial<Record<TvEffect, readonly RelayCue[]>> = {
     },
     { at: ANOMALY_TIMING.meteorSeconds, play: ({ burst }) => burst({ bus: 'tv', filter: 'lowpass', from: 4200, to: 200, attack: 0.01, seconds: 3, gain: 1 }) },
   ],
-  // 濡れた掌がレンズを打ち、滑る
+  // 水の中から窓を叩く鈍い音。やがて、濡れた掌がレンズを打ち、滑る
   handprints: [
+    ...ANOMALY_TIMING.glassPrintAt.map((at, i) => ({
+      at,
+      play({ tone, burst }: Graph) {
+        tone({ bus: 'tv', from: 190 + random01(i) * 40, to: 140, seconds: 0.22, gain: 0.55 })
+        burst({ bus: 'tv', filter: 'lowpass', from: 620, to: 180, attack: 0.004, seconds: 0.26, gain: 0.6 })
+      },
+    })),
     ...ANOMALY_TIMING.handprintAt.map((at) => ({
       at,
       play({ tone, burst }: Graph) {
