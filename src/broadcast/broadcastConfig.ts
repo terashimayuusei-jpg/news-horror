@@ -143,6 +143,11 @@ export const ANOMALY_TIMING = {
   intercomFace: { steps: [1.2, 3, 4.8, 6.6], open: 8 },
   /** ANM-86: 影が布に透ける・体の形が浮く・口を開ける・横へ動く時刻 */
   sheetFigure: { shade: 0.2, press: 2.4, open: 5.4, move: 8 },
+  /** ANM-41: 補修したひびが、裂けて開ききるまでの秒数 */
+  crackSeconds: 3.2,
+  /** ANM-42: 看板を抜け出した作業員の足跡が、付き始める時刻と、1歩ごとの間隔 */
+  bootsFrom: 2.2,
+  bootSeconds: 1.05,
   zombieApproachSeconds: 18,
   anchorDelay: 2,
   anchorSeconds: 9,

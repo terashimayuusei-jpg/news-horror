@@ -1,5 +1,7 @@
 import {
   Box3,
+  Color,
+  CylinderGeometry,
   DirectionalLight,
   DoubleSide,
   Group,
@@ -7,19 +9,21 @@ import {
   MathUtils,
   Matrix4,
   Mesh,
+  MeshBasicNodeMaterial,
   MeshStandardNodeMaterial,
   type Object3D,
   PlaneGeometry,
   PointLight,
   Quaternion,
   type Scene,
+  SphereGeometry,
   Vector3,
 } from 'three/webgpu'
-import { projectUv } from '../scene/shapes.ts'
+import { createRelief, projectUv, roundedBox, sheet } from '../scene/shapes.ts'
 import { uniform } from 'three/tsl'
 import { ANOMALY_TIMING, QUALITY } from './broadcastConfig.ts'
 import { addSky, baseScene, boundsOf, type FieldScene, place, track } from './fieldKit.ts'
-import { addCable, addMesh, type CameraSet, createSpot, FieldCamera, freezeShadows, markDynamic, mergeStatic, smooth, type SurfaceLibrary, type Vec3, worldBox } from './kit.ts'
+import { addCable, addMesh, CAMERA_INDEXES, type CameraIndex, type CameraSet, createSpot, FieldCamera, freezeShadows, glow, markDynamic, mergeStatic, smooth, type SurfaceLibrary, type Vec3, worldBox } from './kit.ts'
 import { createBuriedHead, createInterviewee, type IntervieweeId, type IntervieweeModel, SHELF_PALLOR } from './models/characters.ts'
 import { createClinicDesk, createClinicRoom, createExamBed, createLightBox, createNeckStethoscope, createPartition, createStethoscope, LIGHT_BOX } from './models/clinic.ts'
 import { createCorridorLamp, createDoorstep, createFlatDoor, createRailing, FLAT_DOOR } from './models/corridor.ts'
@@ -32,11 +36,11 @@ import { createFingers } from './models/fingers.ts'
 import { createFlock, type FlockStage } from './models/flock.ts'
 import { createFogGlass } from './models/fogWriting.ts'
 import { createFoldedMan, FOLDED } from './models/foldedMan.ts'
-import { createFootprints, createSnowSole, walk } from './models/footprints.ts'
+import { createBootSole, createFootprints, createSnowSole, walk } from './models/footprints.ts'
 import { BAR, createGrillBar, createSkewerGrill, createSmoke, GRILL } from './models/grillBar.ts'
 import { createFlakes, createLodge, createSnowFence, createSnowField, createSnowGauge, createSnowShovel, createSnowyWood, HIGHLAND, snowLevel } from './models/highland.ts'
 import { CAN, createCanopy, createFuelCans, createKeroseneDispenser, createPetrolPump, createPriceSign, createStationShop, createTankHands } from './models/fuelStation.ts'
-import { createBridge, createRiverWater } from './models/infrastructure.ts'
+import { createBalloonLight, createBridge, createGantry, createRiverWater, createWorkTruck } from './models/infrastructure.ts'
 import { createDoorCamera, createIntercom, INTERCOM } from './models/intercom.ts'
 import { createKeyShop, KEY_SHOP } from './models/keyShop.ts'
 import { createDiningTable, createKitchen, createQuakingCupboard, createShakenGlass, CUPBOARD } from './models/kitchen.ts'
@@ -48,18 +52,23 @@ import { createMannequin } from './models/mannequin.ts'
 import { createDome, createObservingDesk, createReflector, createStarViews, STAR_MONITOR } from './models/observatory.ts'
 import { createPedestrian } from './models/people.ts'
 import { createDrainHair, createFoamTube, createFrozenSink, createHouseBack, createIcicleRow, createIcyPail } from './models/plumbing.ts'
-import { createBookbinder, createDuck } from './models/props.ts'
+import { brush, createApologySign, createBookbinder, createDuck, createMessageBoard, createRoadCrack, type PropModel } from './models/props.ts'
+import { createAsphaltRake, createExpressway, createFreshMat, createPaver, createRoadRoller, EXPRESSWAY } from './models/roadwork.ts'
 import { addHangingTowel, addPeg, createRooftop, createWickerBasket, DRYING } from './models/rooftop.ts'
 import { createSkyEye } from './models/skyEye.ts'
 import { createSlotArms } from './models/slotArm.ts'
+import { createPassFurniture, createPassGround, createPlowBlade, createSnowLumps, createSnowSpray, passCenter, passLevel } from './models/snowPass.ts'
 import { createCoatRack, createHangingBanner, createPlatform, createSaleCard, createSaleWagon } from './models/store.ts'
-import { createBlockWall, createHouse, createLanterns, createOutdoorUnit, createShop, createUtilityPole } from './models/street.ts'
+import { createBlockWall, createHouse, createLanterns, createOutdoorUnit, createShop, createTrafficCone, createUtilityPole } from './models/street.ts'
 import { createExerciseMat, createFoldingTable, createGymnasium, createTrainingDummy, DUMMY_REST, type TrainingDummy } from './models/trainingDummy.ts'
 import { createDetergent, createLaundryBasket, createWashingMachine, WASHER_WINDOW } from './models/washer.ts'
 import { createSoundMeter, createWashroom } from './models/washroom.ts'
+import { addDebris, createCar, createPatrolCar, createSkid, createTruck, createVehiclePaints } from './models/vehicles.ts'
 import { createChestFilm } from './models/xray.ts'
-import { createFacade, createRandom } from './textures.ts'
+import { createFacade, createPicture, createRandom } from './textures.ts'
 import { speechLevel } from './tvCanvas.ts'
+
+const JP_FONT = '"Noto Sans JP", "BIZ UDPGothic", "Yu Gothic", sans-serif'
 
 /**
  * 題材ごとに作る、取材映像の現場。どれもカメラ3台で、引きの画・主役のアップ・人への取材の役を分ける。
@@ -1727,6 +1736,392 @@ export function createRooftopScene(library: SurfaceLibrary): FieldScene {
             }
           : { press: 0, at, mouth: 0, shade: 0 },
       )
+    },
+    dispose() {},
+  }
+  return field
+}
+
+/** 映像ごとに置き場所を替える、異変の起きる小物。どの映像にも、同じ種類の物が1つずつ映る。 */
+interface Roving {
+  /** 放送に出ているカメラの、小物の範囲 */
+  bounds: Box3
+  moveTo(camera: CameraIndex): void
+}
+
+interface Spot {
+  at: Vec3
+  turn: number
+  scale?: number
+}
+
+function addRoving(scene: Scene, { object, target }: PropModel, spots: readonly [Spot, Spot, Spot]): Roving {
+  const settle = (camera: CameraIndex): void => {
+    const { at, turn, scale = 1 } = spots[camera]
+    object.scale.setScalar(scale)
+    place(scene, object, at, turn)
+  }
+  const ranges = CAMERA_INDEXES.map((camera) => {
+    settle(camera)
+    return boundsOf(target)
+  })
+  const bounds = new Box3()
+  return {
+    bounds,
+    moveTo(camera) {
+      settle(camera)
+      bounds.copy(ranges[camera])
+    },
+  }
+}
+
+/** ヘルメットと反射材を着けた、立ち姿の作業員。 */
+function createHelmetedPerson(library: SurfaceLibrary, coat: number): Group {
+  const { object, setWalk } = createPedestrian(library, { coat, umbrella: false, detail: 40 })
+  setWalk(0.4)
+  addMesh(object, new CylinderGeometry(0.207, 0.207, 0.06, 32, 1, true), glow(0xe8f0d8, 0.5), [0, 1.12, 0]).scale.z = 0.72
+  addMesh(object, new SphereGeometry(0.125, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), library.material('paintedMetal', 0xe4e6e4), [0, 1.67, -0.005])
+  return object
+}
+
+/** ANM-42 で、看板を抜け出した作業員の長靴の跡。映像ごとの、歩き出した所と行き先（X・Z） */
+const BOOT_WALKS = [
+  { from: [1.85, -1.75], to: [1.25, 0.15] },
+  { from: [1.75, -4.7], to: [0.85, -2.1] },
+  { from: [0.2, -0.75], to: [0.45, 0.6] },
+] as const
+
+/** NRM-03・ANM-42: 通行止めにした夜の高速道路で、舗装を敷き直す工事。工事の全景・締め固める機械のアップ・責任者への取材をつなぐ。 */
+export function createRoadworkScene(library: SurfaceLibrary): FieldScene {
+  const scene = baseScene(0x10131a, 0.015)
+  addSky(scene, 0x04060b, 0x2a2628, 0.6)
+  scene.add(new HemisphereLight(0x5a6c94, 0x3c3226, 1.5))
+  scene.add(createExpressway(library, [-1.8, 1.9]))
+  place(scene, createGantry(library, 13), [0, 0, -34])
+  const mat = createFreshMat(7.5, -9.6)
+  scene.add(mat)
+  place(scene, createPaver(library), [0, 0, -9.6])
+  const rollerAt = new Group()
+  const roller = createRoadRoller()
+  rollerAt.add(roller.object)
+  place(scene, rollerAt, [-0.72, 0.045, -3.9])
+  const truck = createWorkTruck(library)
+  place(scene, truck.object, [-4.2, 0, -14.5], 0.04)
+  for (let i = 0; i < 13; i++) place(scene, createTrafficCone(library), [2.45, 0, 3.6 - i * 2.6])
+
+  // 熱い合材の縁を均す人と、機械を見守る人
+  for (const [x, z, facing, rake] of [[-3.05, -7.4, 1.9, true], [1.95, -8.1, -1.5, true], [-3.3, -10.6, 0.7, false]] as const) {
+    place(scene, createHelmetedPerson(library, 0xe07a1c), [x, 0, z], facing)
+    if (!rake) continue
+    const tool = createAsphaltRake(library)
+    tool.rotation.set(0, facing, 0)
+    tool.rotateX(-0.5)
+    tool.position.set(x + Math.sin(facing) * 0.82, 0.03, z + Math.cos(facing) * 0.82)
+    scene.add(tool)
+  }
+  for (const [x, z] of [[-4.9, -5.6], [2.9, -12.5]] as const) {
+    place(scene, createBalloonLight(library), [x, 0, z])
+    const light = new PointLight(0xfff0d8, 62, 26, 1.7)
+    light.position.set(x, 3.3, z + 0.1)
+    scene.add(light)
+  }
+  const amber = new PointLight(0xff9a20, 0, 13, 1.7)
+  amber.position.set(-4, 3.1, -17.5)
+  scene.add(amber)
+  createSpot(scene, 0xe8f0ff, 150, [3.6, 4.8, 8.5], [-0.5, 0.6, -2.5], 0.62, 34).shadow.radius = 5
+  // 敷いた直後の舗装から立つ湯気
+  for (const [x, z, w, h] of [[-0.6, -8.4, 4.2, 1.7], [-0.5, -5.7, 3.4, 1.1], [-0.4, -1.4, 3.2, 0.8]] as const) {
+    const steam = createSmoke([w, h], 2, 0xaab0b4, 0.2)
+    steam.position.set(x, 0.05, z)
+    scene.add(steam)
+  }
+
+  const sign = createApologySign(library)
+  const roving = addRoving(scene, sign, [
+    { at: [1.9, 0, -2.2], turn: 0.06 },
+    { at: [1.8, 0, -5.2], turn: 0.1 },
+    { at: [0.12, 0.05, -1.2], turn: 0.08 },
+  ])
+  const sole = new MeshStandardNodeMaterial({ map: createBootSole(), transparent: true, depthWrite: false, roughness: 0.95, side: DoubleSide })
+  const trails = BOOT_WALKS.map(({ from, to }) => {
+    const steps = walk({ from: [from[0], 0, from[1]], to: [to[0], 0, to[1]], normal: [0, 1, 0], stride: 0.6, spread: 0.13 }, (at) => {
+      const [left, right] = EXPRESSWAY.mat
+      at.y = at.x > left && at.x < right ? 0.064 : 0.012
+    })
+    const prints = createFootprints(sole, 0.31, steps)
+    prints.mesh.receiveShadow = true
+    scene.add(prints.mesh)
+    return { ...prints, steps }
+  })
+  const foreman = addInterview(scene, library, 'foreman', [1.42, 0.05, 3.05], -0.2, [1.6, 1.24, 3.56], 0xb8621c)
+
+  const views: CameraSet = [
+    new FieldCamera(41, [3.3, 2.5, 7.2], [-0.5, 1.05, -5], 0.7),
+    new FieldCamera(37, [2.6, 1.55, 2.6], [-0.1, 0.92, -4.5], 0.5),
+    new FieldCamera(36, [0.85, 1.62, 5.2], [1.12, 1.3, 3.05], 0.7),
+  ]
+  const refreshShadows = createShadowRefresh(scene)
+  const range = new Box3()
+  const field: FieldScene = {
+    scene,
+    view: views[0],
+    exposure: 1.1,
+    saturation: 0.95,
+    props: { emptySign: range },
+    update({ time, cut, effectSeconds, effect }) {
+      field.view = views[cut.camera]
+      field.view.update(time, cut.seconds)
+      truck.update(time)
+      amber.intensity = 34 * Math.max(0, Math.sin(time * 6.5)) ** 4
+      // 行きつ戻りつ、ゆっくり踏み固める
+      const travel = 0.85 * Math.sin(time * 0.42)
+      roller.setTravel(travel)
+      const interview = cut.camera === 2
+      foreman.person.visible = interview
+      foreman.update(time, interview)
+      roving.moveTo(cut.camera)
+      refreshShadows(`${cut.camera}/${interview ? 0 : Math.round(travel * 40)}`)
+
+      const gone = effect === 'emptySign'
+      sign.setCorrupted(gone)
+      range.copy(roving.bounds)
+      const { bootsFrom, bootSeconds } = ANOMALY_TIMING
+      trails.forEach(({ setCount, steps }, i) => {
+        const count = gone && i === cut.camera ? Math.min(Math.max(0, Math.floor((effectSeconds - bootsFrom) / bootSeconds)), steps.length) : 0
+        setCount(count)
+        for (const { at } of steps.slice(0, count)) range.expandByPoint(at)
+      })
+    },
+    dispose() {},
+  }
+  return field
+}
+
+/** NRM-26・ANM-41: 夜明けの高速道路の、多重事故の現場。全景・潰れた車のアップ・車を引き上げるレッカー車をつなぐ。人は映さない。 */
+export function createPileupScene(library: SurfaceLibrary): FieldScene {
+  const scene = baseScene(0x707c90, 0.013)
+  addSky(scene, 0x1d2c4c, 0x8f8a94, 0.8).set({ day: 0.22 })
+  scene.add(new HemisphereLight(0xa8bce0, 0x6e6a66, 2.5))
+  // 防音壁を越えて差す、冷えた朝の光
+  addSun(scene, 0xffd9b8, 2.3, [-10, 9, 9], [0, 0, -5], 10)
+  scene.add(createExpressway(library, [-1.8, 1.9]))
+  const paints = createVehiclePaints(0x8c98a8)
+  const forward = Math.PI / 2
+
+  // 急に減速したトラックへ、後ろの車が次々と追突した
+  const lorry = createTruck(library, paints, 0x3c6a86, 'box')
+  place(scene, lorry.object, [0.35, 0, -15.6], forward - 0.05)
+  place(scene, createCar(paints, { shape: 'sedan', paint: 0x8d959a, seed: 21, front: 0.42, rear: 0.4 }), [0.45, 0, -10.05], forward - 0.07)
+  place(scene, createCar(paints, { shape: 'wagon', paint: 0x27405e, seed: 24, front: 0.55, hazard: true }), [0.15, 0, -5.75], forward + 0.17)
+  place(scene, createCar(paints, { shape: 'sedan', paint: 0xb4b8b8, seed: 27, front: 0.36, hazard: true }), [-3.6, 0, -11.4], forward + 0.8)
+  const message = createPicture(512, 224, 90, (ctx, w, h) => {
+    ctx.fillStyle = '#050505'
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = '#d8901e'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.font = `900 150px ${JP_FONT}`
+    ctx.fillText('事故', w / 2, h * 0.54)
+  })
+  place(scene, createPatrolCar(paints, message), [-3.9, 0, -19], forward)
+
+  // レッカー車。傾けた荷台へ、綱で車を引き上げる
+  const wrecker = createTruck(library, paints, 0xb8bcbe, 'recovery')
+  place(scene, wrecker.object, [4.05, 0, -12.6], forward)
+  const towed = createCar(paints, { shape: 'wagon', paint: 0x8a2420, seed: 30, front: 0.46 })
+  mergeStatic(towed)
+  wrecker.bed.add(markDynamic(towed))
+  const rope = markDynamic(new Mesh(new CylinderGeometry(0.012, 0.012, 1, 8).rotateZ(Math.PI / 2), library.material('paintedMetal', 0x9aa0a2, 0.5)))
+  wrecker.bed.add(rope)
+
+  const random = createRandom(91)
+  const wreckage = new Group()
+  addDebris(wreckage, paints, [0, 0, -7.9], 1.5, 260, 0x27405e, random)
+  addDebris(wreckage, paints, [0.45, 0, -12.2], 1.1, 110, 0x8d959a, random)
+  addDebris(wreckage, paints, [-3.2, 0, -8.8], 1.4, 130, 0xb4b8b8, random)
+  addDebris(wreckage, paints, [2.7, 0, -6], 1.3, 120, 0x8a2420, random)
+  scene.add(wreckage)
+  // 急ブレーキの跡と、漏れた冷却水
+  const rubber = new MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.95 })
+  const paths: (readonly [number, number])[][] = [
+    Array.from({ length: 40 }, (_, i) => [0.9 - 0.75 * smooth(0, 40, i), 7.5 - i * 0.3]),
+    Array.from({ length: 44 }, (_, i) => [-1.4 - 1.9 * smooth(4, 40, i), 6.4 - i * 0.3]),
+  ]
+  for (const path of paths) for (const strip of createSkid(path, 0x141416)) addMesh(scene, strip, rubber).castShadow = false
+  const puddle = new MeshStandardNodeMaterial({ color: 0x15191c, roughness: 0.16, metalness: 0.1 })
+  const shore = createRelief(92)
+  addMesh(scene, sheet(48, 1, [1, 1], 1, (u, v) => {
+    const a = u * Math.PI * 2
+    const r = v * (0.62 + 0.24 * shore(Math.cos(a) * 1.7 + 4, Math.sin(a) * 1.7 + 4))
+    return [-0.35 + Math.sin(a) * r * 1.35, 0.006, -7.75 + Math.cos(a) * r]
+  }), puddle).castShadow = false
+
+  for (let i = 0; i < 8; i++) place(scene, createTrafficCone(library), [-4.9 + i * 1.02, 0, 2.6 - i * 0.62])
+  // 発炎筒の赤い火
+  const flare = new MeshBasicNodeMaterial({ color: new Color(6, 0.7, 0.35), fog: false })
+  const stick = library.material('paintedMetal', 0x9a2018)
+  const flares: readonly Vec3[] = [[-3.9, 0.05, -3.4], [3.2, 0.05, -2.9], [-2.9, 0.05, -8.2]]
+  for (const [i, [x, y, z]] of flares.entries()) {
+    const turn = i * 1.3 + 0.4
+    addMesh(scene, new CylinderGeometry(0.016, 0.016, 0.2, 12).rotateZ(Math.PI / 2), stick, [x, y - 0.03, z], [0, turn, 0])
+    addMesh(scene, new SphereGeometry(0.028, 12, 8), flare, [x + Math.cos(turn) * 0.115, y - 0.025, z - Math.sin(turn) * 0.115]).castShadow = false
+  }
+  const flareLight = new PointLight(0xff4a30, 0, 7, 1.8)
+  scene.add(flareLight)
+  const amber = new PointLight(0xff9a20, 0, 14, 1.7)
+  amber.position.set(3.9, 3.4, -14.6)
+  scene.add(amber)
+
+  // 補修したひび。異変では、裂けて火を噴く
+  const crack = createRoadCrack(library)
+  const roving = addRoving(scene, crack, [
+    { at: [-1.75, 0.002, -2.3], turn: 0.7, scale: 1.45 },
+    { at: [-1.5, 0.002, -8.1], turn: 0.35, scale: 0.9 },
+    { at: [2.05, 0.002, -6.3], turn: 0.55, scale: 1.25 },
+  ])
+  const ember = new PointLight(0xff5a1c, 0, 9, 1.7)
+  scene.add(ember)
+  const smoke = createSmoke([2.6, 3], 2, 0x2a2422, 0.6)
+  scene.add(smoke)
+
+  const views: CameraSet = [
+    new FieldCamera(42, [2.5, 3.3, 8], [-0.35, 0.7, -6], 0.7),
+    new FieldCamera(38, [-3.3, 1.45, -4.1], [-0.1, 0.5, -8.3], 0.5),
+    new FieldCamera(38, [0.8, 1.9, 0.2], [3, 0.55, -9], 0.6),
+  ]
+  const refreshShadows = createShadowRefresh(scene)
+  const field: FieldScene = {
+    scene,
+    view: views[0],
+    exposure: 1.02,
+    saturation: 0.92,
+    props: { burningCrack: roving.bounds },
+    update({ time, cut, effectSeconds, effect }) {
+      field.view = views[cut.camera]
+      field.view.update(time, cut.seconds)
+      paints.update(time)
+      amber.intensity = 30 * Math.max(0, Math.sin(time * 6.5)) ** 4
+      // 引き上げている映像の間だけ、車が少しずつ荷台を上る
+      const climb = -3.55 + (cut.camera === 2 ? 0.13 * Math.min(cut.seconds, 9) : 0)
+      towed.position.set(climb, 0.06, 0)
+      const reach = -0.22 - (climb + 1.6)
+      rope.position.set(climb + 1.6 + reach / 2, 0.36, 0)
+      rope.scale.x = reach
+      rope.rotation.z = 0
+      refreshShadows(`${cut.camera}/${cut.camera === 2 ? Math.floor(cut.seconds * 4) : 0}`)
+      const [fx, fy, fz] = flares[[0, 2, 1][cut.camera]]
+      flareLight.position.set(fx, fy + 0.25, fz)
+      flareLight.intensity = 3.4 + 1.2 * Math.sin(time * 23) * Math.sin(time * 9.7)
+
+      const burning = effect === 'burningCrack'
+      roving.moveTo(cut.camera)
+      crack.setCorrupted(burning)
+      // 閉じていた補修の跡が、軋みながら開く
+      const open = burning ? smooth(0, ANOMALY_TIMING.crackSeconds, effectSeconds) : 1
+      crack.target.scale.x = 0.25 + 0.75 * open
+      const { x, z } = crack.object.position
+      ember.position.set(x, 0.5, z)
+      ember.intensity = burning ? open * (17 + Math.sin(time * 9.1) * Math.sin(time * 5.3) * 5) : 0
+      smoke.position.set(x, 0.05, z - 0.2)
+      smoke.scale.setScalar(burning ? 0.3 + 0.7 * open : 0)
+    },
+    dispose() {},
+  }
+  return field
+}
+
+/** NRM-27・ANM-40: 大雪の峠道。通行止めの道・雪の壁に突っ込んだ車・雪をかく除雪車をつなぐ。人は映さない。 */
+export function createSnowPassScene(library: SurfaceLibrary): FieldScene {
+  const scene = baseScene(0xaab6c4, 0.017)
+  addSky(scene, 0x8494a8, 0xb4bec9, 1.1).set({ day: 0.3 })
+  scene.add(new HemisphereLight(0xc4d2e6, 0x98a0ac, 1.5))
+  // 雲を透かした、淡い光
+  addSun(scene, 0xe8eef6, 1.9, [8, 10, 6], [0, 0, -3], 9)
+  scene.add(createPassGround(), createPassFurniture(library))
+  const random = createRandom(136)
+  const trees = Array.from({ length: 46 }, (_, i): readonly [number, number, number] => {
+    const z = 3 - i * 1.55
+    const left = i % 4 !== 0
+    return [passCenter(z) + (left ? -6.4 - random() * 9 : 9 + random() * 9), z, 5 + random() * 4.5]
+  })
+  scene.add(createSnowyWood(trees, passLevel))
+  place(scene, createMountains(24, 420, 70, 0x9aa6b4), [60, -30, -210])
+
+  const paints = createVehiclePaints(0xa8b4c0)
+  // 曲がりきれずに、山側の雪の壁へ突っ込んだ車
+  const heading = 2.5
+  place(scene, createCar(paints, { shape: 'sedan', paint: 0x2c5a4c, seed: 41, front: 0.12, hazard: true, snow: 0.075 }), [-2.15, 0.02, -3.1], heading)
+  scene.add(createSnowLumps([
+    [-3.75, 0.62, -4.25, 0.36], [-4.0, 0.8, -3.75, 0.42], [-3.5, 0.86, -4.55, 0.24], [-3.2, 0.12, -4.75, 0.2], [-2.75, 0.06, -4.95, 0.13],
+    [-3.55, 0.12, -2.75, 0.22], [-3.2, 0.05, -2.35, 0.12], [-2.5, 0.04, -5.2, 0.09], [-3.05, 0.04, -1.95, 0.07], [-1.9, 0.03, -5, 0.06],
+  ], 42))
+  const slide = new MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.6 })
+  const drift = Array.from({ length: 46 }, (_, i): readonly [number, number] => [0.9 - 2.1 * smooth(8, 45, i), 7.6 - i * 0.215])
+  for (const strip of createSkid(drift, 0x8d949e)) {
+    // 雪の起伏に沿わせる
+    const position = strip.getAttribute('position')
+    for (let i = 0; i < position.count; i++) position.setY(i, passLevel(position.getX(i), position.getZ(i)) + 0.012)
+    addMesh(scene, strip, slide).castShadow = false
+  }
+
+  // 雪を押しのけて進む除雪車。ほかの映像では、道の奥にいる
+  const plow = createTruck(library, paints, 0xb8800e, 'grit')
+  const blade = createPlowBlade(0xc8641a)
+  blade.position.set(3.95, 0.02, 0)
+  blade.rotation.y = -0.34
+  const spray = createSnowSpray(3)
+  spray.object.position.copy(blade.position)
+  spray.object.rotation.y = blade.rotation.y
+  plow.object.add(blade)
+  mergeStatic(plow.object)
+  plow.object.add(spray.object)
+  scene.add(markDynamic(plow.object))
+  const amber = new PointLight(0xff9a20, 0, 9, 1.7)
+  scene.add(amber)
+
+  const board = createMessageBoard(library)
+  const cap = brush(0.88)
+  const capped = new Group()
+  cap(capped, roundedBox([1.68, 0.1, 0.19], 0.045), 0xc6ced9, [0, 2.15, 0])
+  cap(capped, roundedBox([1.34, 0.08, 0.3], 0.035), 0xc6ced9, [0, 0.43, 0.12])
+  mergeStatic(capped)
+  board.object.add(capped)
+  const roving = addRoving(scene, board, [
+    { at: [1.35, 0, -2.6], turn: 0.1 },
+    { at: [-0.08, 0, -6.9], turn: 0.02 },
+    { at: [-1.3, 0, -7.9], turn: 0.24 },
+  ])
+  const flakes = [createFlakes([0, 0, 2]), createFlakes([-1, 0, -6])]
+  for (const { object } of flakes) scene.add(object)
+
+  const views: CameraSet = [
+    new FieldCamera(43, [1.3, 2.2, 7.4], [-0.9, 1, -5], 0.7),
+    new FieldCamera(37, [-0.5, 1.55, 3.1], [-1.9, 0.85, -3.6], 0.5),
+    new FieldCamera(38, [1.1, 1.55, -1.2], [0.35, 1.05, -11], 0.6),
+  ]
+  const refreshShadows = createShadowRefresh(scene)
+  const field: FieldScene = {
+    scene,
+    view: views[0],
+    exposure: 0.9,
+    saturation: 0.95,
+    props: { roadless: roving.bounds },
+    update({ time, cut, effect }) {
+      field.view = views[cut.camera]
+      field.view.update(time, cut.seconds)
+      paints.update(time)
+      const plowing = cut.camera === 2
+      const z = plowing ? -15.5 + 0.75 * Math.min(cut.seconds, 9) : -36
+      const x = passCenter(z) + 1.35
+      plow.object.position.set(x, 0.02, z)
+      plow.object.rotation.y = -Math.PI / 2 - (plowing ? 0.03 : 0.5)
+      amber.position.set(x, 3.2, z + 2.4)
+      amber.intensity = 14 * Math.max(0, Math.sin(time * 6.5)) ** 4
+      if (plowing) spray.update(time)
+      for (const flake of flakes) flake.update(time)
+      roving.moveTo(cut.camera)
+      board.setCorrupted(effect === 'roadless')
+      refreshShadows(`${cut.camera}/${plowing ? Math.floor(cut.seconds * 6) : 0}`)
     },
     dispose() {},
   }

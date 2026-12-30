@@ -758,7 +758,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     target: 'video',
     effect: 'roadless',
     prop: true,
-    fits: at('highway'),
+    fits: at('snowPass'),
     outcome: {
       kind: 'world',
       omen: 'quake',
@@ -775,7 +775,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     target: 'video',
     effect: 'burningCrack',
     prop: true,
-    fits: at('highway'),
+    fits: at('pileup'),
     outcome: {
       kind: 'world',
       omen: 'fire',
@@ -792,7 +792,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     target: 'video',
     effect: 'emptySign',
     prop: true,
-    fits: at('highway'),
+    fits: at('roadwork'),
     outcome: {
       kind: 'player_fatal',
       message: 'すぐ後ろで、工事が始まった。……こんな時間に、この部屋で。',

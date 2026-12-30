@@ -97,7 +97,6 @@ const FIELD_AMBIENCE: Readonly<Record<SceneId, readonly [frequency: number, leve
   shoppingStreet: [2600, 0.8],
   residential: [2300, 0.9],
   park: [600, 0.5],
-  highway: [320, 1.3],
   river: [900, 1.3],
   station: [520, 0.6],
   cabbageField: [1500, 0.7],
@@ -119,6 +118,9 @@ const FIELD_AMBIENCE: Readonly<Record<SceneId, readonly [frequency: number, leve
   kitchen: [170, 0.55],
   keyShop: [330, 0.4],
   rooftop: [640, 0.8],
+  roadwork: [150, 1.5],
+  pileup: [420, 1.1],
+  snowPass: [740, 1],
 }
 
 /** 声に聞こえるための母音の共鳴（Hz）。あ・い・う・え・お */

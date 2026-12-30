@@ -103,11 +103,11 @@ function createSnowyConifer(seed: number, height: number): BufferGeometry {
   return tree
 }
 
-/** 雪原を囲む林。places は足元の X・Z と高さ */
-export function createSnowyWood(places: readonly (readonly [x: number, z: number, height: number])[]): Group {
+/** 雪をかぶった林。places は足元の X・Z と高さ、level は地面の高さ */
+export function createSnowyWood(places: readonly (readonly [x: number, z: number, height: number])[], level = snowLevel): Group {
   const wood = new Group()
   const material = new MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.95, side: DoubleSide })
-  places.forEach(([x, z, height], i) => addMesh(wood, createSnowyConifer(200 + i, height), material, [x, snowLevel(x, z) - 0.1, z]))
+  places.forEach(([x, z, height], i) => addMesh(wood, createSnowyConifer(200 + i, height), material, [x, level(x, z) - 0.1, z]))
   return wood
 }
 

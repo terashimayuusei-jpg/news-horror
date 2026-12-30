@@ -84,6 +84,33 @@ export const createWetSole = (): Texture =>
     ctx.globalCompositeOperation = 'source-over'
   })
 
+/** 泥の付いた長靴の跡。靴底の溝が残る。 */
+export const createBootSole = (): Texture =>
+  createPicture(...SOLE.size, 72, (ctx, _w, _h, random) => {
+    ctx.filter = 'blur(1.5px)'
+    ctx.fillStyle = 'rgba(158, 132, 100, 0.95)'
+    for (const [x, y, rx, ry] of [[130, 150, 62, 84], [126, 236, 50, 92], [122, 404, 46, 58]] as const) {
+      ctx.beginPath()
+      ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.globalCompositeOperation = 'destination-out'
+    for (let y = 84; y < 460; y += 30) {
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.85)'
+      ctx.fillRect(56, y, 146, 10)
+    }
+    ctx.fillRect(56, 312, 146, 30)
+    // 乾いて欠けた所
+    ctx.filter = 'blur(3px)'
+    for (let i = 0; i < 44; i++) {
+      ctx.fillStyle = `rgba(0, 0, 0, ${0.15 + random() * 0.45})`
+      ctx.beginPath()
+      ctx.ellipse(60 + random() * 140, 70 + random() * 390, 4 + random() * 16, 3 + random() * 10, random() * 3, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.globalCompositeOperation = 'source-over'
+  })
+
 /** 1歩の足跡。at は足の中央、toe はつま先の向き、normal は踏んだ面の向き、left は左足か */
 export interface Step {
   at: Vector3

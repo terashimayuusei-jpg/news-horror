@@ -12,26 +12,22 @@ import {
   MeshStandardNodeMaterial,
   PlaneGeometry,
   PointLight,
-  SphereGeometry,
   type Texture,
   TorusGeometry,
 } from 'three/webgpu'
 import { projectUv, sheet } from '../scene/shapes.ts'
 import { ANOMALY_TIMING, QUALITY } from './broadcastConfig.ts'
 import { addSky, baseScene, boundsOf, type FieldScene, place, track } from './fieldKit.ts'
-import { addCable, addMesh, clamp01, type CameraSet, createSpot, FieldCamera, freezeShadows, glow, markDynamic, mergeStatic, smooth, type SurfaceLibrary, type Vec3, worldBox } from './kit.ts'
+import { addCable, addMesh, clamp01, type CameraSet, createSpot, FieldCamera, freezeShadows, markDynamic, mergeStatic, smooth, type SurfaceLibrary, type Vec3, worldBox } from './kit.ts'
 import { createCity } from './models/city.ts'
 import {
   createApartment,
-  createBalloonLight,
   createBridge,
-  createGantry,
   createPlatform,
   createRevetment,
   createRiverWater,
   createTelescope,
   createWaterGauge,
-  createWorkTruck,
   OWN_WINDOW,
 } from './models/infrastructure.ts'
 import { createBareTree, createBrokenBench, createCapybaras, createMemorial, createParkFence, createStraw } from './models/park.ts'
@@ -39,7 +35,6 @@ import { createPedestrian, type PedestrianModel, TURNING_PEDESTRIAN } from './mo
 import { createLensPrints, createMeteor, createMushroomCloud } from './models/phenomena.ts'
 import {
   createAdBalloon,
-  createApologySign,
   createBicycle,
   createBin,
   createCagePanel,
@@ -52,7 +47,6 @@ import {
   createHangingShade,
   createJizoShrine,
   createKadomatsu,
-  createMessageBoard,
   createNobori,
   createLifebuoy,
   createNoticeStand,
@@ -64,8 +58,6 @@ import {
   createRadioTower,
   createRiverBoard,
   createPostBox,
-  createRoadCrack,
-  createSandbags,
   createStopSign,
   createStreetClock,
   createStreetVision,
@@ -94,7 +86,7 @@ import {
 import { createMoon } from './models/moon.ts'
 import { createGhostTrain } from './models/train.ts'
 import type { SceneId, ShotId } from './newsFeed.ts'
-import { createBackyard, createCabbageFarm, createClinicScene, createCorridor, createExchange, createFuelStation, createGymnasiumScene, createHighland, createKeyShopScene, createKitchenScene, createLibraryHall, createLivingRoomScene, createLotteryHall, createRooftopScene, createSaleFloor, createSkewerBar, createStarDome, createWashroomScene, createWaterside } from './reportScenes.ts'
+import { createBackyard, createCabbageFarm, createClinicScene, createCorridor, createExchange, createFuelStation, createGymnasiumScene, createHighland, createKeyShopScene, createKitchenScene, createLibraryHall, createLivingRoomScene, createLotteryHall, createPileupScene, createRoadworkScene, createRooftopScene, createSaleFloor, createSkewerBar, createSnowPassScene, createStarDome, createWashroomScene, createWaterside } from './reportScenes.ts'
 import { clockSeconds } from './tvCanvas.ts'
 
 /** 蛍光灯の寿命のような、不規則なちらつき。 */
@@ -621,15 +613,6 @@ function createResidential(library: SurfaceLibrary, createZombie: ZombieFactory)
   return field
 }
 
-/** ヘルメットと反射材を着けた、立ち姿の人物。工事の作業員に使う。 */
-function createHelmetedPerson(library: SurfaceLibrary, coat: number): PedestrianModel {
-  const person = createPedestrian(library, { coat, umbrella: false, detail: 40 })
-  person.setWalk(0.4)
-  addMesh(person.object, new CylinderGeometry(0.207, 0.207, 0.06, 32, 1, true), glow(0xe8f0d8, 0.5), [0, 1.12, 0]).scale.z = 0.72
-  addMesh(person.object, new SphereGeometry(0.125, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), library.material('paintedMetal', 0xe4e6e4), [0, 1.67, -0.005])
-  return person
-}
-
 /** ANM-28 / 38: 柵で囲った寝床に、カピバラの親子がいる獣舎。 */
 function createZoo(library: SurfaceLibrary): { object: Group; cage: PropModel; update(time: number): void } {
   const object = markDynamic(new Group())
@@ -859,110 +842,6 @@ function createPark(library: SurfaceLibrary): FieldScene {
   return field
 }
 
-/** NRM-03・ANM-12 / 29 / 40〜42: 車線を絞って工事を進める高速道路。 */
-function createHighway(library: SurfaceLibrary): FieldScene {
-  const scene = baseScene(0x10131a, 0.017)
-  addSky(scene, 0x04060b, 0x2a2628, 0.6)
-  scene.add(new HemisphereLight(0x5a6c94, 0x3c3226, 1.5))
-  const road = addMesh(scene, worldBox(13, 0.2, 130, 3), library.material('asphalt', 0xa4a5a8), [0, -0.1, -55])
-  road.castShadow = false
-  const paint = new MeshStandardNodeMaterial({ ...library.get('concrete'), color: 0xe6e6e0 })
-  for (const x of [-5.6, 5.6]) addMesh(scene, worldBox(0.16, 0.01, 130), paint, [x, 0.005, -55])
-  for (let z = 4; z > -110; z -= 9) for (const x of [-1.8, 1.9]) addMesh(scene, worldBox(0.13, 0.01, 4.5), paint, [x, 0.005, z])
-  for (const side of [-1, 1]) {
-    addMesh(scene, worldBox(0.34, 0.95, 130, 2), library.material('concrete', 0xa3a29c), [side * 6.4, 0.47, -55])
-    addMesh(scene, worldBox(0.1, 2.3, 130, 2), library.material('shutter', 0x8fa0a0), [side * 6.5, 2.1, -55])
-    // H 形の支柱と、板の継ぎ目・天端の笠
-    const steel = library.material('paintedMetal', 0x7d8587, 0.3)
-    for (let z = 4; z > -110; z -= 4) {
-      addMesh(scene, worldBox(0.02, 3.3, 0.2), steel, [side * 6.33, 1.65, z])
-      addMesh(scene, worldBox(0.14, 3.3, 0.03), steel, [side * 6.41, 1.65, z])
-      addMesh(scene, worldBox(0.03, 0.12, 0.26), steel, [side * 6.32, 1.05, z])
-    }
-    for (const y of [1.52, 2.08, 2.64]) addMesh(scene, worldBox(0.12, 0.035, 130), steel, [side * 6.49, y, -55])
-    addMesh(scene, worldBox(0.2, 0.08, 130), steel, [side * 6.48, 3.28, -55])
-  }
-  const gantry = createGantry(library, 13)
-  gantry.position.z = -25
-  scene.add(gantry)
-
-  const truck = createWorkTruck(library)
-  truck.object.position.set(-2.3, 0, -6.6)
-  truck.object.rotation.y = 0.1
-  scene.add(truck.object)
-  // 手前から奥へ、斜めに車線を絞るコーンの列
-  for (let i = 0; i < 9; i++) {
-    const cone = createTrafficCone(library)
-    cone.position.set(-5 + i * 0.72, 0, 0.9 - i * 1.15)
-    scene.add(cone)
-  }
-  for (let i = 0; i < 8; i++) {
-    const cone = createTrafficCone(library)
-    cone.position.set(1.2, 0, -10.5 - i * 3)
-    scene.add(cone)
-  }
-  // 反射材のベストを着た作業員
-  for (const [x, z, facing] of [[-4.3, -5.2, 1.1], [-0.2, -10.4, -0.5]] as const) {
-    const worker = createHelmetedPerson(library, 0xe07a1c)
-    worker.object.position.set(x, 0, z)
-    worker.object.rotation.y = facing
-    scene.add(worker.object)
-  }
-  for (const [x, z] of [[-5.4, -8.6], [0.4, -15]] as const) {
-    const balloon = createBalloonLight(library)
-    balloon.position.set(x, 0, z)
-    scene.add(balloon)
-    const light = new PointLight(0xfff0d8, 58, 24, 1.7)
-    light.position.set(x, 3.3, z + 0.1)
-    scene.add(light)
-  }
-  // 異変の起きる小物: 可搬式の電光板・路面のひび・工事看板
-  const board = createMessageBoard(library)
-  place(scene, board.object, [0.4, 0, -9], 0.08)
-  const crack = createRoadCrack(library)
-  place(scene, crack.object, [0.2, 0, -5], 0.3)
-  const apology = createApologySign(library)
-  place(scene, apology.object, [-0.85, 0, -7.4], 0.12)
-  // 裂け目から漏れる火の明かり。照明の数が変わらないよう、普段は明るさ 0 で置いておく
-  const ember = new PointLight(0xff5a1c, 0, 8, 1.7)
-  ember.position.set(0.2, 0.5, -5)
-  scene.add(ember)
-  place(scene, createSandbags(library), [-4.9, 0, -3.4], 0.3)
-  place(scene, createSandbags(library), [2.6, 0, -11.5], -0.1)
-
-  const camera = createSpot(scene, 0xe8f0ff, 130, [2.4, 4.6, 7], [-2, 0.8, -5], 0.6, 34)
-  camera.shadow.radius = 5
-  const amber = new PointLight(0xff9a20, 0, 13, 1.7)
-  amber.position.set(-2.3, 3.1, -10.4)
-  scene.add(amber)
-
-  const views: CameraSet = [
-    new FieldCamera(39, [1.9, 2.2, 6.4], [-1.9, 1.7, -7]),
-    new FieldCamera(40, [4.6, 3.8, 1.5], [-1.8, 1, -9], 0.8),
-    new FieldCamera(24, [0.2, 1.4, 8.5], [-1.4, 1.6, -10], 0.6),
-  ]
-  const field: FieldScene = {
-    scene,
-    view: views[0],
-    exposure: 1.1,
-    saturation: 0.95,
-    props: { roadless: boundsOf(board.target), burningCrack: boundsOf(crack.target), emptySign: boundsOf(apology.target) },
-    update({ time, cut, effect }) {
-      field.view = views[cut.camera]
-      field.view.update(time, cut.seconds)
-      truck.update(time)
-      board.setCorrupted(effect === 'roadless')
-      apology.setCorrupted(effect === 'emptySign')
-      const burning = effect === 'burningCrack'
-      crack.setCorrupted(burning)
-      ember.intensity = burning ? 13 + Math.sin(time * 9.1) * Math.sin(time * 5.3) * 4 : 0
-      amber.intensity = 34 * Math.max(0, Math.sin(time * 6.5)) ** 4
-    },
-    dispose() {},
-  }
-  return field
-}
-
 /** ANM-06 / 24 / 49〜51: 護岸から見た夜の川と橋。水面だけが動く。 */
 function createRiver(library: SurfaceLibrary): FieldScene {
   const scene = baseScene(0x141821, 0.013)
@@ -1133,7 +1012,6 @@ const FACTORIES: Readonly<Record<SceneId, (resources: FieldResources) => FieldSc
   shoppingStreet: ({ library }) => createShoppingStreet(library),
   residential: ({ library, createZombie }) => createResidential(library, createZombie),
   park: ({ library }) => createPark(library),
-  highway: ({ library }) => createHighway(library),
   river: ({ library }) => createRiver(library),
   station: ({ library, handprint }) => createStation(library, handprint),
   cabbageField: ({ library }) => createCabbageFarm(library),
@@ -1155,6 +1033,9 @@ const FACTORIES: Readonly<Record<SceneId, (resources: FieldResources) => FieldSc
   kitchen: ({ library }) => createKitchenScene(library),
   keyShop: ({ library }) => createKeyShopScene(library),
   rooftop: ({ library }) => createRooftopScene(library),
+  roadwork: ({ library }) => createRoadworkScene(library),
+  pileup: ({ library }) => createPileupScene(library),
+  snowPass: ({ library }) => createSnowPassScene(library),
 }
 
 export function createFieldScene(id: SceneId, resources: FieldResources): FieldScene {

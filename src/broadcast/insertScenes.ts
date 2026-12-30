@@ -6,6 +6,7 @@ import {
   CircleGeometry,
   Color,
   CylinderGeometry,
+  DodecahedronGeometry,
   DoubleSide,
   ExtrudeGeometry,
   FogExp2,
@@ -34,6 +35,7 @@ import { createStove } from './models/livingRoom.ts'
 import { createBareTree, createGrassTufts, growFur } from './models/park.ts'
 import { createSkewerGrill } from './models/grillBar.ts'
 import { addFaucet } from './models/plumbing.ts'
+import { createPavementCore } from './models/roadwork.ts'
 import { type Brush, brush, createBookbinder, createDuck, createPlatformBench, tinted } from './models/props.ts'
 import { addRod, createTrafficCone } from './models/street.ts'
 import { createDetergent, createLaundryBasket, createWashingMachine } from './models/washer.ts'
@@ -898,7 +900,20 @@ function createControlRoom(library: SurfaceLibrary): InsertSet {
       ctx.moveTo(-20, 160 + random() * 150)
       ctx.bezierCurveTo(w * 0.3, 90 + random() * 240, w * 0.65, 100 + random() * 240, w + 20, 150 + random() * 160)
       route(22, '#d8e4ea')
-      route(13, '#2fae62')
+      const stopped = i === 0
+      route(13, stopped ? '#c8281e' : '#2fae62')
+      if (stopped) {
+        // 事故のあった所を示す印
+        ctx.fillStyle = '#ffd23c'
+        ctx.beginPath()
+        ctx.moveTo(w * 0.52, 118)
+        ctx.lineTo(w * 0.52 + 46, 198)
+        ctx.lineTo(w * 0.52 - 46, 198)
+        ctx.fill()
+        ctx.fillStyle = '#1a1408'
+        ctx.fillRect(w * 0.52 - 5, 144, 10, 30)
+        ctx.fillRect(w * 0.52 - 5, 180, 10, 9)
+      }
       ctx.fillStyle = '#0c2a3c'
       ctx.fillRect(0, 0, w, 62)
       ctx.fillStyle = '#f0f6fa'
@@ -907,8 +922,8 @@ function createControlRoom(library: SurfaceLibrary): InsertSet {
       ctx.font = `800 40px ${JP_FONT}`
       ctx.fillText(name, 20, 33)
       ctx.textAlign = 'right'
-      ctx.fillStyle = '#58e08c'
-      ctx.fillText('順調', w - 20, 33)
+      ctx.fillStyle = stopped ? '#ff7a5c' : '#58e08c'
+      ctx.fillText(stopped ? '事故 通行止' : '順調', w - 20, 33)
     })
     const [x, y] = [-1.75 + (i % 3) * 1.75, 2.6 - Math.floor(i / 3) * 1.08]
     addMesh(object, worldBox(1.72, 1.05, 0.12), bezel, [x, y, -0.08])
@@ -921,7 +936,7 @@ function createControlRoom(library: SurfaceLibrary): InsertSet {
     addMesh(object, worldBox(0.2, 0.09, 0.2), library.material('paintedMetal', 0xd8d4c8), [x + 0.5, 0.81, 1.6])
   }
   return {
-    place: '道路管制センター',
+    place: '道路管制センター（けさ）',
     object,
     views: [new FieldCamera(44, [1.8, 1.7, 5.8], [0.1, 2.4, 0], 0.5), new FieldCamera(28, [-1.6, 1.8, 4.2], [-0.6, 1.7, 0], 0.4, 0.12)],
     lighting: { key: { at: [-3, 5, 5], to: [0, 0.8, 1], intensity: 24, tint: 0xdfe8ff, angle: 0.8 }, fill: { at: [0, 1.6, 1.3], intensity: 3, tint: 0xa8d0ff }, sky: 0.8, backdrop: 0x0a0d12 },
@@ -3296,6 +3311,148 @@ function createKeyCutting(library: SurfaceLibrary): InsertSet {
   }
 }
 
+/** 道路から抜き取った、舗装の見本。 */
+function createCoreSamples(library: SurfaceLibrary): InsertSet {
+  const object = new Group()
+  const [resin, matte, steel] = [brush(0.45), brush(0.85), brush(0.3, 0.65)]
+  addMesh(object, roundedBox([3.2, 0.06, 1.7], 0.01, 1), library.material('paintedMetal', 0x7c8386, 0.2), [0, -0.03, 0])
+  addMesh(object, worldBox(5, 2.4, 0.05, 1.2), library.material('interior', 0x6c7276), [0, 1, -0.85])
+  // 受け皿に立てた3本。真ん中の1本だけ、上から割れが走る
+  const samples = [[-0.23, -0.06, 0.3, false, 0.4], [0.02, 0.04, 0.27, true, -1.7], [0.27, -0.05, 0.31, false, 2.8]] as const
+  samples.forEach(([x, z, tall, cracked, turn], i) => {
+    resin(object, turned([[0, 0], [0.085, 0], [0.09, 0.006], [0.09, 0.014], [0.084, 0.014], [0.082, 0.007], [0, 0.007]], 48), 0x2c5a78, [x, 0, z])
+    const core = createPavementCore(140 + i * 2, [0.05, tall], cracked)
+    core.position.set(x, 0.007, z)
+    core.rotation.y = turn
+    object.add(core)
+    addCard(object, [x, 0.022, z + 0.125], [0.12, 0.045], [['3番 良好', '7番 ひび割れ', '9番 良好'][i]], '#c4c1b4', '#20242a')
+    // 抜き取るときにこぼれた、砕石の粒
+    const random = createRandom(150 + i)
+    for (let k = 0; k < 16; k++) {
+      const [a, r] = [random() * 6.3, 0.095 + random() * 0.05]
+      const size = 0.002 + random() * 0.003
+      matte(object, new DodecahedronGeometry(size, 0), random() < 0.5 ? 0x5a564e : 0x2a2a2c, [x + Math.cos(a) * r, size * 0.8, z + Math.sin(a) * r], [k, k * 2, 0])
+    }
+  })
+  // 長さを測る物差しと、削り取る機械の刃
+  const ruler = createPicture(1024, 80, 146, (ctx, w, h) => {
+    ctx.fillStyle = '#a9adab'
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = '#16181a'
+    for (let mm = 0; mm <= 300; mm += 2) ctx.fillRect((mm / 300) * (w - 20) + 10, 0, 1.6, mm % 10 === 0 ? 34 : 18)
+    ctx.font = `700 24px ${JP_FONT}`
+    ctx.textAlign = 'center'
+    for (let cm = 5; cm < 30; cm += 5) ctx.fillText(String(cm), (cm / 30) * (w - 20) + 10, 64)
+  })
+  addMesh(object, roundedBox([0.31, 0.003, 0.026], 0.001), library.material('paintedMetal', 0xa4a8aa, 0.6), [-0.02, 0.0015, 0.27], [0, 0.07, 0])
+  addMesh(object, new PlaneGeometry(0.306, 0.024).rotateX(-Math.PI / 2), printed(ruler), [-0.02, 0.0034, 0.27], [0, 0.07, 0])
+  const bit = new Group()
+  steel(bit, new CylinderGeometry(0.056, 0.056, 0.2, 48, 1, true), 0x9a9fa1)
+  steel(bit, new CylinderGeometry(0.0525, 0.0525, 0.2, 48, 1, true).scale(-1, 1, 1), 0x5c6062)
+  for (let i = 0; i < 9; i++) steel(bit, roundedBox([0.012, 0.012, 0.024], 0.002), 0xb09a5a, [Math.cos((i / 9) * 6.283) * 0.054, 0.103, Math.sin((i / 9) * 6.283) * 0.054], [0, (-i / 9) * 6.283, 0])
+  bit.rotation.set(Math.PI / 2 - 0.1, 0, 0.55)
+  bit.position.set(0.52, 0.06, 0.08)
+  object.add(bit)
+  return {
+    place: '抜き取った舗装の見本',
+    object,
+    views: [new FieldCamera(32, [0.3, 0.44, 1.32], [0.06, 0.1, 0], 0.25), new FieldCamera(24, [0.2, 0.34, 0.95], [0.02, 0.13, 0], 0.15, 0.1)],
+    lighting: { key: { at: [-0.9, 1.5, 1.2], to: [0, 0.1, 0], intensity: 8, tint: 0xfff2e0, angle: 0.6 }, fill: { at: [0.9, 0.5, 0.9], intensity: 0.8, tint: 0xdfe8f6 }, sky: 1.2, backdrop: 0x101214 },
+  }
+}
+
+/** 雪道に備えて、チェーンを巻いたタイヤ。 */
+function createTireChain(library: SurfaceLibrary): InsertSet {
+  const object = new Group()
+  const [rubber, steel, snow, gloss] = [brush(0.9), brush(0.32, 0.7), brush(0.9), brush(0.34, 0.2)]
+  const relief = createRelief(151)
+  // 車輪の通った溝のある、踏み固めた雪
+  snow(object, sheet(90, 70, [1, 1], 1, (u, v) => {
+    const [x, z] = [(u - 0.5) * 6, 2.2 - v * 5]
+    return [x, 0.05 * relief(x * 1.6, z * 1.6) + 0.018 * relief(x * 7, z * 7) - 0.045 * Math.exp(-(((z + 0.02) / 0.16) ** 2)) * smooth(0.2, -0.3, x), z]
+  }), (x, y, z) => new Color(0xb4bcc8).multiplyScalar(0.94 + 0.09 * relief(x * 9, z * 9) + y))
+  const [r, half] = [0.33, 0.108]
+  const tire = new Group()
+  rubber(tire, turned([[r * 0.66, -half], [r * 0.93, -half], [r * 0.985, -half * 0.8], [r, -half * 0.5], [r, half * 0.5], [r * 0.985, half * 0.8], [r * 0.93, half], [r * 0.66, half]], 96).rotateX(Math.PI / 2), 0x202123)
+  // 溝の深い、冬用の踏み面。側面の文字は、読めない大きさの浮き彫りにする
+  for (let i = 0; i < 64; i++) {
+    const a = (i / 64) * Math.PI * 2
+    for (const [z, skew] of [[-0.078, 0.3], [-0.026, -0.25], [0.026, 0.25], [0.078, -0.3]]) {
+      rubber(tire, roundedBox([0.012, 0.026, 0.043], 0.003).rotateX(skew).translate(r + 0.002, 0, z).rotateZ(a), 0x1a1b1c)
+    }
+  }
+  for (const [ring, tone] of [[0.9, 0x292a2c], [0.75, 0x292a2c]] as const) rubber(tire, new TorusGeometry(r * ring, 0.003, 6, 96), tone, [0, 0, half + 0.001])
+  // 銀の輪
+  steel(tire, turned([[r * 0.67, 0.09], [r * 0.64, 0.094], [r * 0.6, 0.06], [r * 0.58, 0]], 72).rotateX(Math.PI / 2), 0x9a9fa2)
+  rubber(tire, new CylinderGeometry(r * 0.6, r * 0.6, 0.02, 48).rotateX(Math.PI / 2), 0x151617)
+  for (let i = 0; i < 7; i++) steel(tire, sheet(4, 10, [1, 1], 1, (u, v) => {
+    const at = 0.03 + v * r * 0.6
+    const w = (0.05 + 0.02 * v ** 2) * (0.5 - u)
+    return [at, w, 0.075 + 0.02 * v - Math.abs(u - 0.5) * 0.05]
+  }).rotateZ((i / 7) * Math.PI * 2), 0x9a9fa2)
+  steel(tire, new CylinderGeometry(0.045, 0.05, 0.03, 32).rotateX(Math.PI / 2), 0x8d9295, [0, 0, 0.08])
+  // 踏み面を斜めに渡る鎖と、側面をつなぐ輪
+  const link = new TorusGeometry(0.0125, 0.0036, 7, 14).scale(1.35, 1, 1)
+  const chain = (points: readonly Vec3[]): void => {
+    for (let i = 0; i + 1 < points.length; i++) {
+      const [a, b] = [new Vector3(...points[i]), new Vector3(...points[i + 1])]
+      const mesh = steel(tire, link.clone(), 0xa4a9ab)
+      mesh.position.copy(a).add(b).multiplyScalar(0.5)
+      mesh.quaternion.setFromUnitVectors(new Vector3(1, 0, 0), b.sub(a).normalize())
+      mesh.rotateX(i % 2 ? 0.7 : -0.7)
+    }
+  }
+  const rim = (a: number, z: number, out: number): Vec3 => [Math.cos(a) * out, Math.sin(a) * out, z]
+  for (let i = 0; i < 12; i++) {
+    const [from, to] = [(i / 12) * Math.PI * 2, ((i + (i % 2 ? 0.75 : -0.75)) / 12) * Math.PI * 2]
+    chain(Array.from({ length: 11 }, (_, k) => {
+      const t = k / 10
+      return rim(from + (to - from) * t, (t - 0.5) * 2 * (half + 0.004), r + 0.012 - 0.018 * Math.abs(t * 2 - 1) ** 6)
+    }))
+    chain(Array.from({ length: 4 }, (_, k) => rim(from, half + 0.008, r + 0.006 - (k / 3) * 0.075)))
+  }
+  chain(Array.from({ length: 73 }, (_, k) => rim((k / 72) * Math.PI * 2, half + 0.01, r * 0.79)))
+  link.dispose()
+  mergeStatic(tire)
+  tire.position.set(0, r - 0.025, 0)
+  object.add(tire)
+  // 車体の裾と、泥よけの縁
+  const body = 0x55606c
+  gloss(object, sheet(40, 12, [1, 1], 1, (u, v) => {
+    const a = Math.PI * (1 - u)
+    const arch = 0.42
+    const [ex, ey] = [Math.cos(a) * arch, r + Math.max(0, Math.sin(a)) * arch]
+    // 外側は、画面の外まで広がる四角にする
+    const reach = Math.min(1.9 / Math.max(Math.abs(Math.cos(a)), 0.01), 1.05 / Math.max(Math.sin(a), 0.01))
+    const [tx, ty] = [Math.cos(a) * reach, r + Math.sin(a) * reach]
+    return [ex + (tx - ex) * v, ey + (ty - ey) * v, 0.13 + 0.05 * Math.sin(v * Math.PI * 0.8)]
+  }), (x, y, z) => new Color(body).multiplyScalar(0.7 + 0.3 * smooth(0.4, 0.9, y + 0.1 * relief(x * 4, z + y * 5))))
+  for (const s of [-1, 1]) gloss(object, roundedBox([1.5, 0.12, 0.12], 0.03), 0x3c444c, [s * 1.17, 0.29, 0.1])
+  rubber(object, worldBox(3.6, 1.4, 0.3), 0x0c0d0e, [0, 1, -0.24])
+  // 裾に付いた雪と、余った鎖・手袋
+  snow(object, sheet(30, 5, [1, 1], 1, (u, v) => {
+    const a = Math.PI * (1 - u)
+    const deep = 0.42 - v * 0.05 * (1 + 0.8 * relief(u * 14, 2))
+    return [Math.cos(a) * deep, r + Math.max(0, Math.sin(a)) * deep, 0.136 + 0.02 * Math.sin(v * Math.PI)]
+  }), 0xb4bcc8)
+  const mat = library.material('cloth', 0x3a4a5a)
+  for (const [i, [x, z, turn]] of ([[0.62, 0.42, 0.5], [0.74, 0.34, 1.1]] as const).entries()) {
+    const glove = new Group()
+    addMesh(glove, roundedBox([0.1, 0.026, 0.09], 0.012), mat, [0, 0.013, 0])
+    for (let k = 0; k < 4; k++) addMesh(glove, roundedBox([0.07, 0.02, 0.019], 0.009), mat, [0.075, 0.012, -0.033 + k * 0.022], [0, (k - 1.5) * -0.06, 0])
+    addMesh(glove, roundedBox([0.055, 0.02, 0.022], 0.009), mat, [0.02, 0.013, 0.058], [0, -0.7, 0])
+    glove.position.set(x, 0.03 + i * 0.02, z)
+    glove.rotation.y = turn
+    object.add(glove)
+  }
+  return {
+    place: 'チェーンを着けたタイヤ',
+    object,
+    views: [new FieldCamera(30, [0.75, 0.62, 2.1], [0.08, 0.36, 0], 0.3), new FieldCamera(25, [-0.55, 0.5, 1.5], [0, 0.4, 0], 0.2, 0.1)],
+    lighting: { key: { at: [1.6, 2.6, 2.6], to: [0, 0.3, 0], intensity: 22, tint: 0xeef4ff, angle: 0.6 }, fill: { at: [-1.4, 0.8, 1.8], intensity: 1.6, tint: 0xd8e4f8 }, sky: 1.7, backdrop: 0x8c98a6 },
+  }
+}
+
 /** 動物園の入口の門。 */
 function createZooGate(library: SurfaceLibrary): InsertSet {
   const object = new Group()
@@ -4175,6 +4332,8 @@ const FACTORIES: Readonly<Record<InsertId, (library: SurfaceLibrary) => InsertSe
   busStop: createBusStop,
   lottery: createLottery,
   roadGear: createRoadGear,
+  pavementCore: createCoreSamples,
+  tireChain: createTireChain,
   observatory: createObservatory,
   ledTubes: createLedTubes,
   waterMeter: createWaterMeter,

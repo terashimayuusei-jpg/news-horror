@@ -875,6 +875,8 @@ interface IntervieweeLook {
   scarf: number | null
   /** 胸当てのある前掛けの色 */
   apron?: number
+  /** 作業用のベストの色 */
+  vest?: number
   /** 眼鏡の縁の色 */
   glasses: number | null
   /** 左右の手首の位置と、指先の向く先。null なら腕を下ろす */
@@ -1038,6 +1040,21 @@ const INTERVIEWEES = {
     glasses: null,
     hands: [{ at: [0.2, 1, 0.2], aim: [0.1, 0.97, 0.36] }, { at: [-0.2, 1.01, 0.2], aim: [-0.1, 0.98, 0.36] }],
   },
+  foreman: {
+    coat: { tint: 0x3c5674, gain: 10 },
+    trousers: { tint: 0x34404e, gain: 5 },
+    hair: { tint: 0x3a3632, gain: 3 },
+    tie: null,
+    brow: 0x35302b,
+    skin: 0xe8bc98,
+    headScale: [1.07, 0.98, 1.03],
+    face: { jaw: 0.26, nose: 0.36 },
+    hat: { shape: 'helmet', tint: 0xe4e2d8 },
+    scarf: 0x6d7f8c,
+    glasses: null,
+    vest: 0xb8581c,
+    hands: null,
+  },
   locksmith: {
     coat: { tint: 0x5c6470, gain: 10 },
     trousers: { tint: 0x34363c, gain: 5 },
@@ -1171,6 +1188,29 @@ function addApron(parent: Group, cloth: Material): void {
   for (const side of [-1, 1]) addMesh(parent, pipe([[side * 0.092, 1.385, depth(0.092, 1.385) + 0.003], [side * 0.086, 1.43, 0.098], [side * 0.08, 1.47, 0.04]], 0.006, 12, 6), cloth)
 }
 
+/** 反射する帯の付いた、作業用のベスト。上着の合わせ目を覆う。 */
+function addVest(parent: Group, cloth: Material): void {
+  const [top, bottom] = [1.4, 0.93]
+  const depth = (x: number, y: number): number => -0.02 + (0.184 + 0.012 * smooth(1.3, 1.05, y)) * Math.sqrt(Math.max(0, 1 - (x / 0.235) ** 2))
+  const panel = (from: readonly [number, number], to: readonly [number, number], lift: number, material: Material): void => {
+    addMesh(parent, sheet(22, 22, [Math.abs(from[0] - to[0]), Math.abs(from[1] - to[1])], 0.2, (u, v) => {
+      const [x, y] = [from[0] + (to[0] - from[0]) * u, from[1] + (to[1] - from[1]) * v]
+      // 襟ぐりは、首へ向かって V に開く
+      const neck = Math.max(0, 0.1 - (top - y) * 0.62)
+      const spread = Math.sign(x || 1) * Math.max(Math.abs(x) * (1 - 0.18 * smooth(1.28, 1.4, y)), neck)
+      return [spread, y, depth(spread, y) + lift + 0.003 * Math.sin(x * 60) * smooth(1.15, 0.95, y)]
+    }), material)
+  }
+  const band = new MeshStandardMaterial({ color: 0x8e938c, roughness: 0.35, emissive: 0xffffff, emissiveIntensity: 0.05 })
+  for (const s of [-1, 1]) {
+    const [inner, outer] = [s * 0.003, s * 0.17]
+    const [left, right] = s > 0 ? [inner, outer] : [outer, inner]
+    panel([left, bottom], [right, top], 0.008, cloth)
+    for (const y of [1.0, 1.13]) panel([left, y], [right, y + 0.045], 0.011, band)
+    panel([s > 0 ? 0.088 : -0.128, 1.175], [s > 0 ? 0.128 : -0.088, top - 0.01], 0.011, band)
+  }
+}
+
 /** 取材に答える人。読み込めなければ null。 */
 export function createInterviewee(library: SurfaceLibrary, id: IntervieweeId): IntervieweeModel | null {
   const character = createCharacter('turningMan')
@@ -1206,6 +1246,7 @@ export function createInterviewee(library: SurfaceLibrary, id: IntervieweeId): I
   if (look.glasses !== null) addGlasses(worn, look.glasses, STANDING_FACE)
   if (look.scarf !== null) addScarf(object, library.material('cloth', look.scarf))
   if (look.apron !== undefined) addApron(object, library.material('cloth', look.apron))
+  if (look.vest !== undefined) addVest(object, library.material('cloth', look.vest))
 
   const held = new Group()
   held.position.set(0, 1, 0.225)

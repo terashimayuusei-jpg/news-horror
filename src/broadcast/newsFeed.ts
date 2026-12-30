@@ -7,7 +7,6 @@ export type SceneId =
   | 'residential'
   | 'park'
   | 'office'
-  | 'highway'
   | 'river'
   | 'station'
   | 'cabbageField'
@@ -29,6 +28,9 @@ export type SceneId =
   | 'kitchen'
   | 'keyShop'
   | 'rooftop'
+  | 'roadwork'
+  | 'pileup'
+  | 'snowPass'
 
 /**
  * 同じ現場を別の構図・別の題材で撮る指定。
@@ -95,6 +97,8 @@ export type InsertId =
   | 'slippers'
   | 'doorLatch'
   | 'keyCutting'
+  | 'pavementCore'
+  | 'tireChain'
   | 'zooGate'
   | 'roadBoard'
   | 'flowers'
@@ -217,16 +221,19 @@ export const NEWS: readonly NewsContent[] = [
     id: 'NRM-03',
     headline: '深夜の高速道路 一部区間で集中工事',
     body: [
-      '環状高速の一部区間で、午前0時から5時まで夜間通行止めが実施されます。',
-      '傷んだ舗装をはがし、新しいアスファルトに敷き直す工事です。',
-      '工事は交通量の少ない時間帯を選んで、集中的に行われます。',
-      '通行止めの間は、並行する国道へ迂回するよう案内されています。',
-      '国道では、ふだんより10分ほど多く時間がかかる見込みです。',
-      '道路会社は、時間に余裕を持った運転を呼びかけています。',
+      '環状高速で、傷んだ舗装を敷き直す集中工事が続いています。',
+      '夜間を通行止めにして、一晩におよそ300メートルずつ進めます。',
+      '敷いたばかりの舗装は140度を超え、固まる前に踏み固めます。',
+      '責任者は「朝までに、必ず道路をお返しします」と話します。',
+      '通行止めは午前0時から5時までで、並行する国道へ迂回となります。',
+      '責任者は「現場では、看板の指示に従ってください」と話しています。',
     ],
-    scene: 'highway',
-    caption: { kind: 'live', place: '環状高速 工事区間' },
-    inserts: ['controlRoom', 'roadGear'],
+    scene: 'roadwork',
+    caption: { kind: 'report', place: '環状高速 工事区間（けさ未明）' },
+    inserts: ['pavementCore'],
+    // 抜き取った舗装の見本 → 工事の全景 → 締め固める機械 → 責任者の話 → 全景 → 責任者の話
+    cuts: ['insert', 0, 1, 2, 0, 2],
+    speaker: { camera: 2, role: '道路会社 工事責任者', name: '堀内 剛さん（51）' },
   },
   {
     id: 'NRM-04',
@@ -455,21 +462,6 @@ export const NEWS: readonly NewsContent[] = [
     // 給油機 → 給油所 → 並んだ容器 → 店長の話 → 容器 → 店長の話
     cuts: ['insert', 0, 1, 2, 1, 2],
     speaker: { camera: 2, role: '給油所 店長', name: '小野寺 誠さん（45）' },
-  },
-  {
-    id: 'NWS-12',
-    headline: '夜間の道路補修 今週末で終了へ',
-    body: [
-      '環状高速で続いていた路面の補修は、今週末で終わる見込みです。',
-      '作業は先月から、夜間の時間帯に限って行われてきました。',
-      'これまでに、予定していた区間の9割で補修が終わっています。',
-      '大きなトラブルはなく、作業は予定どおり順調に進みました。',
-      '残る区間では、舗装の仕上げと白線の引き直しを行います。',
-      '週明けからは、すべての車線が通常どおり通れるようになります。',
-    ],
-    scene: 'highway',
-    caption: { kind: 'live', place: '環状高速 工事区間' },
-    inserts: ['controlRoom', 'roadGear'],
   },
   {
     id: 'NWS-13',
@@ -737,21 +729,6 @@ export const NEWS: readonly NewsContent[] = [
     inserts: ['feed', 'zooGate'],
   },
   {
-    id: 'NWS-29',
-    headline: '深夜の道路情報 各方面とも順調',
-    body: [
-      '主要道路の情報です。現在、目立った渋滞はありません。',
-      '市内の中心部も、各方面とも順調に流れています。',
-      '環状高速の工事区間では、速度を落として走行してください。',
-      '橋の上や日陰では、路面が凍結するおそれがあります。',
-      '長い時間運転するときは、2時間ごとに休憩を取りましょう。',
-      '帰省の車による混雑は、今月30日ごろがピークとなる見込みです。',
-    ],
-    scene: 'highway',
-    caption: { kind: 'live', place: '環状高速 工事区間' },
-    inserts: ['controlRoom', 'roadBoard'],
-  },
-  {
     id: 'NWS-30',
     headline: '霧ヶ浜線事故から10年 現場で追悼式',
     body: [
@@ -855,6 +832,40 @@ export const NEWS: readonly NewsContent[] = [
     cuts: ['insert', 0, 1, 2, 0, 2],
     speaker: { camera: 2, role: '高原荘 管理人', name: '草間 実さん（58）' },
   },
+  {
+    id: 'NRM-26',
+    headline: '環状高速で5台が絡む事故 一時通行止め',
+    body: [
+      'けさ早く、環状高速の東側で、車5台が絡む事故がありました。',
+      '急に減速したトラックに、後ろの車が次々と追突したとみられます。',
+      '前の部分が大きくつぶれた車もありますが、けが人はいません。',
+      '現場ではレッカー車が、動けなくなった車を1台ずつ運び出しました。',
+      '下り線は一時通行止めとなり、正午までに規制が解除されています。',
+      '警察は「車間距離を十分に取ってほしい」と呼びかけています。',
+    ],
+    scene: 'pileup',
+    caption: { kind: 'report', place: '環状高速 東側（けさ）' },
+    inserts: ['controlRoom'],
+    // 管制センターの画面 → 現場の全景 → 潰れた車 → レッカー車 → 全景 → 潰れた車
+    cuts: ['insert', 0, 1, 2, 0, 1],
+  },
+  {
+    id: 'NRM-27',
+    headline: '大雪の峠道でスリップ事故相次ぐ',
+    body: [
+      '大雪の峠道で、冬用タイヤを着けていない車の事故が相次ぎました。',
+      '環状高速から隣県へ抜ける北峠では、昨夜から45センチの雪です。',
+      '雪の壁へ突っ込む車が3台ありましたが、運転手は全員無事でした。',
+      '峠道は通行止めとなり、除雪車が休みなく雪をかき出しています。',
+      '通れるようになるのは、早くてもあすの昼ごろになる見込みです。',
+      '市は「雪の峠道には、冬用タイヤとチェーンを」と呼びかけています。',
+    ],
+    scene: 'snowPass',
+    caption: { kind: 'report', place: '北峠（けさ）' },
+    inserts: ['tireChain'],
+    // チェーンを巻いたタイヤ → 通行止めの峠道 → 雪の壁に突っ込んだ車 → 除雪車 → 峠道 → 突っ込んだ車
+    cuts: ['insert', 0, 1, 2, 0, 1],
+  },
 ]
 
 /** 異変が絶対に起きない、どうでもいいニュース（ダミー）。短いニュースと同じ長さで流れる。異変と紛らわしいことは書かない。 */
@@ -939,8 +950,7 @@ export const isShort = ({ body }: NewsContent): boolean => body.length <= 3
 /** 専用の絵をまだ作っていないニュース。作ったら、inserts の先頭に置いて、ここから消す（CLAUDE.md §9 の 7-5b）。 */
 const PENDING_PICTURES: ReadonlySet<string> = new Set([
   'NRM-01', 'NRM-23', 'NWS-04', 'NWS-06',
-  'NWS-12', 'NWS-15', 'NWS-20', 'NWS-26',
-  'NWS-27', 'NWS-28', 'NWS-29',
+  'NWS-15', 'NWS-20', 'NWS-26', 'NWS-27', 'NWS-28',
 ])
 
 /** DEV 専用: 専用の絵（inserts の先頭）が、ほかのニュースと重なっていたら止める。 */

@@ -855,7 +855,7 @@ export function createCagePanel(library: SurfaceLibrary, intact: Group, width: n
   }
 }
 
-/** 路肩に置く可搬式の電光板。正面は +Z、原点は足元。ANM-40 では「工事中」が「道なし」になる。 */
+/** 路肩に置く可搬式の電光板。正面は +Z、原点は足元。ANM-40 では「通行止」が「道なし」になる。 */
 export function createMessageBoard(library: SurfaceLibrary): PropModel {
   const object = markDynamic(new Group())
   const target = new Group()
@@ -874,7 +874,7 @@ export function createMessageBoard(library: SurfaceLibrary): PropModel {
       ctx.fillText(word, w / 2, 384, w - 40)
     }))
   addMesh(target, worldBox(1.62, 1.12, 0.12), frame)
-  const setCorrupted = addSwappable(target, new PlaneGeometry(1.5, 1), [paint('工事中'), paint('道なし')], [0, 0, 0.065])
+  const setCorrupted = addSwappable(target, new PlaneGeometry(1.5, 1), [paint('通行止'), paint('道なし')], [0, 0, 0.065])
   mergeStatic(target)
   object.add(target)
   for (const x of [-0.5, 0.5]) addMesh(object, worldBox(0.07, 1, 0.07), frame, [x, 0.5, -0.05])
@@ -2040,41 +2040,6 @@ export function createBin(library: SurfaceLibrary): Group {
   for (const y of [0.06, 0.76]) addMesh(bin, new TorusGeometry(0.245, 0.016, 8, 32), iron, [0, y, 0], [Math.PI / 2, 0, 0])
   addMesh(bin, new CylinderGeometry(0.21, 0.19, 0.6, 20), library.material('paintedMetal', 0x9aa2a6), [0, 0.38, 0])
   return bin
-}
-
-/** 積み上げた土のう。長さは X 方向、原点は足元。 */
-export function createSandbags(library: SurfaceLibrary): Group {
-  const bags = new Group()
-  const cloth = library.material('canvas', 0xb8b09a)
-  const cord = library.material('paintedMetal', 0x3a3428)
-  const relief = createRelief(64)
-  const random = createRandom(64)
-  let seed = 0
-  for (const [y, count] of [[0.085, 4], [0.235, 3], [0.38, 2]] as const) {
-    for (let i = 0; i < count; i++) {
-      const [bag, id] = [new Group(), seed++]
-      bag.position.set((i - (count - 1) / 2) * 0.43, y, (i % 2) * 0.03 + (random() - 0.5) * 0.03)
-      bag.rotation.set((random() - 0.5) * 0.06, (random() - 0.5) * 0.24 + (random() < 0.4 ? Math.PI : 0), (random() - 0.5) * 0.08)
-      bags.add(bag)
-      // 砂の詰まった四角い袋。口の側へ細くなり、上は重みで窪む
-      const body = new SphereGeometry(1, 20, 12)
-      const position = body.getAttribute('position')
-      const square = (value: number, power: number): number => Math.sign(value) * Math.abs(value) ** power
-      for (let k = 0; k < position.count; k++) {
-        const [px, py, pz] = [position.getX(k), position.getY(k), position.getZ(k)]
-        const neck = smooth(0.55, 1, px)
-        const crease = 0.012 * relief(px * 3.4 + id * 7, Math.atan2(pz, py) * 1.6) + 0.014 * neck * Math.sin(Math.atan2(pz, py) * 7 + id)
-        const sag = 0.018 * Math.max(0, py) * (1 - px * px)
-        position.setXYZ(k, square(px, 0.72) * 0.235, square(py, 0.68) * (0.092 - 0.035 * neck) - sag + crease, square(pz, 0.72) * (0.158 - 0.075 * neck) + crease)
-      }
-      body.computeVertexNormals()
-      addMesh(bag, body, cloth)
-      // 紐で縛った口と、その先の余り布
-      addMesh(bag, new CylinderGeometry(0.03, 0.026, 0.02, 8), cord, [0.236, -0.004, 0], [0, 0, Math.PI / 2])
-      addMesh(bag, new CylinderGeometry(0.05, 0.024, 0.055, 9), cloth, [0.268, -0.008, 0], [0, 0, -Math.PI / 2 - 0.25]).scale.z = 1.3
-    }
-  }
-  return bags
 }
 
 /** ホームのベンチ。正面は +Z、原点は足元。 */
