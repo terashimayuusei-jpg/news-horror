@@ -9,10 +9,13 @@
 | `public/models/door_intruder.glb` | 玄関からの侵入者（骨・表情・アニメーション付き） | 素体・骨格・表情・ズボン・靴・歯・舌: MakeHuman / MPFB2（Data Collection AB、Joel Palmius、Jonas Hauquier ほか）、表情の一部: Mika Suominen（faceunits01） | PyPI `anny` 0.6.2、npm `ara3d-data` 1.4.0 に同梱のデータ | CC0 1.0 |
 | `public/models/sign_worker.glb` | 看板の作業員（骨・アニメーション付き） | 素体・骨格・靴の原型: MakeHuman / MPFB2（Data Collection AB、Joel Palmius、Jonas Hauquier ほか）、ヘルメットの文字の書体: Noto Sans JP（The Noto Project Authors） | PyPI `anny` 0.6.2、npm `ara3d-data` 1.4.0 に同梱のデータ、npm `@expo-google-fonts/noto-sans-jp` 0.4.4 | CC0 1.0（書体は SIL OFL 1.1。文字を絵として焼き込んだだけで、書体データは含まない） |
 | `public/models/hanging_shade.glb` | 逆さの影（骨・表情・アニメーション付き） | 素体・骨格・表情・歯: MakeHuman / MPFB2（Data Collection AB、Joel Palmius、Jonas Hauquier ほか）、表情の一部: Mika Suominen（faceunits01） | PyPI `anny` 0.6.2、npm `ara3d-data` 1.4.0 に同梱のデータ | CC0 1.0 |
+| `public/models/tv_crawler.glb` | 画面から這い出るもの（骨・表情・アニメーション付き） | 素体・骨格・表情・服・歯・舌: MakeHuman / MPFB2（Data Collection AB、Joel Palmius、Jonas Hauquier ほか）、表情の一部: Mika Suominen（faceunits01） | PyPI `anny` 0.6.2、npm `ara3d-data` 1.4.0 に同梱のデータ | CC0 1.0 |
+| `public/models/ghost.glb` | 神隠しの神（骨・表情・アニメーション付き） | 素体・骨格・表情・歯: MakeHuman / MPFB2（Data Collection AB、Joel Palmius、Jonas Hauquier ほか）、表情の一部: Mika Suominen（faceunits01） | PyPI `anny` 0.6.2、npm `ara3d-data` 1.4.0 に同梱のデータ | CC0 1.0 |
+| `public/models/bear_thing.glb` | 熊ではない何か（骨・形の変化・アニメーション付き） | 自作（形・質感・動きのすべてをコードで生成。外部素材は使っていない） | なし | なし |
 
 `zombie.glb` の作者・配布元・ライセンスは、ファイルに埋め込まれた情報の転記。素材単体の再配布を避けるため、このリポジトリには含めていない（無い場合はコードで作った仮モデルで動く）。
 
-`newscaster.glb`・`turning_man.glb`・`pale_figure.glb`・`door_intruder.glb`・`sign_worker.glb`・`hanging_shade.glb` は、上の CC0 素材を加工して作ったもの。顔立ち・姿勢・肌の細部・髪・眉・まつ毛・目・生地の模様はコードで生成した。`turning_man.glb` のコートの裾とアニメーション、`pale_figure.glb` の頭・着物・アニメーション、`door_intruder.glb` の雨合羽・鍵・アニメーション、`sign_worker.glb` の作業着・反射ベスト・ヘルメット・ヘッドランプ・覆面・軍手・靴底・アニメーション、`hanging_shade.glb` の巻き布・布切れ・アニメーションも自作。いずれも実在の人物をもとにしていない。`pale_figure.glb` を除く3体は、埋め込みのテクスチャを、画面に映る大きさに合わせて縮めてある（形状・骨・動きは元のまま）。
+`newscaster.glb`・`turning_man.glb`・`pale_figure.glb`・`door_intruder.glb`・`sign_worker.glb`・`hanging_shade.glb`・`tv_crawler.glb`・`ghost.glb` は、上の CC0 素材を加工して作ったもの。顔立ち・姿勢・肌の細部・髪・眉・まつ毛・目・生地の模様はコードで生成した。`turning_man.glb` のコートの裾とアニメーション、`pale_figure.glb` の頭・着物・アニメーション、`door_intruder.glb` の雨合羽・鍵・アニメーション、`sign_worker.glb` の作業着・反射ベスト・ヘルメット・ヘッドランプ・覆面・軍手・靴底・アニメーション、`hanging_shade.glb` の巻き布・布切れ・アニメーション、`tv_crawler.glb` の伸びた首と腕・破れたスーツの加工・アニメーション、`ghost.glb` の装束・注連縄・枝角・髪・持ち物・アニメーションも自作。いずれも実在の人物をもとにしていない。`newscaster.glb`・`turning_man.glb`・`door_intruder.glb` は、埋め込みのテクスチャを、画面に映る大きさに合わせて縮めてある（形状・骨・動きは元のまま）。
 
 ## 追加したいキャラクター
 
@@ -20,8 +23,15 @@
 
 | 優先 | ファイル名（案） | キャラクター | 使う場面 | 必要な動き・表情 |
 | :--- | :--- | :--- | :--- | :--- |
-| 3 | `tv_crawler.glb` | 画面から這い出るもの。首と腕が異様に長い、異形化したキャスターの成れの果て（スーツの名残） | ANM-09 の、TV から影が溢れる結末 | `CrawlOut`（画面の縁を掴んで出る）・`Reach`（覆いかぶさる）、表情 `jawOpen` |
 | 4 | `arsonist.glb` | 火を点けて立ち去る人物。フード姿で、顔は見えない | ANM-55 の結末。いまは音だけで表している。任意 | `Strike`（マッチを擦る）・`Walk` |
 | 1 | `citizens.glb`（1つにまとめるか、人物ごとに分ける） | 冬服の一般の人々。男女と年齢の違う6人ほど。コート・ダウン・マフラーなど、暗い色の普段着。1人ずつ服の色を変えられること | 商店街の通行人（ANM-07）・防災訓練の参加者・川の人の列（ANM-50。同じ人物を濡らして使う）。遠目に大勢映るため、1人2万ポリゴン以下が目安 | `Idle`・`Walk` |
 | 2 | `mourners.glb` | 追悼式の参列者。黒い礼服の男女3人ほど。1人は顔が大きく映る | 公園の追悼式（ANM-39） | `Mourn`（頭を垂れて立つ）。顔が映る1人は、こちらを見つめる目の動きと、表情 `eyeBlink`・`eyeWide` |
 | 3 | `road_worker.glb` | 作業着・反射ベスト・ヘルメットの作業員。`sign_worker.glb` と服を共有してよい | 高速道路の工事 | `Idle`・`Work`（誘導灯を振る） |
+
+次の3つは、ファイルは作成済みで、ゲームへの組み込みがまだのもの。
+
+| ファイル | 使う場面 | 入っている動き | 表情・形の変化 |
+| :--- | :--- | :--- | :--- |
+| `tv_crawler.glb` | ANM-09 の、TV から影が溢れる結末 | `CrawlOut` 3.3秒（画面の縁を掴んで出る）・`Reach` 1.9秒（覆いかぶさる）。原点は、画面の真下の床 | `eyeBlinkLeft`・`eyeBlinkRight`・`eyesWide`・`jawOpen` |
+| `ghost.glb` | 神隠しのニュース（カメラに張り付く映像と、振り向くと目の前にいる結末） | `Idle` 4秒・`Approach` 4秒（どちらもその場の繰り返し）・`Cling` 3.2秒（レンズに張り付く）・`Loom` 2.8秒（目の前へ屈み込む） | `eyeBlinkLeft`・`eyeBlinkRight`・`eyesWide`・`browEyesOpen`（額の目が開く）・`smile`・`jawOpen`・`press` |
+| `bear_thing.glb` | クマのニュース（熊ではない何かの映像と、玄関を破って入ってくる結末） | `Idle` 4秒（立って匂いを嗅ぐ）・`Walk` 1.7秒（どちらもその場の繰り返し。歩きは秒速0.41mで足が滑らない）・`Roar` 4.2秒（匂いで気づき、こちらへ吼える）・`Burst` 3秒（玄関を破って迫り、呑み込む。原点は敷居） | `bulgeA`・`bulgeB`（こぶが交互にふくらむ） |
