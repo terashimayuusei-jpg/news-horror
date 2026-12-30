@@ -132,6 +132,9 @@ const FIELD_AMBIENCE: Readonly<Record<SceneId, readonly [frequency: number, leve
   bonusSeason: [460, 0.8],
   capybaraYard: [980, 0.7],
   memorialSite: [560, 0.6],
+  warehouse: [380, 0.9],
+  benchPark: [640, 0.6],
+  catHome: [900, 0.5],
 }
 
 /** 声に聞こえるための母音の共鳴（Hz）。あ・い・う・え・お */

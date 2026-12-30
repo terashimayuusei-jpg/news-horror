@@ -21,9 +21,10 @@ import {
   SphereGeometry,
   type SpotLight,
   type Texture,
+  TorusGeometry,
   Vector3,
 } from 'three/webgpu'
-import { createRelief, projectUv, roundedBox, sheet } from '../scene/shapes.ts'
+import { createRelief, pipe, projectUv, roundedBox, sheet } from '../scene/shapes.ts'
 import { uniform } from 'three/tsl'
 import { ANOMALY_TIMING, QUALITY } from './broadcastConfig.ts'
 import { addSky, baseScene, boundsOf, type FieldScene, place, track } from './fieldKit.ts'
@@ -56,20 +57,22 @@ import { createHamletGround, createJizoRow, createLivingJizo, createSnowyFarmhou
 import { createKeyShop, KEY_SHOP } from './models/keyShop.ts'
 import { createDiningTable, createKitchen, createQuakingCupboard, createShakenGlass, CUPBOARD } from './models/kitchen.ts'
 import { createBookCart, createCeilingPanel, createNightNotice, createPottedPlant, createReadingTable, createShelfRow, SHELF, type ShelfGap } from './models/library.ts'
-import { createBareTree, createGrassTufts, createMemorial, createParkFence, createStraw } from './models/park.ts'
+import { createBareTree, createBrokenBench, createGrassTufts, createMemorial, createParkFence, createStraw } from './models/park.ts'
 import { createDryingRail, createHumidifier, createHygrometer, createKettlePot, createKotatsu, createLivingRoom, createLowShelf, createStove, HUMIDIFIER_TOP, PANES } from './models/livingRoom.ts'
 import { createBallTray, createClothedTable, createFestiveCurtain, createLotteryDrum, createPrizeBoard, createPrizeShelf, DRUM } from './models/lottery.ts'
+import { createCatBoard, createCatHome } from './models/lostCat.ts'
 import { createMannequin } from './models/mannequin.ts'
 import { createDome, createObservingDesk, createReflector, createStarViews, STAR_MONITOR } from './models/observatory.ts'
 import { createAbandonedRoad, createHillside, createTunnelGate, createTunnelPortal, createTunnelSign, hillLevel } from './models/oldTunnel.ts'
 import { createBridgePost, createNewBridge, createOldBridge } from './models/oldBridge.ts'
 import { createPedestrian, TURNING_PEDESTRIAN } from './models/people.ts'
-import { createLensPrints } from './models/phenomena.ts'
+import { createLensPrints, createMushroomCloud } from './models/phenomena.ts'
 import { cardFace, cardMaterial, createMailCart, createPigeonholes, createPostCounter, createSortingMachine } from './models/postOffice.ts'
 import { createDrainHair, createFoamTube, createFrozenSink, createHouseBack, createIcicleRow, createIcyPail } from './models/plumbing.ts'
 import {
   brush,
   createApologySign,
+  createBicycle,
   createBin,
   createBookbinder,
   createCurveMirror,
@@ -90,6 +93,7 @@ import {
   createRoadCrack,
   createStreetClock,
   createStreetVision,
+  createSwing,
   createWaders,
   type PropModel,
 } from './models/props.ts'
@@ -101,9 +105,10 @@ import { createSkyEye } from './models/skyEye.ts'
 import { createSlotArms } from './models/slotArm.ts'
 import { createPassFurniture, createPassGround, createPlowBlade, createSnowLumps, createSnowSpray, passCenter, passLevel } from './models/snowPass.ts'
 import { createCoatRack, createHangingBanner, createPlatform, createSaleCard, createSaleWagon } from './models/store.ts'
-import { createBlockWall, createHouse, createLanterns, createOutdoorUnit, createShop, createTrafficCone, createUtilityPole } from './models/street.ts'
+import { addRod, createBlockWall, createConeBar, createHouse, createLanterns, createOutdoorUnit, createShop, createTrafficCone, createUtilityPole } from './models/street.ts'
 import { createGhostTrain, createTrainCar } from './models/train.ts'
 import { createExerciseMat, createFoldingTable, createGymnasium, createTrainingDummy, DUMMY_REST, type TrainingDummy } from './models/trainingDummy.ts'
+import { createCharredCartons, createExtinguisher, createFireEngine, createWarehouseHall, HALL } from './models/warehouse.ts'
 import { createDetergent, createLaundryBasket, createWashingMachine, WASHER_WINDOW } from './models/washer.ts'
 import { createSoundMeter, createWashroom } from './models/washroom.ts'
 import { addDebris, createCar, createPatrolCar, createSkid, createTruck, createVehiclePaints } from './models/vehicles.ts'
@@ -3155,11 +3160,14 @@ export function createYearMarketScene(library: SurfaceLibrary): FieldScene {
 /** NWS-20・ANM-43: 賞与の季節の街。駅前の街頭ビジョン・家電量販店のテレビ売り場・調査会社への取材をつなぐ。どの映像にも、大きな画面が映る。 */
 export function createBonusScene(library: SurfaceLibrary): FieldScene {
   const scene = baseScene(0x12151f, 0.006)
-  addSky(scene, 0x05070f, 0x3a3648, 0.8)
   const ambient = new HemisphereLight(0x8c9cc8, 0x5a4a3c, 1)
   scene.add(ambient)
   const sets = CAMERA_INDEXES.map(() => new Group())
   const [plaza, shop, office] = sets
+  // 広場だけにある灯で照明の組が変わるため、空も広場と一緒に出し入れする（出したままだと、映像が替わるたびに描画の準備が走る）
+  const heaven = markDynamic(new Group())
+  addSky(heaven, 0x05070f, 0x3a3648, 0.8)
+  plaza.add(heaven)
 
   // 駅前広場: 見上げるビルの街頭ビジョンと、灯を巻いた並木
   addMesh(plaza, worldBox(80, 0.1, 80, 1.8), library.material('paving', 0x7c7a78), [0, -0.05, -14])
@@ -3397,6 +3405,310 @@ export function createMemorialScene(library: SurfaceLibrary): FieldScene {
       else aimLamp(crew, [2.4, 3.2, 3.4], [0, 1.1, -2.6])
       crew.intensity = [34, 20, 60][camera]
       ambient.intensity = [1.35, 1.35, 2.2][camera]
+      refreshShadows(`${camera}`)
+    },
+    dispose() {},
+  }
+  return field
+}
+
+/** NWS-02・ANM-02: ボヤのあった倉庫。消防車の停まる倉庫街・焦げた荷物の残る倉庫の中・運び出された荷物をつなぐ。どの映像でも、奥に夜空が開けている。 */
+export function createWarehouseFire(library: SurfaceLibrary): FieldScene {
+  const scene = baseScene(0x141823, 0.0042)
+  const sky = addSky(scene, 0x060a14, 0x3a3c48, 0.6)
+  const ambient = new HemisphereLight(0x6478a8, 0x5a4c40, 2.6)
+  scene.add(ambient)
+  const [yard, hall] = [new Group(), new Group()]
+  const wet = library.material('asphalt', 0x8a8c90)
+
+  // 遠景: 倉庫街の向こうの街。爆発の光で明るさが変わる窓は、まとめて持っておく
+  const facades = [createFacade(431, '#4c5058', 0.3, false), createFacade(432, '#5a5248', 0.36, false)].map((facade) => new MeshStandardNodeMaterial({ ...facade, emissive: 0xffffff, emissiveIntensity: 1.3 }))
+  const random = createRandom(433)
+  for (let i = 0; i < 26; i++) {
+    const [w, h] = [9 + random() * 10, 7 + random() * 13]
+    addMesh(scene, worldBox(w, h, 9, 26), facades[i % 2], [-92 + i * 6.4 + random() * 3, h / 2 - 1, -104 - random() * 60]).castShadow = false
+  }
+  addMesh(scene, worldBox(300, 0.1, 260, 3), library.material('concrete', 0x6c6e70), [0, -0.12, -140]).castShadow = false
+
+  // 倉庫街の通り
+  addMesh(yard, worldBox(40, 0.1, 80, 3), wet, [0, -0.05, -22])
+  const siding = (parent: Group, [x, z]: readonly [number, number], [w, h, d]: Vec3, tone: number): void => {
+    addMesh(parent, worldBox(w, h, d, 2.6), library.material('paintedMetal', tone, 0.15), [x, h / 2, z])
+    addMesh(parent, worldBox(w + 0.3, 0.3, d + 0.3), library.material('paintedMetal', 0x3c4246, 0.3), [x, h, z])
+    const ribs = library.material('paintedMetal', new Color(tone).multiplyScalar(0.8).getHex(), 0.15)
+    const face = x - Math.sign(x) * (w / 2 + 0.03)
+    for (let k = -d / 2 + 0.3; k < d / 2; k += 0.6) addMesh(parent, worldBox(0.05, h - 0.2, 0.1), ribs, [face, h / 2, z + k])
+  }
+  siding(yard, [-9.5, -3.4], [10, 6.4, 17], 0x7c8a94)
+  siding(yard, [11, -9], [10, 5.6, 26], 0x8c8274)
+  siding(yard, [-10.5, -34], [10, 5.2, 24], 0x74827c)
+  siding(yard, [15, -44], [12, 6, 26], 0x7a7684)
+  // 火の出た倉庫の扉。中の灯が、通りへこぼれる
+  addMesh(yard, worldBox(0.06, 3.4, 3.6), glow(0xffd8a0, 0.34), [-4.45, 1.7, -4.6]).castShadow = false
+  for (const z of [-6.4, -2.8]) addMesh(yard, worldBox(0.14, 3.5, 0.12), library.material('paintedMetal', 0x343a3e, 0.4), [-4.42, 1.75, z])
+  addMesh(yard, worldBox(0.3, 0.42, 3.8), library.material('paintedMetal', 0x5c6266, 0.3), [-4.36, 3.6, -4.6])
+  for (const [x, z] of [[-3.9, -6.9], [-3.9, -2.4], [-2.2, -1.6]] as const) place(yard, createTrafficCone(library), [x, 0, z], x)
+  const number = createPicture(256, 128, 434, (ctx, w, h) => {
+    ctx.fillStyle = '#8e9696'
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = '#24323c'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.font = `900 92px ${JP_FONT}`
+    ctx.fillText('3号', w / 2, h * 0.54)
+  })
+  addMesh(yard, new PlaneGeometry(1.7, 0.85), new MeshStandardNodeMaterial({ map: number, roughness: 0.7 }), [-4.4, 4.6, -4.6], [0, Math.PI / 2, 0])
+  const paints = createVehiclePaints(0x26303c)
+  const engineBody = createFireEngine(library, paints)
+  mergeStatic(engineBody)
+  yard.add(engineBody)
+  // 通りに伸ばしたホース
+  const hose = library.material('cloth', 0xb4a888)
+  addMesh(yard, pipe([[1.4, 0.05, -5.2], [0.2, 0.05, -3.4], [-1.4, 0.05, -3.9], [-2.4, 0.05, -5.3], [-4.3, 0.06, -5.2]], 0.045, 90, 10), hose)
+  addMesh(yard, pipe([[1.4, 0.05, -5.6], [-0.4, 0.05, -5.9], [-1.2, 0.05, -7.4], [-2.9, 0.05, -6.7], [-4.3, 0.06, -5.7]], 0.045, 90, 10), hose)
+
+  // 運び出された、焦げた荷物。青い敷物の上
+  const evidence = markDynamic(new Group())
+  addMesh(evidence, sheet(30, 20, [3, 2], 1, (u, v) => [(u - 0.5) * 3, 0.012 + 0.012 * Math.sin(u * 17) * Math.sin(v * 13), (0.5 - v) * 2]), library.material('canvas', 0x2c62a8), [0, 0, 0.1])
+  place(evidence, createCharredCartons(436), [0, 0.02, 0])
+  place(evidence, createExtinguisher(), [-1.18, 0.02, 0.5], 0.5)
+  for (const x of [-1.8, 1.8]) place(evidence, createTrafficCone(library), [x, 0, 0.5])
+  mergeStatic(evidence)
+  yard.add(evidence)
+
+  hall.add(createWarehouseHall(library))
+  const haze = createSmoke([2.4, 3.4], 2, 0x5c5c5c, 0.12)
+  haze.position.set(HALL.burnt.x, 0.5, HALL.burnt.z - 0.2)
+  for (const set of [yard, hall]) {
+    mergeStatic(set)
+    scene.add(markDynamic(set))
+  }
+  hall.add(haze)
+
+  const cloud = createMushroomCloud()
+  scene.add(cloud.object)
+  const blaze = new DirectionalLight(0xff8038, 0)
+  blaze.position.set(-30, 60, -90)
+  scene.add(blaze)
+  const beacon = new PointLight(0xff2010, 0, 16, 1.5)
+  scene.add(beacon)
+  const key = createSpot(scene, 0xffe8c8, 60, [0, 5, 6], [0, 0, -2], 0.8, 26)
+
+  const fog = scene.fog
+  const [fogNight, fogFire, skyNight, skyFire] = [0x141823, 0x6b2a14, 0x6478a8, 0xc06038].map((tone) => new Color(tone))
+  const views: CameraSet = [
+    new FieldCamera(44, [2.6, 1.75, 7.5], [-1.8, 2.35, -14], 0.7),
+    new FieldCamera(42, [1.4, 1.65, 4.6], [-0.9, 1.4, -9], 0.6),
+    new FieldCamera(42, [1.2, 1.35, 4.2], [-0.4, 1.62, -4.4], 0.6),
+  ]
+  /** 映像ごとの、キノコ雲の足元（X）と、消防車の置き場所・向き */
+  const clouds = [-44, -27, -40]
+  const parking: readonly { at: Vec3; turn: number }[] = [{ at: [2.7, 0, -6.2], turn: -Math.PI / 2 + 0.05 }, { at: [2.7, 0, -6.2], turn: 0 }, { at: [1.1, 0, -4.8], turn: 0.16 }]
+  const refreshShadows = createShadowRefresh(scene)
+  const field: FieldScene = {
+    scene,
+    view: views[0],
+    exposure: 1.25,
+    saturation: 1,
+    update({ time, cut, effectSeconds: t, effect }) {
+      const { camera } = cut
+      field.view = views[camera]
+      field.view.update(time, cut.seconds)
+      const inside = camera === 1
+      yard.visible = !inside
+      hall.visible = inside
+      evidence.visible = camera === 2
+      evidence.position.set(-0.75, 0, -1.55)
+      engineBody.position.set(...parking[camera].at)
+      engineBody.rotation.y = parking[camera].turn
+      const [ex, , ez] = parking[camera].at
+      beacon.position.set(ex + (camera === 0 ? -0.2 : 1.2), 3.3, ez + (camera === 0 ? 3 : 1.4))
+      beacon.intensity = inside ? 0 : 5 + 26 * Math.max(0, Math.sin(time * 5.2)) ** 3
+      if (camera === 0) aimLamp(key, [3.4, 6, 9], [-1.4, 0, -5])
+      else if (inside) aimLamp(key, [-1.4, 4.9, 1.6], [-0.2, 0, -1.6])
+      else aimLamp(key, [-2.6, 4.4, 4.6], [-0.2, 0.6, -2.4])
+      key.intensity = [240, 260, 130][camera]
+
+      const { blastDelay, blastFlashSeconds, cloudSeconds } = ANOMALY_TIMING
+      const blasted = effect === 'mushroomCloud' && t >= blastDelay
+      cloud.object.position.set(clouds[camera], 0, -330)
+      cloud.setProgress(blasted ? (t - blastDelay) / cloudSeconds : null)
+      const fire = blasted ? 0.55 + 0.45 * Math.exp((blastDelay - t) * 0.5) : 0
+      const burst = blasted ? Math.exp(-Math.max(0, t - blastDelay) / (blastFlashSeconds * 0.35)) * smooth(blastDelay, blastDelay + 0.05, t) : 0
+      sky.set({ blaze: fire })
+      blaze.intensity = fire * 3
+      ambient.color.lerpColors(skyNight, skyFire, fire * 0.7)
+      ambient.intensity = inside ? 2 : 2.6
+      if (fog instanceof FogExp2) fog.color.lerpColors(fogNight, fogFire, fire * 0.8)
+      for (const material of facades) material.emissiveIntensity = blasted ? 0.16 : 1.3
+      field.exposure = [1.25, 1.05, 1.2][camera] + burst * 60
+      refreshShadows(`${camera}`)
+    },
+    dispose() {},
+  }
+  return field
+}
+
+/** NWS-15・ANM-37: 夕方の公園。壊れたベンチと遊具の全景・折れた座面のアップ・区の職員への取材をつなぐ。どの映像でも、奥にブランコが映る。 */
+export function createBenchPark(library: SurfaceLibrary): FieldScene {
+  const scene = baseScene(0x6c5c60, 0.013)
+  addSky(scene, 0x2c3c64, 0xb88a78, 0.8)
+  scene.add(new HemisphereLight(0xb0b8d8, 0x7c6450, 3))
+  const sun = addSun(scene, 0xffb888, 3.6, [10, 5.2, 4.5], [0, 0, -2.6], 7.5)
+  addMesh(scene, worldBox(60, 0.2, 60, 3.2), library.material('soil', 0xb8a080), [0, -0.1, -14]).castShadow = false
+  addMesh(scene, worldBox(60, 0.03, 1.7, 1.5), library.material('paving', 0xa8a094), [0, 0.005, 2.5])
+
+  // 壊れたベンチと、周りの囲い・使用禁止の貼り紙
+  const damaged = new Group()
+  place(damaged, createBrokenBench(library), [0, 0, 0], 0.16)
+  const cones = [[-1.35, 0.95], [-1.45, -0.75], [1.35, 0.95], [1.5, -0.75]] as const
+  for (const [x, z] of cones) place(damaged, createTrafficCone(library), [x, 0, z], x)
+  for (const i of [0, 2]) {
+    const [[x0, z0], [x1, z1]] = [cones[i], cones[i + 1]]
+    place(damaged, createConeBar(Math.hypot(x1 - x0, z1 - z0)), [(x0 + x1) / 2, 0.66, (z0 + z1) / 2], -Math.atan2(z1 - z0, x1 - x0))
+  }
+  const notice = createPicture(512, 360, 440, (ctx, w, h) => {
+    ctx.fillStyle = '#b6b2a4'
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = '#a02018'
+    ctx.fillRect(0, 0, w, 24)
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.font = `900 112px ${JP_FONT}`
+    ctx.fillText('使用禁止', w / 2, 126, w - 40)
+    ctx.fillStyle = '#26282a'
+    ctx.font = `700 44px ${JP_FONT}`
+    ctx.fillText('修理をお待ちください', w / 2, 232, w - 50)
+    ctx.fillText('東区 公園緑地課', w / 2, 302, w - 90)
+  })
+  addMesh(damaged, new PlaneGeometry(0.42, 0.3), new MeshStandardNodeMaterial({ map: notice, roughness: 0.7, side: DoubleSide }), [-0.44, 0.71, -0.262], [-0.2, 0.16, 0.02])
+  mergeStatic(damaged)
+  const bench = addRoving(scene, { object: markDynamic(damaged), target: damaged, setCorrupted() {} }, [
+    { at: [-0.55, 0, -0.4], turn: 0.1 },
+    { at: [-0.1, 0, -0.5], turn: 0 },
+    { at: [-0.95, 0, -2.1], turn: 0.3 },
+  ])
+  const swing = createSwing(library)
+  const swings = addRoving(scene, { object: swing.object, target: swing.target, setCorrupted() {} }, [
+    { at: [1.0, 0, -4.7], turn: -0.12 },
+    { at: [-0.3, 0, -5.4], turn: 0.1 },
+    { at: [-0.05, 0, -6.2], turn: 0.18 },
+  ])
+  place(scene, createBin(library), [3.2, 0, -2.2])
+  // すべり台
+  const slide = new Group()
+  const paint = library.material('paintedMetal', 0xc0862c, 0.2)
+  const steel = library.material('paintedMetal', 0x9aa0a4, 0.6)
+  for (const s of [-1, 1]) {
+    addRod(slide, [s * 0.28, 0, -0.5], [s * 0.28, 1.6, 0], 0.03, paint)
+    addRod(slide, [s * 0.28, 1.6, 0], [s * 0.28, 2.2, 0.1], 0.025, paint)
+    addRod(slide, [s * 0.28, 1.6, 0.5], [s * 0.28, 0, 0.5], 0.03, paint)
+    addRod(slide, [s * 0.3, 1.72, 0.5], [s * 0.3, 0.42, 2.7], 0.022, paint)
+  }
+  for (let i = 0; i < 6; i++) addRod(slide, [-0.28, 0.24 + i * 0.25, -0.43 + i * 0.078], [0.28, 0.24 + i * 0.25, -0.43 + i * 0.078], 0.018, steel)
+  addMesh(slide, worldBox(0.6, 0.05, 0.56), steel, [0, 1.6, 0.25])
+  addMesh(slide, sheet(8, 30, [0.6, 2.8], 1, (u, v) => [(u - 0.5) * 0.56, 1.62 - 1.28 * smooth(0, 1, v * 0.96 + 0.02) + 0.1 * Math.abs(u - 0.5) ** 2 * 4, 0.5 + v * 2.5]), new MeshStandardNodeMaterial({ color: 0x9a9ea2, roughness: 0.3, metalness: 0.6, side: DoubleSide }))
+  place(scene, slide, [-4.2, 0, -7.4], 0.7)
+  for (const [x, z, h, seed] of [[-3.4, -4.8, 7, 11], [4.4, -7, 8, 12], [-7.5, -11, 9, 13], [1.4, -11.6, 9, 14], [7.8, -12, 9, 15]] as const) place(scene, createBareTree(library, seed, h), [x, 0, z])
+  // 吹き寄せられた落ち葉
+  const leaf = brush(0.85)
+  const random = createRandom(441)
+  const litter = new Group()
+  for (let i = 0; i < 420; i++) leaf(litter, new PlaneGeometry(0.05 + random() * 0.04, 0.04 + random() * 0.03).rotateX(-Math.PI / 2), [0x8a5a2c, 0x7a4420, 0x9a7434][i % 3], [(random() - 0.5) * 11, 0.008 + random() * 0.01, 1.4 - random() * 9], [(random() - 0.5) * 0.4, random() * 3, (random() - 0.5) * 0.4])
+  scene.add(litter)
+  place(scene, createParkFence(library, 44), [0, 0, -13.5])
+  place(scene, createTreeLine(442, 70), [0, 0, -27])
+  for (let i = 0; i < 5; i++) place(scene, createHouse(library, { width: 7.4, depth: 7, wall: [0xb8b0a0, 0xa4aab0, 0xb9a48e][i % 3], seed: 440 + i, litWindows: [1, 0, 2, 0, 1][i] }), [-17 + i * 8.6, 0, -20], -Math.PI / 2)
+
+  const officer = addInterview(scene, library, 'parkOfficer', [0.98, 0, -0.2], -0.24, [1.14, 1.2, 0.28], 0x4a5a48)
+  // 点検の記録を挟んだ板
+  const board = brush(0.7)
+  board(officer.held, roundedBox([0.23, 0.012, 0.32], 0.004), 0x6a4c30, [0, 0, 0.03], [0.5, 0, 0])
+  board(officer.held, worldBox(0.2, 0.004, 0.27), 0xb0ac9e, [0, 0.008, 0.035], [0.5, 0, 0])
+  board(officer.held, roundedBox([0.08, 0.016, 0.03], 0.004), 0x8a8e90, [0, 0.07, -0.09], [0.5, 0, 0])
+
+  const views: CameraSet = [
+    new FieldCamera(38, [1.9, 1.65, 4.6], [-0.15, 0.8, -2.2], 0.6),
+    new FieldCamera(36, [1.15, 0.8, 1.9], [0.15, 0.52, -0.5], 0.4),
+    new FieldCamera(40, [0.15, 1.42, 2.4], [0.2, 1.3, -0.5], 0.7),
+  ]
+  const refreshShadows = createShadowRefresh(scene)
+  let still = true
+  const field: FieldScene = {
+    scene,
+    view: views[0],
+    exposure: 1.05,
+    saturation: 1,
+    props: { emptySwing: swings.bounds },
+    update({ time, cut, effectSeconds, effect }) {
+      const { camera } = cut
+      field.view = views[camera]
+      field.view.update(time, cut.seconds)
+      bench.moveTo(camera)
+      swings.moveTo(camera)
+      officer.person.visible = camera === 2
+      officer.update(time, camera === 2)
+      // 風もないのに、誰かが漕ぐように揺れ幅が増えていく
+      const swinging = effect === 'emptySwing'
+      swing.setAngle(swinging ? Math.sin(effectSeconds * 2.3) * 0.62 * smooth(0, 5, effectSeconds) : 0)
+      refreshShadows(`${camera}`)
+      if (swinging || !still) sun.shadow.needsUpdate = true
+      still = !swinging
+    },
+    dispose() {},
+  }
+  return field
+}
+
+/** NRM-23・ANM-67: 迷い猫の飼い主の家。猫が出ていった窓・掲示板の貼り紙・飼い主への取材をつなぐ。左に写真の札が重なるので、見せたい物は右へ寄せる。 */
+export function createCatSearch(library: SurfaceLibrary): FieldScene {
+  const scene = baseScene(0xa8b2ba, 0.012)
+  addSky(scene, 0x4c7cb4, 0x9cb8cc, 0.95).set({ day: 1 })
+  scene.add(new HemisphereLight(0xc4d2e6, 0x7c7058, 1.9))
+  addSun(scene, 0xffe4bc, 2.8, [-7, 8, 9], [1, 0.6, -1.6], 6.5)
+  addMesh(scene, worldBox(60, 0.2, 40, 3.2), library.material('soil', 0xa89c7c), [0, -0.1, 0]).castShadow = false
+  addMesh(scene, createGrassTufts(Array.from({ length: 70 }, (_, i): Vec3 => [-4 + ((i * 7.3) % 12), 0, -1.7 + ((i * 3.1) % 4.4)]), 16, 0.13, 450), new MeshStandardNodeMaterial({ color: 0x6c7a44, roughness: 0.9, side: DoubleSide }))
+  const home = createCatHome(library)
+  scene.add(home.object)
+
+  // 掲示板のある、建物の入り口側。庭とは離して置く
+  const corner = new Group()
+  place(corner, createCatBoard(library), [9.35, 0, 6])
+  addMesh(corner, worldBox(14, 0.04, 9, 1.5), library.material('paving', 0x9c988e), [10, 0.0, 6])
+  addMesh(corner, worldBox(14, 6, 0.3, 2.4), library.material('plaster', 0xb0a894), [11.5, 3, 1.6])
+  addMesh(corner, worldBox(1.6, 2.3, 0.1), new MeshStandardNodeMaterial({ color: 0x26302f, roughness: 0.14 }), [8.1, 1.15, 1.78])
+  for (const x of [7.26, 8.1, 8.94]) addMesh(corner, worldBox(0.07, 2.36, 0.14), library.material('paintedMetal', 0x8e9496, 0.5), [x, 1.18, 1.8])
+  addMesh(corner, worldBox(2.6, 0.16, 1.2, 1.5), library.material('concrete', 0x9a968c), [8.1, 2.6, 2.2])
+  for (const [x, tint] of [[10.6, 0x8a2f2f], [11.2, 0x2f5a8a], [11.8, 0x5a6a50]] as const) place(corner, createBicycle(library, tint), [x, 0, 3.2], 1.4)
+  for (const [x, h] of [[9.6, 0.7], [6.8, 0.85]] as const) place(corner, createPlanter(library, h), [x, 0, 2.6])
+  mergeStatic(corner)
+  scene.add(markDynamic(corner))
+
+  const owner = addInterview(scene, library, 'catOwner', [1.62, 0, 0.35], -0.3, [1.76, 1.2, 0.86], 0x6a5a7a)
+  // 猫のおもちゃと、替えの赤い首輪
+  const toy = brush(0.7)
+  toy(owner.held, new TorusGeometry(0.055, 0.007, 8, 40), 0xa82420, [0, 0.03, 0.05], [1.1, 0.2, 0])
+  brush(0.3, 0.7)(owner.held, new SphereGeometry(0.013, 14, 10), 0xc0983c, [0.0, -0.005, 0.1])
+
+  const views: CameraSet = [
+    new FieldCamera(41, [-0.5, 1.5, 4], [0.32, 1.08, -2.4], 0.5),
+    new FieldCamera(42, [8.45, 1.5, 8.7], [8.95, 1.38, 6], 0.4),
+    new FieldCamera(41, [0.95, 1.42, 3], [1.1, 1.3, 0.3], 0.7),
+  ]
+  const refreshShadows = createShadowRefresh(scene)
+  const field: FieldScene = {
+    scene,
+    view: views[0],
+    exposure: 1.05,
+    saturation: 1,
+    update({ time, cut }) {
+      const { camera } = cut
+      field.view = views[camera]
+      field.view.update(time, cut.seconds)
+      home.update(time)
+      corner.visible = camera === 1
+      owner.person.visible = camera === 2
+      owner.update(time, camera === 2)
       refreshShadows(`${camera}`)
     },
     dispose() {},

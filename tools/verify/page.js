@@ -202,7 +202,7 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
           await nextFrame()
           draw(view(i))
         }
-        if (globalThis.__pipelines > start) log(`  ${name} で +${globalThis.__pipelines - start}`)
+        if (globalThis.__pipelines > start) log(`  ${name} で +${globalThis.__pipelines - start}（${globalThis.__pipelineNames.slice(start - globalThis.__pipelines).join(' ')}）`)
       }
       for (const news of ALL_NEWS) for (const presented of [true, false]) for (const t of [2, 9, 14, 20, 26, 33]) await seen(`${news.id} ${t}秒`, 1, () => viewOf(newsSlot(news, null, presented), t))
       for (const anomaly of ANOMALIES) {

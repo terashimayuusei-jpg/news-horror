@@ -188,7 +188,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     difficulty: 'easy',
     target: 'video',
     effect: 'mushroomCloud',
-    fits: at('cityNight'),
+    fits: at('warehouse'),
     outcome: {
       kind: 'world',
       omen: 'flash',
@@ -713,7 +713,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     target: 'video',
     effect: 'emptySwing',
     prop: true,
-    fits: at('park'),
+    fits: at('benchPark'),
     outcome: {
       kind: 'player_erode',
       message: '耳元で、小さな子どもが囁いた。……ついて来たらしい。',

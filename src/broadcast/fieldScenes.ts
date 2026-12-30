@@ -72,7 +72,7 @@ import {
 } from './models/street.ts'
 import { createMoon } from './models/moon.ts'
 import type { SceneId, ShotId } from './newsFeed.ts'
-import { createAquariumScene, createBackyard, createBalloonFestival, createBonusScene, createCabbageFarm, createCapybaraScene, createClinicScene, createClockShopScene, createCorridor, createExchange, createFuelStation, createGymnasiumScene, createHighland, createJizoRoadScene, createKeyShopScene, createKitchenScene, createLastRunScene, createLibraryHall, createLivingRoomScene, createLotteryHall, createMemorialScene, createOldBridgeScene, createOldTunnelScene, createPileupScene, createPostOfficeScene, createRoadworkScene, createRooftopScene, createSaleFloor, createSkewerBar, createSkyDeckScene, createSnowPassScene, createStarDome, createWashroomScene, createWaterside, createYearMarketScene } from './reportScenes.ts'
+import { createAquariumScene, createBackyard, createBalloonFestival, createBenchPark, createBonusScene, createCabbageFarm, createCapybaraScene, createCatSearch, createClinicScene, createClockShopScene, createCorridor, createExchange, createFuelStation, createGymnasiumScene, createHighland, createJizoRoadScene, createKeyShopScene, createKitchenScene, createLastRunScene, createLibraryHall, createLivingRoomScene, createLotteryHall, createMemorialScene, createOldBridgeScene, createOldTunnelScene, createPileupScene, createPostOfficeScene, createRoadworkScene, createRooftopScene, createSaleFloor, createSkewerBar, createSkyDeckScene, createSnowPassScene, createStarDome, createWarehouseFire, createWashroomScene, createWaterside, createYearMarketScene } from './reportScenes.ts'
 import { clockSeconds } from './tvCanvas.ts'
 
 /** 蛍光灯の寿命のような、不規則なちらつき。 */
@@ -867,6 +867,9 @@ const FACTORIES: Readonly<Record<SceneId, (resources: FieldResources) => FieldSc
   bonusSeason: ({ library }) => createBonusScene(library),
   capybaraYard: ({ library }) => createCapybaraScene(library),
   memorialSite: ({ library }) => createMemorialScene(library),
+  warehouse: ({ library }) => createWarehouseFire(library),
+  benchPark: ({ library }) => createBenchPark(library),
+  catHome: ({ library }) => createCatSearch(library),
   balloonField: ({ library }) => createBalloonFestival(library),
 }
 

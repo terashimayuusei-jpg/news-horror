@@ -42,6 +42,9 @@ export type SceneId =
   | 'bonusSeason'
   | 'capybaraYard'
   | 'memorialSite'
+  | 'warehouse'
+  | 'benchPark'
+  | 'catHome'
 
 /**
  * 同じ現場を別の構図・別の題材で撮る指定。
@@ -122,6 +125,7 @@ export type InsertId =
   | 'crabPot'
   | 'paySlip'
   | 'babyScale'
+  | 'catCorner'
   | 'zooGate'
   | 'roadBoard'
   | 'flowers'
@@ -305,9 +309,11 @@ export const NEWS: readonly NewsContent[] = [
       '倉庫では、暖房器具の近くに荷物が置かれていたということです。',
       '消防は、燃えやすい物を暖房器具から離すよう呼びかけています。',
     ],
-    scene: 'cityNight',
-    caption: { kind: 'live', place: '南区 倉庫街付近' },
-    inserts: ['cartons', 'heater'],
+    scene: 'warehouse',
+    caption: { kind: 'report', place: '南区 倉庫街（今夜）' },
+    inserts: ['cartons'],
+    // 倉庫の荷物 → 運び出された荷物 → 焦げた現場 → 消防車の停まる通り → 焦げた現場 → 運び出された荷物
+    cuts: ['insert', 2, 1, 0, 1, 2],
   },
   {
     id: 'NWS-03',
@@ -437,11 +443,14 @@ export const NEWS: readonly NewsContent[] = [
       '区によりますと、設置から20年がたち、木が傷んでいたということです。',
       'けがをした人はなく、ほかの遊具などに異常はありません。',
       '区は、壊れたベンチを使わないよう張り紙で知らせています。',
-      '修理は、来週中に終わる予定だということです。',
+      '区の担当者は「来週中に直します。少しお待ちください」と話します。',
     ],
-    scene: 'park',
-    caption: { kind: 'live', place: '東区 中央公園' },
-    inserts: ['wardOffice', 'lumber'],
+    scene: 'benchPark',
+    caption: { kind: 'report', place: '東区 中央公園（夕方）' },
+    inserts: ['lumber'],
+    // 修理に使う板 → 折れた座面 → 公園の全景 → 折れた座面 → 公園の全景 → 区の担当者の話
+    cuts: ['insert', 1, 0, 1, 0, 2],
+    speaker: { camera: 2, role: '東区 公園緑地課', name: '野村 健さん（39）' },
   },
   {
     id: 'NWS-17',
@@ -669,11 +678,13 @@ export const NEWS: readonly NewsContent[] = [
       '似た猫を見かけたら、追いかけずに市の窓口へ連絡してください。',
       '飼い主は「家族みんなで帰りを待っています」と話しています。',
     ],
-    scene: 'residential',
-    shot: 'apartment',
-    caption: { kind: 'file', place: '市内 集合住宅' },
+    scene: 'catHome',
+    caption: { kind: 'report', place: '市内 飼い主の自宅' },
     photo: { title: 'さがしています', notes: 'ミケ　メス 3歳　赤い首輪に鈴' },
-    inserts: ['windowLock', 'cityHall'],
+    inserts: ['catCorner'],
+    // 猫の寝床 → 掲示板の貼り紙 → 開いていた窓 → 飼い主の話 → 貼り紙 → 飼い主の話
+    cuts: ['insert', 1, 0, 2, 1, 2],
+    speaker: { camera: 2, role: '飼い主', name: '小林 拓さん（42）' },
   },
   {
     id: 'NRM-24',
@@ -1005,7 +1016,7 @@ export const isShort = ({ body }: NewsContent): boolean => body.length <= 3
 
 /** 専用の絵をまだ作っていないニュース。作ったら、inserts の先頭に置いて、ここから消す（CLAUDE.md §9 の 7-5b）。 */
 const PENDING_PICTURES: ReadonlySet<string> = new Set([
-  'NRM-01', 'NRM-23', 'NWS-15',
+  'NRM-01',
 ])
 
 /** DEV 専用: 専用の絵（inserts の先頭）が、ほかのニュースと重なっていたら止める。 */

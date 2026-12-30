@@ -6,15 +6,15 @@ import { brush } from './props.ts'
 
 const JP_FONT = '"Noto Sans JP", "BIZ UDPGothic", "Yu Gothic", sans-serif'
 
-/** 燃焼筒が赤く灼ける、丸い石油ストーブ。原点は床。 */
-export function createStove(): Group {
+/** 燃焼筒が赤く灼ける、丸い石油ストーブ。原点は床。lit を false にすると、火の消えた、煤けた姿になる。 */
+export function createStove(lit = true): Group {
   const object = new Group()
   const enamel = brush(0.32)
   const steel = brush(0.35, 0.6)
-  enamel(object, turned([[0, 0.02], [0.3, 0.02], [0.31, 0.035], [0.305, 0.055], [0.285, 0.07], [0.28, 0.2], [0.265, 0.232], [0.2, 0.245], [0.17, 0.235]], 56), (_, y) => new Color(y < 0.06 ? 0x3a3c3e : 0xe2dccb))
+  enamel(object, turned([[0, 0.02], [0.3, 0.02], [0.31, 0.035], [0.305, 0.055], [0.285, 0.07], [0.28, 0.2], [0.265, 0.232], [0.2, 0.245], [0.17, 0.235]], 56), (_, y) => new Color(y < 0.06 ? 0x3a3c3e : lit ? 0xe2dccb : 0x5c564c))
   steel(object, turned([[0.165, 0.235], [0.16, 0.255], [0.13, 0.262], [0.13, 0.28]], 48), 0x4a4d50)
   // 赤く灼けた燃焼筒。細かい穴の開いた金網で、上ほど明るい
-  const mesh = glow(0xffffff, 1.15, createPicture(512, 256, 6, (ctx, w, h) => {
+  const mesh = !lit ? new MeshStandardNodeMaterial({ color: 0x17130f, roughness: 0.9 }) : glow(0xffffff, 1.15, createPicture(512, 256, 6, (ctx, w, h) => {
     const heat = ctx.createLinearGradient(0, h, 0, 0)
     heat.addColorStop(0, '#5a1206')
     heat.addColorStop(0.3, '#c23c0c')
@@ -29,7 +29,7 @@ export function createStove(): Group {
   addMesh(object, new CylinderGeometry(0.112, 0.112, 0.25, 40, 1, true), mesh, [0, 0.4, 0]).castShadow = false
   steel(object, turned([[0.118, 0.52], [0.118, 0.535], [0.06, 0.548], [0, 0.55]], 40), 0x6a4a3a)
   // 天板と、やかんを置く輪
-  enamel(object, turned([[0, 0.592], [0.2, 0.592], [0.212, 0.6], [0.212, 0.612], [0.2, 0.618], [0, 0.614]], 56), 0xd8d2c2)
+  enamel(object, turned([[0, 0.592], [0.2, 0.592], [0.212, 0.6], [0.212, 0.612], [0.2, 0.618], [0, 0.614]], 56), lit ? 0xd8d2c2 : 0x3c3832)
   for (const r of [0.07, 0.13]) steel(object, new TorusGeometry(r, 0.003, 6, 40), 0x8a8c8e, [0, 0.617, 0], [Math.PI / 2, 0, 0])
   // 囲いの網。前は開き戸で、取っ手が付く
   for (let i = 0; i < 24; i++) {

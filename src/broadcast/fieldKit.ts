@@ -49,7 +49,7 @@ export interface Sky {
 }
 
 /** 街明かりで下側が染まった、雲のある夜空。 */
-export function addSky(scene: Scene, zenith: number, horizon: number, cloud: number): Sky {
+export function addSky(scene: Object3D, zenith: number, horizon: number, cloud: number): Sky {
   const day = uniform(0)
   const stars = uniform(0)
   const blaze = uniform(0)

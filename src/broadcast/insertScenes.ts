@@ -39,6 +39,7 @@ import { cardFace, cardMaterial, POSTCARD } from './models/postOffice.ts'
 import { createCrab } from './models/yearMarket.ts'
 import { createKeyBlank } from './models/keyShop.ts'
 import { createStove } from './models/livingRoom.ts'
+import { createCatBowls } from './models/lostCat.ts'
 import { createBareTree, createCapybaras, createGrassTufts, growFur } from './models/park.ts'
 import { createSkewerGrill, createSmoke } from './models/grillBar.ts'
 import { addFaucet } from './models/plumbing.ts'
@@ -5212,6 +5213,72 @@ function createBabyScale(library: SurfaceLibrary): InsertSet {
   }
 }
 
+/** 飼い主の部屋に残った、迷い猫の寝床。替えの首輪と器・おもちゃが置いてある。 */
+function createCatCorner(library: SurfaceLibrary): InsertSet {
+  const object = new Group()
+  addMesh(object, worldBox(6, 0.1, 4, 1), library.material('wood', 0xa8845c), [0, -0.05, 0])
+  addMesh(object, worldBox(6, 3, 0.1, 2.4), library.material('interior', 0xa89c88), [0, 1.5, -1.1])
+  addMesh(object, worldBox(6, 0.09, 0.03, 0.9), library.material('wood', 0x7c5c3c), [0, 0.045, -1.035])
+  const [matte, gloss, steel] = [brush(0.9), brush(0.4), brush(0.3, 0.7)]
+  // 丸い寝床。ふちの詰め物と、くぼんだ敷布
+  const cloth = library.material('cloth', 0x8a7f94)
+  const lining = library.material('cloth', 0xb4aa94)
+  const relief = createRelief(451)
+  const rim = sheet(64, 16, [1.6, 0.5], 1, (u, v) => {
+    const [a, b] = [u * Math.PI * 2, v * Math.PI * 2]
+    const low = 1 - 0.42 * Math.exp(-((Math.sin((a - Math.PI / 2) / 2) * 2.2) ** 2))
+    const [r, tube] = [0.3, (0.088 + 0.006 * relief(a * 3, b * 1.4)) * (0.92 + 0.08 * Math.cos(a * 12)) * (0.72 + 0.28 * low)]
+    return [Math.cos(a) * (r + tube * Math.cos(b)), 0.088 * low + tube * Math.sin(b) * low, Math.sin(a) * (r + tube * Math.cos(b))]
+  })
+  addMesh(object, rim, cloth, [-0.1, 0.012, -0.28])
+  addMesh(object, sheet(40, 40, [0.6, 0.6], 1, (u, v) => {
+    const [x, z] = [(u - 0.5) * 0.62, (0.5 - v) * 0.62]
+    const r = Math.min(Math.hypot(x, z), 0.29) / 0.29
+    const k = Math.hypot(x, z) > 0.29 ? 0.29 / Math.hypot(x, z) : 1
+    return [x * k, 0.045 + 0.05 * r ** 2.4 + 0.006 * relief(x * 9, z * 9), z * k]
+  }), lining, [-0.1, 0.012, -0.28])
+  // 赤い首輪と鈴。寝床の前に置いてある
+  const collar = pipe(Array.from({ length: 41 }, (_, i): Vec3 => {
+    const a = (i / 40) * Math.PI * 2
+    return [Math.cos(a) * 0.052, 0.007 + 0.002 * Math.sin(a * 3), Math.sin(a) * 0.046]
+  }), 0.0052, 80, 8)
+  matte(object, collar, 0xa01f1c, [0.32, 0.002, 0.13])
+  steel(object, new SphereGeometry(0.0125, 20, 14), 0xb8923c, [0.32, 0.013, 0.187])
+  steel(object, new TorusGeometry(0.0128, 0.0014, 6, 24).rotateX(Math.PI / 2), 0x8a6a28, [0.32, 0.013, 0.187])
+  steel(object, roundedBox([0.017, 0.012, 0.006], 0.002), 0xa8acae, [0.32, 0.009, 0.083])
+  const bowls = createCatBowls()
+  bowls.position.set(0.52, 0, -0.42)
+  bowls.rotation.y = -0.25
+  object.add(bowls)
+  // 棒の先に羽根の付いたおもちゃ・毛糸の玉・小さなねずみ
+  matte(object, pipe([[-0.62, 0.012, 0.24], [-0.4, 0.014, 0.12], [-0.2, 0.012, 0.16]], 0.004, 24, 8), 0x4c6c8a)
+  for (let i = 0; i < 9; i++) matte(object, sheet(4, 12, [1, 1], 1, (u, v) => [(u - 0.5) * 0.02 * Math.sin(Math.PI * v), 0.003 + 0.022 * v * ((i % 3) / 2), v * 0.1]), [0xa8743a, 0x5c4430, 0xb4a888][i % 3], [-0.2, 0.011, 0.16], [0, 1 + i * 0.13, 0])
+  const yarn = 0x7c8c4c
+  matte(object, new SphereGeometry(0.043, 24, 18), 0x64743c, [-0.52, 0.045, -0.02])
+  for (let i = 0; i < 26; i++) matte(object, new TorusGeometry(0.0432, 0.0024, 5, 40), i % 2 ? yarn : 0x8c9c58, [-0.52, 0.045, -0.02], [i * 1.1, i * 0.7, i * 1.9])
+  matte(object, pipe([[-0.5, 0.004, 0.018], [-0.42, 0.003, 0.06], [-0.44, 0.003, 0.14], [-0.34, 0.003, 0.2]], 0.0024, 40, 6), yarn)
+  matte(object, new SphereGeometry(0.03, 20, 14).scale(0.72, 0.66, 1.25), 0x84807a, [0.12, 0.02, 0.27], [0, 0.9, 0])
+  for (const s of [-1, 1]) matte(object, new SphereGeometry(0.0085, 12, 8).scale(1, 1, 0.4), 0xa07c78, [0.12 + s * 0.012 + 0.015, 0.04, 0.27 + 0.014 - s * 0.012], [0, 0.9, 0])
+  matte(object, pipe([[0.09, 0.012, 0.245], [0.055, 0.004, 0.23], [0.04, 0.004, 0.19], [0.01, 0.004, 0.2]], 0.0022, 24, 6), 0x5c4c48)
+  // 爪とぎと、餌の缶
+  const post = library.material('cloth', 0xa8926c)
+  addMesh(object, roundedBox([0.36, 0.035, 0.36], 0.01), library.material('wood', 0x9c7c58), [-0.86, 0.018, -0.62])
+  addMesh(object, new CylinderGeometry(0.05, 0.05, 0.56, 28), post, [-0.86, 0.31, -0.62])
+  for (let i = 0; i < 24; i++) matte(object, new TorusGeometry(0.0506, 0.0048, 5, 28).rotateX(Math.PI / 2), 0x9c865c, [-0.86, 0.05 + i * 0.0225, -0.62])
+  addMesh(object, roundedBox([0.24, 0.03, 0.24], 0.01), cloth, [-0.86, 0.6, -0.62])
+  for (const [i, [x, z]] of ([[0.8, -0.7], [0.9, -0.66], [0.85, -0.68]] as const).entries()) {
+    const y = i === 2 ? 0.072 : 0.036
+    gloss(object, new CylinderGeometry(0.044, 0.044, 0.068, 30), [0x4c7490, 0x9a6a3c, 0x4c7490][i], [x, y, z])
+    steel(object, new CylinderGeometry(0.0452, 0.0452, 0.006, 30), 0xa8acae, [x, y + 0.034, z])
+  }
+  return {
+    place: 'ミケの寝床と 替えの首輪',
+    object,
+    views: [new FieldCamera(30, [0.72, 0.86, 1.62], [0.1, 0.08, -0.12], 0.22), new FieldCamera(24, [0.62, 0.5, 0.92], [0.22, 0.04, 0.02], 0.12, 0.1)],
+    lighting: { key: { at: [-1.5, 1.9, 1.2], to: [0, 0, -0.2], intensity: 11, tint: 0xffecd0, angle: 0.62 }, fill: { at: [1.5, 1, 1], intensity: 1, tint: 0xd8e4ff }, sky: 1, backdrop: 0x15120e },
+  }
+}
+
 const FACTORIES: Readonly<Record<InsertId, (library: SurfaceLibrary) => InsertSet>> = {
   goods: createGoods,
   sale: createSale,
@@ -5251,6 +5318,7 @@ const FACTORIES: Readonly<Record<InsertId, (library: SurfaceLibrary) => InsertSe
   crabPot: createCrabPot,
   paySlip: createPaySlip,
   babyScale: createBabyScale,
+  catCorner: createCatCorner,
   observatory: createObservatory,
   ledTubes: createLedTubes,
   waterMeter: createWaterMeter,
