@@ -262,7 +262,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     difficulty: 'medium',
     target: 'video',
     effect: 'frozenCrowd',
-    fits: at('shoppingStreet'),
+    fits: at('yearMarket'),
     outcome: {
       kind: 'player_erode',
       message: '玄関のドアが、少し開いている。誰かが立っている。',
@@ -275,7 +275,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     difficulty: 'hard',
     target: 'video',
     effect: 'midnightSun',
-    fits: at('shoppingStreet'),
+    fits: at('skyDeck'),
     outcome: {
       kind: 'world',
       omen: 'daylight',
@@ -626,7 +626,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     target: 'video',
     effect: 'bannerText',
     prop: true,
-    fits: at('shoppingStreet'),
+    fits: at('yearMarket'),
     outcome: {
       kind: 'world',
       omen: 'procession',
@@ -657,7 +657,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     target: 'video',
     effect: 'blackPostBox',
     prop: true,
-    fits: at('shoppingStreet'),
+    fits: at('postOffice'),
     outcome: {
       kind: 'player_erode',
       message: '天井から、水が落ちてくる。ポストから溢れていたのと同じ、黒い水だ。',
@@ -820,7 +820,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     target: 'video',
     effect: 'crowdedWindows',
     prop: true,
-    fits: at('office'),
+    fits: at('skyDeck'),
     outcome: {
       kind: 'world',
       omen: 'crowded',
@@ -837,7 +837,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     target: 'video',
     effect: 'giant',
     prop: true,
-    fits: at('office'),
+    fits: at('skyDeck'),
     outcome: {
       kind: 'world',
       omen: 'quake',
@@ -958,7 +958,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     target: 'video',
     effect: 'grinningBalloon',
     prop: true,
-    fits: at('cityNight'),
+    fits: at('balloonField'),
     outcome: {
       kind: 'world',
       omen: 'laughter',

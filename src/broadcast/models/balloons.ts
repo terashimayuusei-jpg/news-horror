@@ -1,0 +1,283 @@
+import { type BufferGeometry, ConeGeometry, CylinderGeometry, Group, MeshStandardNodeMaterial, SphereGeometry, type Texture } from 'three/webgpu'
+import { materialEmissive, mix, normalView, smoothstep } from 'three/tsl'
+import { pipe, roundedBox, turned } from '../../scene/shapes.ts'
+import { addMesh, glow, markDynamic, mergeStatic, sampleRings, type SurfaceLibrary, type Vec3, worldBox } from '../kit.ts'
+import { createPicture, createRandom, type Ctx } from '../textures.ts'
+import { brush } from './props.ts'
+import { addRod } from './street.ts'
+
+/** 熱気球の寸法（m）。mouth は袋の口の高さ、top は頂の高さ、radius はいちばん太い所の半径 */
+export const BALLOON = { mouth: 3.4, top: 19, radius: 7.4 } as const
+
+/** 袋の輪郭（半径, 高さ）。下が絞られた、しずくを逆さにした形 */
+const OUTLINE: readonly (readonly [number, number])[] = [[0.95, 3.4], [2.1, 4.7], [3.9, 6.9], [5.7, 9.2], [7, 11.6], [7.4, 13.6], [6.9, 15.7], [5.3, 17.5], [2.9, 18.6], [0.02, 19]]
+
+const GORES = 20
+
+/** 縫い合わせた布の袋。1枚ごとに、外へ少し膨らむ。絵は、中央が正面（+Z）になる */
+function createEnvelope(detail: number): BufferGeometry {
+  const rows = 9 * detail
+  const rings = OUTLINE.map(([r, y]) => ({ center: [0, y, 0] as Vec3, rx: r, rz: r }))
+  const profile = Array.from({ length: rows + 1 }, (_, i) => {
+    const { center, rx } = sampleRings(rings, i / rows)
+    return [Math.max(rx, 0.01), center[1]] as const
+  })
+  const geometry = turned(profile, GORES * 4)
+  const position = geometry.getAttribute('position')
+  const uv = geometry.getAttribute('uv')
+  const { mouth, top } = BALLOON
+  for (let i = 0; i < position.count; i++) {
+    const [x, y, z] = [position.getX(i), position.getY(i), position.getZ(i)]
+    const a = Math.atan2(x, z)
+    const swell = 1 + 0.028 * Math.abs(Math.sin((a * GORES) / 2))
+    position.setXYZ(i, x * swell, y, z * swell)
+    uv.setY(i, (y - mouth) / (top - mouth))
+  }
+  // 絵の中央を正面へ回す。端は、背の継ぎ目に来る
+  const across = GORES * 4 + 1
+  for (let i = 0; i < uv.count; i++) {
+    const column = Math.floor(i / profile.length)
+    uv.setX(i, column / (across - 1) + 0.5)
+  }
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+/** 袋の布の絵。tones は縦の布の色、band は横の帯 */
+function paintCloth(ctx: Ctx, w: number, h: number, tones: readonly string[], band: string | null): void {
+  for (let i = 0; i < GORES; i++) {
+    const x = (i * w) / GORES
+    ctx.fillStyle = tones[i % tones.length]
+    ctx.fillRect(x, 0, w / GORES + 1, h)
+  }
+  if (band) {
+    ctx.fillStyle = band
+    ctx.fillRect(0, h * 0.2, w, h * 0.05)
+    ctx.fillRect(0, h * 0.62, w, h * 0.09)
+  }
+  for (let i = 0; i < GORES; i++) {
+    const x = (i * w) / GORES
+    const seam = ctx.createLinearGradient(x, 0, x + w / GORES, 0)
+    seam.addColorStop(0, 'rgba(30, 14, 0, 0.5)')
+    seam.addColorStop(0.07, 'rgba(30, 14, 0, 0.1)')
+    seam.addColorStop(0.5, 'rgba(255, 240, 200, 0.08)')
+    seam.addColorStop(0.93, 'rgba(30, 14, 0, 0.1)')
+    seam.addColorStop(1, 'rgba(30, 14, 0, 0.5)')
+    ctx.fillStyle = seam
+    ctx.fillRect(x, 0, w / GORES + 1, h)
+  }
+  // 横に渡した縫い目と、口の周りの焦げにくい布
+  ctx.fillStyle = 'rgba(30, 14, 0, 0.22)'
+  for (let i = 1; i < 14; i++) ctx.fillRect(0, (i / 14) * h, w, 2)
+  ctx.fillStyle = 'rgba(40, 34, 30, 0.75)'
+  ctx.fillRect(0, h * 0.94, w, h * 0.06)
+}
+
+/** 顔。正常なら、にこやかな目と口。corrupted なら、目が見開き、口が耳元まで裂けて歯が並ぶ（ANM-53） */
+function paintFace(ctx: Ctx, w: number, h: number, corrupted: boolean): void {
+  ctx.save()
+  ctx.translate(w / 2, h * 0.41)
+  // 布は横に約46m、縦に約21m（輪郭に沿った長さ）あるので、絵の縦横を実寸に合わせる
+  ctx.scale(w / 2048, (h / 1024) * 1.08)
+  const ink = '#120904'
+  ctx.fillStyle = ink
+  ctx.strokeStyle = ink
+  ctx.lineCap = 'round'
+  const oval = (x: number, y: number, rx: number, ry: number): void => {
+    ctx.beginPath()
+    ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  if (!corrupted) {
+    for (const s of [-1, 1]) oval(s * 122, -96, 36, 62)
+    ctx.fillStyle = 'rgba(214, 92, 40, 0.55)'
+    for (const s of [-1, 1]) oval(s * 238, 44, 52, 36)
+    ctx.lineWidth = 34
+    ctx.beginPath()
+    ctx.arc(0, 0, 178, Math.PI * 0.16, Math.PI * 0.84)
+    ctx.stroke()
+    ctx.restore()
+    return
+  }
+  for (const s of [-1, 1]) oval(s * 140, -116, 92, 118)
+  // 見開いた目の縁に、血の筋が走る
+  ctx.strokeStyle = '#4a0c06'
+  for (const s of [-1, 1]) {
+    for (let k = 0; k < 11; k++) {
+      const a = (k / 11) * Math.PI * 2 + 0.2
+      ctx.lineWidth = 4
+      ctx.beginPath()
+      ctx.moveTo(s * 140 + Math.cos(a) * 92, -116 + Math.sin(a) * 118)
+      ctx.quadraticCurveTo(s * 140 + Math.cos(a + 0.12) * 118, -116 + Math.sin(a + 0.12) * 142, s * 140 + Math.cos(a) * 136, -116 + Math.sin(a) * 166)
+      ctx.stroke()
+    }
+  }
+  ctx.fillStyle = '#fff6dc'
+  for (const s of [-1, 1]) oval(s * 130, -104, 17, 19)
+  const mouth = (): void => {
+    ctx.beginPath()
+    ctx.moveTo(-330, -8)
+    ctx.quadraticCurveTo(-180, 92, 0, 96)
+    ctx.quadraticCurveTo(180, 92, 330, -8)
+    ctx.quadraticCurveTo(236, 330, 0, 344)
+    ctx.quadraticCurveTo(-236, 330, -330, -8)
+  }
+  ctx.fillStyle = '#240202'
+  mouth()
+  ctx.fill()
+  ctx.save()
+  mouth()
+  ctx.clip()
+  // 根元が細く、先の揃わない歯
+  const random = createRandom(53)
+  for (const upper of [true, false]) {
+    for (let i = -9; i <= 9; i++) {
+      const x = i * 34
+      const edge = upper ? 92 - (i / 9) ** 2 * 84 : 342 - Math.abs(i / 9) ** 2.2 * 250
+      const long = (upper ? 88 : 78) * (0.8 + random() * 0.35) * (1 - Math.abs(i / 9) * 0.35)
+      const tip = edge + (upper ? long : -long)
+      ctx.fillStyle = ['#e6dcbc', '#dccfa8', '#eee6cc'][Math.floor(random() * 3)]
+      ctx.beginPath()
+      ctx.moveTo(x - 16, edge + (upper ? -26 : 26))
+      ctx.lineTo(x - 15, tip + (upper ? -14 : 14))
+      ctx.quadraticCurveTo(x, tip + (upper ? 5 : -5), x + 15, tip + (upper ? -14 : 14))
+      ctx.lineTo(x + 16, edge + (upper ? -26 : 26))
+      ctx.fill()
+    }
+  }
+  ctx.restore()
+  ctx.restore()
+}
+
+export interface HotAirBalloon {
+  object: Group
+  target: Group
+  setCorrupted(corrupted: boolean): void
+  /** バーナーの炎の強さ（0〜1）。袋も、内側から照らされる */
+  setFlame(level: number): void
+}
+
+export interface BalloonLook {
+  tones: readonly string[]
+  band: string | null
+  /** 顔を描くか */
+  smile?: boolean
+  basket: number
+}
+
+/** 袋の布。内側の炎に照らされて光り、縁へ向かって暗くなる。 */
+function clothMaterial(map: Texture): MeshStandardNodeMaterial {
+  const cloth = glow(0xffffff, 1, map)
+  cloth.roughness = 0.8
+  cloth.emissiveNode = materialEmissive.mul(mix(0.26, 1.02, smoothstep(0.04, 0.95, normalView.z)))
+  return cloth
+}
+
+/** 地上につないだ熱気球。正面は +Z、原点は籠の底の中央。 */
+export function createHotAirBalloon(library: SurfaceLibrary, { tones, band, smile = false, basket }: BalloonLook, detail = 3): HotAirBalloon {
+  const object = markDynamic(new Group())
+  const target = new Group()
+  const [wide, tall] = smile ? [2048, 1024] : [512, 256]
+  const paint = (corrupted: boolean): MeshStandardNodeMaterial =>
+    clothMaterial(createPicture(wide, tall, 355, (ctx, w, h) => {
+      paintCloth(ctx, w, h, tones, band)
+      if (smile) paintFace(ctx, w, h, corrupted)
+    }))
+  const shape = createEnvelope(detail)
+  const skins = smile ? [paint(false), paint(true)] : [paint(false)]
+  const envelopes = skins.map((skin, i) => {
+    const mesh = addMesh(target, i ? shape.clone() : shape, skin)
+    mesh.castShadow = false
+    mesh.visible = i === 0
+    return mesh
+  })
+
+  // 籠。縦に編んだ籐と、革の縁
+  const [matte, steel] = [brush(0.85), brush(0.35, 0.7)]
+  const rig = new Group()
+  const [w, h, d] = [1.5, 1.12, 1.15]
+  addMesh(rig, roundedBox([w, h, d], 0.05, 0.5), library.material('cardboard', basket), [0, h / 2, 0])
+  for (let i = 0; i < 11; i++) for (const z of [-d / 2, d / 2]) matte(rig, new CylinderGeometry(0.02, 0.02, h - 0.1, 5), 0x4a3018, [-w / 2 + 0.1 + i * 0.13, h / 2, z])
+  for (let i = 0; i < 8; i++) for (const x of [-w / 2, w / 2]) matte(rig, new CylinderGeometry(0.02, 0.02, h - 0.1, 5), 0x4a3018, [x, h / 2, -d / 2 + 0.12 + i * 0.13])
+  for (const y of [0.05, 0.42, 0.78]) matte(rig, roundedBox([w + 0.04, 0.05, d + 0.04], 0.02), 0x3a2616, [0, y, 0])
+  matte(rig, roundedBox([w + 0.1, 0.11, d + 0.1], 0.05), 0x2f2018, [0, h, 0])
+  // 支柱・燃焼器の枠・綱
+  const frame = 2.16
+  const rope = library.material('paintedMetal', 0x4a4640, 0.2)
+  for (const x of [-1, 1]) {
+    for (const z of [-1, 1]) {
+      const top: Vec3 = [x * 0.42, frame, z * 0.32]
+      matte(rig, pipe([[x * (w / 2 - 0.08), h, z * (d / 2 - 0.08)], top], 0.03, 2, 8), 0x2a2c30)
+      addRod(rig, top, [x * 0.68, BALLOON.mouth + 0.1, z * 0.68], 0.012, rope, 4)
+      addRod(rig, top, [x * 0.2, BALLOON.mouth + 0.05, z * 0.93], 0.012, rope, 4)
+    }
+  }
+  steel(rig, roundedBox([0.92, 0.05, 0.05], 0.015), 0x7c8284, [0, frame, -0.32])
+  steel(rig, roundedBox([0.92, 0.05, 0.05], 0.015), 0x7c8284, [0, frame, 0.32])
+  for (const x of [-1, 1]) {
+    steel(rig, roundedBox([0.05, 0.05, 0.68], 0.015), 0x7c8284, [x * 0.44, frame, 0])
+    // 二連の燃焼器。巻いた管の中で、燃料が気化する
+    for (let k = 0; k < 6; k++) steel(rig, pipe(Array.from({ length: 16 }, (_, i): Vec3 => [x * 0.18 + Math.cos((i / 16) * Math.PI * 2) * 0.12, frame + 0.02 + k * 0.045, Math.sin((i / 16) * Math.PI * 2) * 0.12]), 0.012, 28, 5, true), 0x8c8476)
+    steel(rig, new CylinderGeometry(0.075, 0.09, 0.16, 16), 0x5a5e60, [x * 0.18, frame - 0.06, 0])
+  }
+  mergeStatic(rig)
+  target.add(rig)
+
+  const flameMaterial = glow(0xffa030, 2.4)
+  const core = glow(0xffe6a8, 3.6)
+  const flames = [-1, 1].map((x) => {
+    const flame = markDynamic(new Group())
+    flame.position.set(x * 0.18, frame + 0.26, 0)
+    for (const [r, tall2, material] of [[0.13, 1.5, flameMaterial], [0.07, 0.9, core]] as const) {
+      const cone = addMesh(flame, new ConeGeometry(r, tall2, 14, 4, true).translate(0, tall2 / 2, 0), material)
+      cone.castShadow = false
+      cone.receiveShadow = false
+    }
+    target.add(flame)
+    return flame
+  })
+  object.add(target)
+  return {
+    object,
+    target,
+    setCorrupted(corrupted) {
+      envelopes[0].visible = !(corrupted && smile)
+      if (smile) envelopes[1].visible = corrupted
+    },
+    setFlame(level) {
+      for (const [i, flame] of flames.entries()) flame.scale.set(0.5 + level * 0.6, Math.max(level, 0.02) * (1 + 0.12 * Math.sin(level * 60 + i)), 0.5 + level * 0.6)
+      for (const skin of skins) skin.emissiveIntensity = 0.24 + level * 0.62
+    },
+  }
+}
+
+/** 気球を地面へつなぐ綱と、砂袋 */
+export function addTethers(parent: Group, library: SurfaceLibrary, [x, y, z]: Vec3, reach: number): void {
+  const rope = library.material('cloth', 0x9a927c)
+  const matte = brush(0.9)
+  for (const [dx, dz] of [[-1, 0.55], [1, 0.55], [0.35, -1]] as const) {
+    addRod(parent, [x + dx * 0.5, y + 0.9, z + dz * 0.4], [x + dx * reach, 0.05, z + dz * reach], 0.014, rope, 5)
+    matte(parent, new SphereGeometry(0.2, 12, 8).scale(1, 0.55, 0.8), 0x5c5444, [x + dx * reach, 0.1, z + dz * reach])
+  }
+}
+
+/** 袋に風を送る、大きな送風機。正面は +Z、原点は足元。 */
+export function createInflator(library: SurfaceLibrary): Group {
+  const object = new Group()
+  const [matte, steel] = [brush(0.6), brush(0.35, 0.7)]
+  const red = library.material('paintedMetal', 0xa8301f, 0.3)
+  addMesh(object, turned([[0.52, -0.12], [0.55, -0.1], [0.55, 0.1], [0.52, 0.12], [0.5, 0.1], [0.5, -0.1], [0.52, -0.12]], 40).rotateX(Math.PI / 2), red, [0, 0.72, 0])
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2
+    matte(object, worldBox(0.13, 0.44, 0.012), 0x2a2c30, [Math.sin(a) * 0.25, 0.72 + Math.cos(a) * 0.25, 0], [0.4, 0, -a])
+  }
+  for (let i = 1; i < 6; i++) steel(object, pipe(Array.from({ length: 24 }, (_, k): Vec3 => [Math.cos((k / 24) * Math.PI * 2) * i * 0.086, 0.72 + Math.sin((k / 24) * Math.PI * 2) * i * 0.086, 0.115]), 0.004, 36, 4, true), 0x8c9092)
+  steel(object, new CylinderGeometry(0.07, 0.07, 0.24, 16).rotateX(Math.PI / 2), 0x5c6062, [0, 0.72, -0.05])
+  matte(object, roundedBox([0.36, 0.28, 0.32], 0.04), 0x2c3034, [0, 0.42, -0.34])
+  for (const x of [-0.36, 0.36]) {
+    addRod(object, [x * 0.8, 0.3, 0], [x, 0.03, 0.34], 0.018, red, 8)
+    addRod(object, [x * 0.8, 0.3, 0], [x, 0.03, -0.5], 0.018, red, 8)
+  }
+  return object
+}
+

@@ -23,6 +23,7 @@ import {
   ShapeGeometry,
   SphereGeometry,
   SRGBColorSpace,
+  type Texture,
   TorusGeometry,
   TubeGeometry,
   Vector2,
@@ -1245,64 +1246,9 @@ export interface ApproachingModel {
   update(seconds: number | null): void
 }
 
-/** ビルの壁に付いた街頭ビジョン。正面は +Z、原点は画面の中央。ANM-43 では、テレビを観ている誰かの部屋が映る。 */
-export function createStreetVision(library: SurfaceLibrary): PropModel {
-  const object = markDynamic(new Group())
-  const target = new Group()
-  const [width, height] = [14, 8]
-  // 画面の下端は、手前のビルに隠れる。文字や人は、上から8割の高さまでに収める
-  const advert = createPicture(896, 512, 21, (ctx, w, h, random) => {
-    const dusk = ctx.createLinearGradient(0, 0, 0, h * 0.7)
-    dusk.addColorStop(0, '#0a2c66')
-    dusk.addColorStop(0.7, '#2f63a4')
-    dusk.addColorStop(1, '#7f8fb4')
-    ctx.fillStyle = dusk
-    ctx.fillRect(0, 0, w, h)
-    // 雪の山並み。奥ほど淡い
-    for (const [base, rise, tone, snow] of [[0.6, 0.3, '#48689a', '#93a9c8'], [0.7, 0.22, '#23406e', '#b9c8dc']] as const) {
-      const peaks = Array.from({ length: 15 }, (_, i) => [(i / 14) * w, h * (base - (i % 2 ? rise : rise * 0.35) * (0.55 + random() * 0.6))] as const)
-      ctx.fillStyle = tone
-      ctx.beginPath()
-      ctx.moveTo(0, h)
-      for (const [x, y] of peaks) ctx.lineTo(x, y)
-      ctx.lineTo(w, h)
-      ctx.fill()
-      ctx.fillStyle = snow
-      for (const [i, [x, y]] of peaks.entries()) {
-        if (i % 2 === 0) continue
-        ctx.beginPath()
-        ctx.moveTo(x, y)
-        ctx.lineTo(x + 30, y + 42)
-        ctx.lineTo(x + 9, y + 32)
-        ctx.lineTo(x - 5, y + 50)
-        ctx.lineTo(x - 28, y + 40)
-        ctx.fill()
-      }
-    }
-    // 湯けむりの立つ露天の湯
-    ctx.fillStyle = '#3f8f9c'
-    ctx.fillRect(0, h * 0.84, w, h * 0.16)
-    for (let i = 0; i < 26; i++) {
-      const [x, y, r] = [random() * w, h * (0.7 + random() * 0.2), 40 + random() * 60]
-      const steam = ctx.createRadialGradient(x, y, 2, x, y, r)
-      steam.addColorStop(0, 'rgba(214, 226, 236, 0.2)')
-      steam.addColorStop(1, 'rgba(214, 226, 236, 0)')
-      ctx.fillStyle = steam
-      ctx.fillRect(x - r, y - r, r * 2, r * 2)
-    }
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.fillStyle = '#e8edf2'
-    ctx.font = `900 178px ${JP_FONT}`
-    ctx.fillText('冬の旅', w / 2, h * 0.27)
-    ctx.fillStyle = '#d9a531'
-    ctx.fillRect(w * 0.12, h * 0.535, w * 0.76, h * 0.215)
-    ctx.fillStyle = '#17284a'
-    ctx.font = `900 92px ${JP_FONT}`
-    ctx.fillText('温泉へ行こう', w / 2, h * 0.65)
-  })
-  // 後ろから見た自室: 左にベッドと電気スタンド、正面にニュースの映るテレビ、右に窓、手前に観ている人の頭
-  const room = createPicture(896, 512, 22, (ctx, w, h) => {
+/** 後ろから見た自室の絵: 左にベッドと電気スタンド、正面にニュースの映るテレビ、右に窓、手前に観ている人の頭（ANM-43） */
+export function createRoomPicture(): Texture {
+  return createPicture(896, 512, 22, (ctx, w, h) => {
     const halo = (x: number, y: number, r: number, stops: readonly (readonly [number, string])[]): void => {
       const gradient = ctx.createRadialGradient(x, y, 4, x, y, r)
       for (const [stop, tone] of stops) gradient.addColorStop(stop, tone)
@@ -1384,9 +1330,67 @@ export function createStreetVision(library: SurfaceLibrary): PropModel {
     ctx.fillStyle = '#030304'
     person(0)
   })
+}
+
+/** ビルの壁に付いた街頭ビジョン。正面は +Z、原点は画面の中央。ANM-43 では、テレビを観ている誰かの部屋が映る。 */
+export function createStreetVision(library: SurfaceLibrary): PropModel {
+  const object = markDynamic(new Group())
+  const target = new Group()
+  const [width, height] = [14, 8]
+  // 画面の下端は、手前のビルに隠れる。文字や人は、上から8割の高さまでに収める
+  const advert = createPicture(896, 512, 21, (ctx, w, h, random) => {
+    const dusk = ctx.createLinearGradient(0, 0, 0, h * 0.7)
+    dusk.addColorStop(0, '#0a2c66')
+    dusk.addColorStop(0.7, '#2f63a4')
+    dusk.addColorStop(1, '#7f8fb4')
+    ctx.fillStyle = dusk
+    ctx.fillRect(0, 0, w, h)
+    // 雪の山並み。奥ほど淡い
+    for (const [base, rise, tone, snow] of [[0.6, 0.3, '#48689a', '#93a9c8'], [0.7, 0.22, '#23406e', '#b9c8dc']] as const) {
+      const peaks = Array.from({ length: 15 }, (_, i) => [(i / 14) * w, h * (base - (i % 2 ? rise : rise * 0.35) * (0.55 + random() * 0.6))] as const)
+      ctx.fillStyle = tone
+      ctx.beginPath()
+      ctx.moveTo(0, h)
+      for (const [x, y] of peaks) ctx.lineTo(x, y)
+      ctx.lineTo(w, h)
+      ctx.fill()
+      ctx.fillStyle = snow
+      for (const [i, [x, y]] of peaks.entries()) {
+        if (i % 2 === 0) continue
+        ctx.beginPath()
+        ctx.moveTo(x, y)
+        ctx.lineTo(x + 30, y + 42)
+        ctx.lineTo(x + 9, y + 32)
+        ctx.lineTo(x - 5, y + 50)
+        ctx.lineTo(x - 28, y + 40)
+        ctx.fill()
+      }
+    }
+    // 湯けむりの立つ露天の湯
+    ctx.fillStyle = '#3f8f9c'
+    ctx.fillRect(0, h * 0.84, w, h * 0.16)
+    for (let i = 0; i < 26; i++) {
+      const [x, y, r] = [random() * w, h * (0.7 + random() * 0.2), 40 + random() * 60]
+      const steam = ctx.createRadialGradient(x, y, 2, x, y, r)
+      steam.addColorStop(0, 'rgba(214, 226, 236, 0.2)')
+      steam.addColorStop(1, 'rgba(214, 226, 236, 0)')
+      ctx.fillStyle = steam
+      ctx.fillRect(x - r, y - r, r * 2, r * 2)
+    }
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = '#e8edf2'
+    ctx.font = `900 178px ${JP_FONT}`
+    ctx.fillText('冬の旅', w / 2, h * 0.27)
+    ctx.fillStyle = '#d9a531'
+    ctx.fillRect(w * 0.12, h * 0.535, w * 0.76, h * 0.215)
+    ctx.fillStyle = '#17284a'
+    ctx.font = `900 92px ${JP_FONT}`
+    ctx.fillText('温泉へ行こう', w / 2, h * 0.65)
+  })
   const rim = library.material('paintedMetal', 0x1d2023, 0.4)
   addMesh(target, worldBox(width + 0.8, height + 0.8, 0.6), rim, [0, 0, -0.35])
-  const setCorrupted = addSwappable(target, new PlaneGeometry(width, height), [glow(0xffffff, 1.1, advert), glow(0xffffff, 1.3, room)])
+  const setCorrupted = addSwappable(target, new PlaneGeometry(width, height), [glow(0xffffff, 1.1, advert), glow(0xffffff, 1.3, createRoomPicture())])
   // 表示器の継ぎ目が見える縁と、放熱の溝
   for (const s of [-1, 1]) {
     addMesh(target, worldBox(width + 0.8, 0.24, 0.16), rim, [0, s * (height / 2 + 0.2), 0.02])

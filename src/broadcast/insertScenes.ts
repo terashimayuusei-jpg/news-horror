@@ -28,16 +28,19 @@ import {
   Vector3,
 } from 'three/webgpu'
 import { addMesh, createSpot, type Cut, FieldCamera, freezeShadows, glow, loft, markDynamic, mergeStatic, type Ring, smooth, type SurfaceLibrary, type Vec3, worldBox } from './kit.ts'
+import { createHotAirBalloon } from './models/balloons.ts'
 import { createGear } from './models/clockShop.ts'
 import { createBouquet } from './models/driverCab.ts'
 import { createDriverCap } from './models/driverCap.ts'
 import { createCabbageGeometry, createLeafMaterial } from './models/farm.ts'
 import { createPlatform, createRiverWater } from './models/infrastructure.ts'
 import { createStrawHat } from './models/jizo.ts'
+import { cardFace, cardMaterial, POSTCARD } from './models/postOffice.ts'
+import { createCrab } from './models/yearMarket.ts'
 import { createKeyBlank } from './models/keyShop.ts'
 import { createStove } from './models/livingRoom.ts'
 import { createBareTree, createGrassTufts, growFur } from './models/park.ts'
-import { createSkewerGrill } from './models/grillBar.ts'
+import { createSkewerGrill, createSmoke } from './models/grillBar.ts'
 import { addFaucet } from './models/plumbing.ts'
 import { createPavementCore } from './models/roadwork.ts'
 import { type Brush, brush, createBookbinder, createDuck, createPlatformBench, tinted } from './models/props.ts'
@@ -4862,6 +4865,207 @@ function createWatchParts(library: SurfaceLibrary): InsertSet {
   }
 }
 
+/** 輪ゴムで束ねた年賀はがきと、消印の道具。 */
+function createNewYearCards(library: SurfaceLibrary): InsertSet {
+  const object = createTable(library, library.material('wood', 0x8c7250), 0x8a8c88)
+  const [matte, gloss] = [brush(0.85), brush(0.35)]
+  const faces = cardMaterial(420)
+  const random = createRandom(371)
+  // 束。紙の端は揃いきらず、輪ゴムの所で少しくびれる
+  for (const [x, z, turn, count, face] of [[-0.3, -0.16, 0.12, 0.078, 0], [-0.17, -0.18, -0.06, 0.1, 3], [-0.03, -0.17, 0.05, 0.062, 2], [0.11, -0.19, -0.1, 0.09, 1], [0.25, -0.17, 0.08, 0.07, 3], [-0.2, 0.02, -0.14, 0.036, 2]] as const) {
+    const bundle = new Group()
+    for (let i = 0; i < count / 0.004; i++) matte(bundle, worldBox(POSTCARD.width - random() * 0.0012, 0.0036, POSTCARD.height - random() * 0.0014), [0xb4b0a2, 0xaaa696, 0xbab6a8][i % 3], [(random() - 0.5) * 0.0016, i * 0.004 + 0.002, (random() - 0.5) * 0.0016])
+    addMesh(bundle, cardFace(face), faces, [0, count + 0.0006, 0], [-Math.PI / 2, 0, 0])
+    for (const s of [-0.026, 0.03]) matte(bundle, roundedBox([POSTCARD.width + 0.003, count + 0.0036, 0.0022], 0.001), 0x9a6a34, [0, count / 2 + 0.0005, s])
+    bundle.position.set(x, 0, z)
+    bundle.rotation.y = turn
+    object.add(bundle)
+  }
+  // 手前に広げた、手書きのはがき
+  for (const [i, [x, z, turn]] of ([[-0.06, 0.1, 0.3], [0.05, 0.12, -0.12], [0.17, 0.09, 0.16], [0.28, 0.12, -0.3], [-0.33, 0.13, 0.5]] as const).entries()) {
+    matte(object, worldBox(POSTCARD.width, 0.0012, POSTCARD.height), 0xb4b0a2, [x, 0.0012 + i * 0.0014, z], [0, turn, 0])
+    const card = addMesh(object, cardFace([3, 0, 2, 1, 0][i]), faces, [x, 0.0022 + i * 0.0014, z])
+    card.rotation.set(-Math.PI / 2, 0, turn)
+  }
+  // 木の柄の消印と、朱と黒の印肉
+  gloss(object, turned([[0, 0.135], [0.012, 0.133], [0.0175, 0.12], [0.014, 0.1], [0.009, 0.075], [0.011, 0.05], [0.019, 0.036], [0.02, 0.03]], 26), 0x7a3f22, [0.375, 0.0, 0.02])
+  gloss(object, turned([[0.02, 0.031], [0.021, 0.008], [0.019, 0]], 26), 0x3a3d40, [0.375, 0.0, 0.02])
+  for (const [x, z, tone] of [[0.4, -0.12, 0x15161a], [0.42, 0.12, 0x8c241c]] as const) {
+    gloss(object, turned([[0, 0.003], [0.04, 0.003], [0.043, 0.006], [0.043, 0.016], [0.04, 0.018]], 36), 0x8d9294, [x, 0, z])
+    matte(object, new CylinderGeometry(0.0375, 0.0375, 0.004, 30), tone, [x, 0.0155, z])
+  }
+  return { place: '集められた年賀はがき', object, views: [new FieldCamera(29, [0.12, 0.42, 0.86], [0, 0.04, -0.02], 0.18), new FieldCamera(24, [0.2, 0.32, 0.5], [0.08, 0.02, 0.06], 0.1, 0.1)], lighting: { key: { at: [-0.9, 1.3, 0.6], to: [0, 0, 0], intensity: 7, tint: 0xfff0dc, angle: 0.55 }, fill: { at: [0.9, 0.7, 0.9], intensity: 0.7, tint: 0xdfe8ff }, sky: 1.05, backdrop: 0x15130f } }
+}
+
+/** 開業する展望台の入場券・案内の冊子と、記念品の小さな塔。 */
+function createDeckTickets(library: SurfaceLibrary): InsertSet {
+  const object = createTable(library, library.material('cloth', 0x2c3a54), 0x747a84)
+  const [matte, steel, gloss] = [brush(0.8), brush(0.28, 0.8), brush(0.35)]
+  const skyline = (ctx: Ctx, w: number, h: number, base: number, random: () => number): void => {
+    let x = 0
+    while (x < w) {
+      const [bw, bh] = [w * (0.02 + random() * 0.04), h * (0.06 + random() * 0.22)]
+      ctx.fillStyle = '#16213a'
+      ctx.fillRect(x, base - bh, bw, bh)
+      ctx.fillStyle = '#b08c4c'
+      for (let k = 0; k < 7; k++) if (random() < 0.5) ctx.fillRect(x + random() * bw * 0.8, base - random() * bh, w * 0.004, h * 0.012)
+      x += bw
+    }
+  }
+  const ticket = createPicture(1024, 420, 372, (ctx, w, h, random) => {
+    const dusk = ctx.createLinearGradient(0, 0, 0, h)
+    dusk.addColorStop(0, '#1c2f58')
+    dusk.addColorStop(1, '#8a5c58')
+    ctx.fillStyle = dusk
+    ctx.fillRect(0, 0, w, h)
+    skyline(ctx, w * 0.78, h, h, random)
+    ctx.fillStyle = '#b4b0a2'
+    ctx.fillRect(w * 0.78, 0, w * 0.22, h)
+    ctx.fillStyle = '#c4c2b8'
+    ctx.font = `900 78px ${JP_FONT}`
+    ctx.textBaseline = 'middle'
+    ctx.fillText('西都スカイデッキ', 46, 96, w * 0.7)
+    ctx.font = `700 44px ${JP_FONT}`
+    ctx.fillText('展望台入場券　大人 800円', 48, 178, w * 0.7)
+    ctx.fillStyle = '#23262c'
+    ctx.save()
+    ctx.translate(w * 0.89, h / 2)
+    ctx.rotate(-Math.PI / 2)
+    ctx.textAlign = 'center'
+    ctx.font = `900 56px ${JP_FONT}`
+    ctx.fillText('見本', 0, 0)
+    ctx.restore()
+    ctx.fillStyle = '#5c5f66'
+    for (let y = 6; y < h; y += 22) ctx.fillRect(w * 0.78 - 2, y, 4, 12)
+  })
+  const paper = new MeshStandardNodeMaterial({ map: ticket, roughness: 0.55 })
+  for (const [i, [x, z, turn]] of ([[-0.22, 0.13, 0.16], [-0.1, 0.17, -0.1], [-0.3, 0.02, 0.34]] as const).entries()) {
+    matte(object, worldBox(0.22, 0.001, 0.09), 0xb4b0a2, [x, 0.0024 + i * 0.0016, z], [0, turn, 0])
+    addMesh(object, new PlaneGeometry(0.22, 0.09), paper, [x, 0.0032 + i * 0.0016, z]).rotation.set(-Math.PI / 2, 0, turn)
+  }
+  // 立てた冊子の表紙
+  const cover = createPicture(560, 800, 373, (ctx, w, h, random) => {
+    const dusk = ctx.createLinearGradient(0, 0, 0, h)
+    dusk.addColorStop(0, '#0f1c3a')
+    dusk.addColorStop(0.7, '#4c4a6c')
+    dusk.addColorStop(1, '#9a6c54')
+    ctx.fillStyle = dusk
+    ctx.fillRect(0, 0, w, h)
+    skyline(ctx, w, h, h * 0.94, random)
+    ctx.fillStyle = '#20283c'
+    ctx.fillRect(w * 0.4, h * 0.4, w * 0.2, h * 0.6)
+    ctx.fillStyle = '#c09a54'
+    ctx.fillRect(w * 0.385, h * 0.4, w * 0.23, h * 0.045)
+    for (let y = h * 0.48; y < h * 0.96; y += 22) for (let x = 0; x < 5; x++) if (random() < 0.55) ctx.fillRect(w * 0.415 + x * w * 0.037, y, w * 0.022, 9)
+    ctx.fillStyle = '#c4c2b8'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.font = `900 66px ${JP_FONT}`
+    ctx.fillText('西都スカイデッキ', w / 2, h * 0.13, w * 0.88)
+    ctx.font = `700 36px ${JP_FONT}`
+    ctx.fillText('あす 開業', w / 2, h * 0.225)
+  })
+  const sleeve = new MeshStandardNodeMaterial({ map: cover, roughness: 0.5 })
+  for (const [x, z, turn] of [[-0.18, -0.14, 0.2], [0.02, -0.18, -0.08]] as const) {
+    const book = new Group()
+    addMesh(book, new PlaneGeometry(0.15, 0.214), sleeve, [0, 0.107, 0.0024])
+    matte(book, worldBox(0.15, 0.214, 0.004), 0xb0aca0, [0, 0.107, 0])
+    matte(book, worldBox(0.1, 0.012, 0.07), 0x3a2e24, [0, 0.006, 0.0])
+    book.position.set(x, 0, z)
+    book.rotation.set(-0.16, turn, 0, 'YXZ')
+    object.add(book)
+  }
+  // 金属の小さなビルの模型。最上階だけが、磨いた金色をしている
+  const tower = new Group()
+  gloss(tower, roundedBox([0.1, 0.016, 0.1], 0.004), 0x241a14, [0, 0.008, 0])
+  steel(tower, worldBox(0.046, 0.2, 0.046), 0x9a9fa4, [0, 0.116, 0])
+  for (let i = 1; i < 16; i++) steel(tower, worldBox(0.0472, 0.0016, 0.0472), 0x4a5058, [0, 0.016 + i * 0.0125, 0])
+  for (const s of [-1, 1]) for (const k of [-0.014, 0, 0.014]) {
+    steel(tower, worldBox(0.0014, 0.2, 0.0476), 0x5a6068, [k, 0.116, 0])
+    steel(tower, worldBox(0.0476, 0.2, 0.0014), 0x5a6068, [0, 0.116, k + s * 0.0001])
+  }
+  steel(tower, roundedBox([0.054, 0.018, 0.054], 0.003), 0xc09a44, [0, 0.224, 0])
+  steel(tower, worldBox(0.03, 0.01, 0.03), 0x9a9fa4, [0, 0.238, 0])
+  steel(tower, new CylinderGeometry(0.0008, 0.0016, 0.05, 8), 0x9a9fa4, [0, 0.266, 0])
+  tower.position.set(0.2, 0, -0.04)
+  tower.rotation.y = 0.5
+  object.add(tower)
+  // 鍵に付ける飾りと、記念のメダル
+  for (const [x, z, r, tone] of [[0.13, 0.13, 0.021, 0xb8903f], [0.19, 0.155, 0.021, 0x9a9fa4]] as const) {
+    steel(object, turned([[0, 0.0022], [r * 0.8, 0.0022], [r * 0.86, 0.0036], [r, 0.0034], [r, 0], [0, 0]], 40), tone, [x, 0.001, z])
+    for (let i = 0; i < 5; i++) steel(object, worldBox(r * 0.18, 0.0014, r * (0.4 + ((i * 3) % 4) * 0.2)), tone, [x + (i - 2) * r * 0.26, 0.0034, z])
+  }
+  steel(object, new TorusGeometry(0.013, 0.0012, 8, 30).rotateX(Math.PI / 2), 0x9a9fa4, [0.27, 0.0022, 0.1])
+  return { place: '展望台の入場券と記念品', object, views: [new FieldCamera(35, [0.14, 0.44, 0.95], [-0.04, 0.12, -0.02], 0.18), new FieldCamera(26, [0.0, 0.42, 0.62], [-0.16, 0.05, 0.06], 0.1, 0.1)], lighting: { key: { at: [-0.9, 1.2, 0.8], to: [0, 0.04, 0], intensity: 11, tint: 0xfff0dc, angle: 0.55 }, fill: { at: [0.9, 0.6, 0.9], intensity: 1.2, tint: 0xdfe8ff }, sky: 1.7, backdrop: 0x11141a } }
+}
+
+/** 会場の売店に並ぶ、灯の入る気球の置物。 */
+function createBalloonToys(library: SurfaceLibrary): InsertSet {
+  const object = createTable(library, library.material('wood', 0xc89c70), 0x8a7c70)
+  const matte = brush(0.8)
+  const looks = [
+    { tones: ['#a8281f', '#b8b09c'], band: null, basket: 0xa07c50 },
+    { tones: ['#1f4a86', '#2f6a9c', '#1f4a86', '#a8a898'], band: '#c08a20', basket: 0x9a7448 },
+    { tones: ['#2f6a48', '#8a9c3c'], band: '#b8b09c', basket: 0xa88050 },
+    { tones: ['#c07a1c', '#a8481c'], band: null, basket: 0x9a7448 },
+  ]
+  for (const [i, [x, z, size, turn]] of ([[-0.44, -0.1, 0.024, 0.3], [0.02, -0.02, 0.03, -0.2], [0.46, -0.14, 0.022, 0.5], [-0.2, -0.46, 0.02, 0.1]] as const).entries()) {
+    const toy = createHotAirBalloon(library, looks[i], 2)
+    toy.setFlame(0.42)
+    toy.object.scale.setScalar(size)
+    toy.object.position.set(x, 0.024, z)
+    toy.object.rotation.y = turn
+    object.add(toy.object)
+    // 木の台と、支えの針金
+    matte(object, turned([[0, 0], [0.09, 0], [0.09, 0.014], [0.082, 0.022], [0, 0.022]], 40), 0x3f2c1e, [x, 0, z])
+    matte(object, new CylinderGeometry(0.0016, 0.0016, size * 5, 6), 0x9a9486, [x, 0.024 + size * 2.4, z - size * 0.9])
+  }
+  addCard(object, [0.3, 0.045, 0.16], [0.26, 0.085], ['気球のランプ　1,500円'], '#b8b4a4', '#3a2a20')
+  return { place: '会場の売店', object, views: [new FieldCamera(36, [0.32, 0.86, 1.95], [-0.02, 0.33, -0.1], 0.22), new FieldCamera(28, [0.42, 0.52, 1.45], [0.03, 0.36, -0.05], 0.12, 0.1)], lighting: { key: { at: [-1.2, 1.7, 1.4], to: [0, 0.2, 0], intensity: 6, tint: 0xffe4bc, angle: 0.6 }, fill: { at: [1.3, 0.8, 1.2], intensity: 1.1, tint: 0xffb070 }, sky: 1.4, backdrop: 0x14100e } }
+}
+
+/** 振る舞いのカニ汁を煮る、大きな鍋。 */
+function createCrabPot(library: SurfaceLibrary): InsertSet {
+  const object = createTable(library, library.material('wood', 0xa8875c), 0x7c766c)
+  const [matte, steel, gloss] = [brush(0.8), brush(0.32, 0.75), brush(0.3)]
+  // 火にかけた鍋と、鉄の輪の台
+  steel(object, turned([[0, 0.05], [0.34, 0.052], [0.4, 0.08], [0.42, 0.14], [0.425, 0.33], [0.445, 0.345], [0.445, 0.355], [0.405, 0.35], [0.4, 0.12], [0, 0.1]], 60), 0x8c9092)
+  matte(object, new TorusGeometry(0.36, 0.022, 10, 60).rotateX(Math.PI / 2), 0x1c1d1f, [0, 0.03, 0])
+  for (const s of [-1, 1]) steel(object, pipe([[s * 0.43, 0.3, -0.08], [s * 0.5, 0.31, -0.06], [s * 0.5, 0.31, 0.06], [s * 0.43, 0.3, 0.08]], 0.012, 20, 8), 0x74787a)
+  const soup = addMesh(object, new CylinderGeometry(0.403, 0.403, 0.004, 56), new MeshStandardNodeMaterial({ color: 0x8a5426, roughness: 0.16 }), [0, 0.288, 0])
+  soup.castShadow = false
+  const random = createRandom(402)
+  // 汁から出た具: カニ・大根・ねぎ・豆腐
+  for (const [x, z, turn, scale] of [[-0.13, -0.06, 0.5, 0.95], [0.14, -0.13, -0.7, 0.9], [0.06, 0.13, 2.6, 0.92]] as const) {
+    const crab = createCrab()
+    crab.scale.setScalar(scale)
+    crab.position.set(x, 0.25, z)
+    crab.rotation.y = turn
+    object.add(crab)
+  }
+  for (let i = 0; i < 46; i++) {
+    const [a, r] = [random() * Math.PI * 2, Math.sqrt(random()) * 0.37]
+    const at: Vec3 = [Math.cos(a) * r, 0.291, Math.sin(a) * r]
+    const turn: Vec3 = [(random() - 0.5) * 0.3, random() * 3, (random() - 0.5) * 0.3]
+    if (i % 3 === 0) matte(object, worldBox(0.034, 0.02, 0.034), 0xb8b2a0, at, turn)
+    else if (i % 3 === 1) gloss(object, new TorusGeometry(0.013, 0.004, 6, 16).rotateX(Math.PI / 2), i % 2 ? 0x6c8a3c : 0xa8b078, at, turn)
+    else matte(object, new CylinderGeometry(0.032, 0.032, 0.01, 16, 1, false, 0, Math.PI), 0xbcb698, at, turn)
+  }
+  // 掛けたお玉と、手前の椀
+  steel(object, pipe([[0.24, 0.27, 0.16], [0.36, 0.38, 0.24], [0.52, 0.56, 0.34], [0.54, 0.58, 0.36]], 0.007, 20, 8), 0x9a9ea0)
+  for (const [i, [x, z]] of ([[-0.62, 0.2], [-0.42, 0.42], [-0.72, 0.5], [0.66, 0.3], [0.5, 0.52]] as const).entries()) {
+    gloss(object, turned([[0, 0.012], [0.03, 0.01], [0.034, 0], [0.04, 0], [0.042, 0.014], [0.064, 0.036], [0.072, 0.07], [0.068, 0.07], [0.058, 0.036], [0, 0.026]], 36), i % 2 ? 0x1c1614 : 0x6c1a14, [x, 0, z])
+    gloss(object, new CylinderGeometry(0.066, 0.066, 0.002, 30), 0x8a5426, [x, 0.058, z])
+    for (let k = 0; k < 4; k++) matte(object, worldBox(0.022, 0.014, 0.022), 0xb8b2a0, [x + Math.cos(k * 1.7) * 0.03, 0.062, z + Math.sin(k * 1.7) * 0.03], [0, k, 0])
+  }
+  for (const [x, z, w, h] of [[-0.05, -0.1, 0.8, 0.8], [0.1, 0.12, 0.7, 0.65]] as const) {
+    const steam = createSmoke([w, h], 1, 0xc8c8c4, 0.34)
+    steam.position.set(x, 0.3, z)
+    object.add(steam)
+  }
+  return { place: '振る舞われるカニ汁', object, views: [new FieldCamera(32, [0.5, 1.02, 1.75], [-0.02, 0.24, -0.02], 0.22), new FieldCamera(25, [0.36, 0.92, 1.05], [0, 0.29, 0], 0.12, 0.1)], lighting: { key: { at: [-1.3, 1.9, 1.2], to: [0, 0.2, 0], intensity: 12, tint: 0xffe8c8, angle: 0.6 }, fill: { at: [1.3, 0.9, 1.1], intensity: 1, tint: 0xffc890 }, sky: 1.1, backdrop: 0x16120f } }
+}
+
 const FACTORIES: Readonly<Record<InsertId, (library: SurfaceLibrary) => InsertSet>> = {
   goods: createGoods,
   sale: createSale,
@@ -4895,6 +5099,10 @@ const FACTORIES: Readonly<Record<InsertId, (library: SurfaceLibrary) => InsertSe
   farewellGifts: createFarewellGifts,
   bridgePlate: createBridgePlate,
   watchParts: createWatchParts,
+  newYearCards: createNewYearCards,
+  deckTickets: createDeckTickets,
+  balloonToys: createBalloonToys,
+  crabPot: createCrabPot,
   observatory: createObservatory,
   ledTubes: createLedTubes,
   waterMeter: createWaterMeter,

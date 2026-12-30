@@ -125,6 +125,10 @@ const FIELD_AMBIENCE: Readonly<Record<SceneId, readonly [frequency: number, leve
   lastRun: [520, 0.6],
   oldBridge: [900, 1.2],
   clockShop: [2900, 0.25],
+  postOffice: [1900, 0.5],
+  skyDeck: [320, 0.45],
+  balloonField: [560, 1],
+  yearMarket: [740, 1.2],
 }
 
 /** 声に聞こえるための母音の共鳴（Hz）。あ・い・う・え・お */

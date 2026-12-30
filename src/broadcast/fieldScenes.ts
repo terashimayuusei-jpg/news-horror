@@ -72,7 +72,7 @@ import {
 } from './models/street.ts'
 import { createMoon } from './models/moon.ts'
 import type { SceneId, ShotId } from './newsFeed.ts'
-import { createAquariumScene, createBackyard, createCabbageFarm, createClinicScene, createClockShopScene, createCorridor, createExchange, createFuelStation, createGymnasiumScene, createHighland, createJizoRoadScene, createKeyShopScene, createKitchenScene, createLastRunScene, createLibraryHall, createLivingRoomScene, createLotteryHall, createOldBridgeScene, createOldTunnelScene, createPileupScene, createRoadworkScene, createRooftopScene, createSaleFloor, createSkewerBar, createSnowPassScene, createStarDome, createWashroomScene, createWaterside } from './reportScenes.ts'
+import { createAquariumScene, createBackyard, createBalloonFestival, createCabbageFarm, createClinicScene, createClockShopScene, createCorridor, createExchange, createFuelStation, createGymnasiumScene, createHighland, createJizoRoadScene, createKeyShopScene, createKitchenScene, createLastRunScene, createLibraryHall, createLivingRoomScene, createLotteryHall, createOldBridgeScene, createOldTunnelScene, createPileupScene, createPostOfficeScene, createRoadworkScene, createRooftopScene, createSaleFloor, createSkewerBar, createSkyDeckScene, createSnowPassScene, createStarDome, createWashroomScene, createWaterside, createYearMarketScene } from './reportScenes.ts'
 import { clockSeconds } from './tvCanvas.ts'
 
 /** 蛍光灯の寿命のような、不規則なちらつき。 */
@@ -861,6 +861,10 @@ const FACTORIES: Readonly<Record<SceneId, (resources: FieldResources) => FieldSc
   lastRun: ({ library }) => createLastRunScene(library),
   oldBridge: ({ library }) => createOldBridgeScene(library),
   clockShop: ({ library }) => createClockShopScene(library),
+  postOffice: ({ library }) => createPostOfficeScene(library),
+  skyDeck: ({ library }) => createSkyDeckScene(library),
+  yearMarket: ({ library }) => createYearMarketScene(library),
+  balloonField: ({ library }) => createBalloonFestival(library),
 }
 
 export function createFieldScene(id: SceneId, resources: FieldResources): FieldScene {
