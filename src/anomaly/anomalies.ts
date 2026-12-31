@@ -12,6 +12,7 @@ import type { ActiveEffects, RegionId, TvEffect } from '../broadcast/tvCanvas.ts
  * heatwave: 窓の向こうを赤い光が走る / procession: 明かりを持った人の列が、窓の外を同じ方角へ流れ続ける
  * season: 真冬の窓の外に花びらが舞い続ける / laughter: 窓の外の笑い声が遠ざかり、ときどき戻ってくる
  * moon: 顔のある月が、窓のすぐ外まで降りてきて居座る / cough: 窓の外が咳であふれ、明かりが一つずつ消えていく
+ * flyingTown: 明かりの点いた家が、窓の外を飛んでいく / gnawed: 何かが建物を噛み砕く音が続き、街並みに食い千切られた跡が増えていく
  */
 export type WorldOmen =
   | 'fire'
@@ -28,6 +29,8 @@ export type WorldOmen =
   | 'laughter'
   | 'moon'
   | 'cough'
+  | 'flyingTown'
+  | 'gnawed'
 
 /** 放置の瞬間に字幕で出す文面は、どの結果も message に書く。 */
 export interface WorldOutcome {
@@ -56,6 +59,8 @@ export interface WorldOutcome {
  * bentoFingers: 食べかけの弁当の中で、焼けた指が動き、1本がこちらを指す / foggedWindow: 窓が曇って「ついた」と書かれ、手のひらの跡が残る
  * xrayWall: 左の壁が一瞬ずつ透け、中に立つ骨が見える / speakerDrum: 右のスピーカーの丸い所が洗濯機の窓になり、中で顔が回る
  * intercom: 玄関脇のインターホンが鳴り、画面の顔が近づく。その後も鳴り続ける / curtain: カーテンがひとりでに閉まり、裏から人の形が押す
+ * clawWall: 右の壁紙が、内側から引っかかれて裂け、4本ずつの爪の跡が増え続ける
+ * stormRoom: 部屋が暴風で揺れ、紙が舞い、突風が間を空けて繰り返す
  * airCrack: テレビの左手前の空中にひびが走り、欠けた穴の奥で目が開く。その後も、間を置いて覗く / needleCeiling: 天井から針の先が突き出し、増え続けて、1本ずつ落ちる
  */
 export type HauntId =
@@ -85,6 +90,8 @@ export type HauntId =
   | 'curtain'
   | 'airCrack'
   | 'needleCeiling'
+  | 'clawWall'
+  | 'stormRoom'
 
 export interface ErodeOutcome {
   kind: 'player_erode'
@@ -108,6 +115,8 @@ export interface ErodeOutcome {
  * skyEye: 窓の外が真っ暗になり、窓いっぱいの目が開く。目が合うとガラスが割れ、開いた瞳孔に飲み込まれる
  * resuscitation: 胸が止まって床に倒れ、覗き込む人形たちに胸を押され、樹脂の口で息を塞がれる
  * cupboard: 体が音を立てて畳まれ、気づくと戸棚の中にいる。隣で畳まれている人が、手を伸ばして戸を閉める
+ * darkEyes: 明かりが落ち、部屋の隅で、窓にいなかった男の目が開く。瞬くたびに場所を変え、テレビが点くと、目の前に立っている
+ * bearBurst: 玄関の外で鼻息がし、ドアを引っかく音が体当たりに変わり、ドアを破って、熊ではない何かが頭から突っ込んでくる
  * airRaid: 窓の外へ光が次々に落ち、最後の1つがこの部屋へ来る（異変ではなく、三日目の最後の緊急ニュースの結末）
  *
  * 異変1つに結末1つ。同じ結末を、別の異変で使い回さない。
@@ -122,7 +131,7 @@ export type FatalEnding =
   | StagedEnding
 
 /** 専用の見せ場を fatalScenes.ts が描く結末 */
-export type StagedEnding = 'wallEyes' | 'signWorker' | 'lastTrain' | 'ceilingShade' | 'roomFire' | 'sealedFace' | 'drainHair' | 'mannequins' | 'flatline' | 'skyEye' | 'resuscitation' | 'cupboard' | 'airRaid'
+export type StagedEnding = 'wallEyes' | 'signWorker' | 'lastTrain' | 'ceilingShade' | 'roomFire' | 'sealedFace' | 'drainHair' | 'mannequins' | 'flatline' | 'skyEye' | 'resuscitation' | 'cupboard' | 'darkEyes' | 'bearBurst' | 'airRaid'
 
 export interface FatalOutcome {
   kind: 'player_fatal'
@@ -140,6 +149,8 @@ export interface Anomaly {
   target: RegionId
   /** 小物の異変。領域全体ではなく、その小物の上をクリックしたときだけ正解にする（範囲は fieldScenes.ts の props） */
   prop?: true
+  /** 途中で現れず、現場が初めて映る時から枠の終わりまで続く異変。同じ枠では、必ず最初の異変になる */
+  wholeSlot?: true
   /** 専用の描画と音。文面だけで成立する異変は null。 */
   effect: TvEffect | null
   /** このニュースや解説に重ねても成立するか。映像の異変は、対応する現場でしか描けない。 */
@@ -1470,6 +1481,97 @@ export const ANOMALIES: readonly Anomaly[] = [
       kind: 'player_erode',
       message: '屋根を叩く雨の音が、金属の音に変わった。……天井から、針の先が出ている。',
       haunt: 'needleCeiling',
+    },
+  },
+  {
+    id: 'ANM-89',
+    name: '誰もいない窓',
+    difficulty: 'medium',
+    target: 'video',
+    prop: true,
+    wholeSlot: true,
+    effect: 'emptyWindow',
+    fits: at('siege'),
+    outcome: {
+      kind: 'player_fatal',
+      message: '窓には、誰もいなかった。……この家の中で、床が鳴った。',
+      ending: 'darkEyes',
+    },
+  },
+  {
+    id: 'ANM-90',
+    name: '熊ではない何か',
+    difficulty: 'hard',
+    target: 'video',
+    prop: true,
+    effect: 'wrongBear',
+    fits: at('bearTown'),
+    outcome: {
+      kind: 'player_fatal',
+      message: '玄関の外で、何かが匂いを嗅いでいる。……人の大きさでは、ない。',
+      ending: 'bearBurst',
+    },
+  },
+  {
+    id: 'ANM-91',
+    name: '下りてくる目撃地点',
+    difficulty: 'hard',
+    target: 'video',
+    prop: true,
+    effect: 'mapApproach',
+    fits: at('bearTown'),
+    outcome: {
+      kind: 'player_erode',
+      message: '壁の中で、爪を研ぐ音がする。……山からは、ずっと離れているのに。',
+      haunt: 'clawWall',
+    },
+  },
+  {
+    id: 'ANM-92',
+    name: '空に浮く家',
+    difficulty: 'hard',
+    target: 'video',
+    prop: true,
+    effect: 'flyingHouse',
+    fits: at('islandPort'),
+    outcome: {
+      kind: 'world',
+      omen: 'flyingTown',
+      message: '窓の外を、明かりの点いた家が横切った。……中の人が、こちらを見ていた。',
+      region: '潮見島',
+      bulletin: '潮見島の住宅 すべて所在不明 市の上空で目撃相次ぐ',
+      report: '街の家が、明かりを点けたまま空を流れている。まだ、誰も降りてこない。',
+    },
+  },
+  {
+    id: 'ANM-93',
+    name: '食い荒らされた家',
+    difficulty: 'hard',
+    target: 'video',
+    prop: true,
+    effect: 'bittenHouse',
+    fits: at('islandPort'),
+    outcome: {
+      kind: 'world',
+      omen: 'gnawed',
+      message: '遠くで、建物の砕ける音がした。……噛んで、飲み込む音が続いた。',
+      region: '南の離島',
+      bulletin: '建物が噛み砕かれる被害 離島から市内へ 住民は屋内に',
+      report: '街の建物が、少しずつ食べられている。噛む音は、まだ続いている。',
+    },
+  },
+  {
+    id: 'ANM-94',
+    name: '曲がる進路',
+    difficulty: 'hard',
+    target: 'video',
+    prop: true,
+    effect: 'bentCourse',
+    fits: at('islandPort'),
+    outcome: {
+      kind: 'player_erode',
+      message: '窓が鳴り、部屋が軋み始めた。……中心が、ここへ来る。',
+      haunt: 'stormRoom',
     },
   },
 ]

@@ -91,8 +91,8 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
     page: () => page,
     bulletin: () => bulletin,
   })
-  const setCut = (camera, { studio = false, seconds = 3, insert = null } = {}) => {
-    globalThis.__captureCut = { studio, camera, seconds, insert }
+  const setCut = (camera, { studio = false, seconds = 3, insert = null, page = undefined } = {}) => {
+    globalThis.__captureCut = { studio, camera, seconds, insert, page }
   }
 
   /** mode: tv（TV の正面）/ eye・yaw・pitch・fov（寄り）/ bright（露出の倍率） */
@@ -165,6 +165,16 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
             setCut(camera)
             await shoot(`news/${id}_${layout}_${camera + 1}`, viewOf(newsSlot(news, null, presented), 14), TV_ONLY)
           }
+        }
+        // 同じカメラの2回目が、別の画になる現場（スマートフォンの映像など）のために、後の文でも撮る
+        const again = news.cuts ? news.cuts.findLastIndex((shot) => shot === 0) : -1
+        const later = (slot, anomaly, effectSeconds, name) => {
+          setCut(0, { page: again, seconds: anomaly ? 6 : 3 })
+          return shoot(name, viewOf(slot, 34, anomaly, effectSeconds, {}, { page: again }), TV_ONLY)
+        }
+        if (again > 0) {
+          await later(newsSlot(news, null, false), null, 0, `news/${id}_later`)
+          for (const anomaly of ANOMALIES.filter((entry) => entry.target === 'video' && entry.fits(news))) await later(newsSlot(news, anomaly, false), anomaly, 7.5, `news/${anomaly.id}_later`)
         }
         for (const order of news.inserts.keys()) {
           setCut(0, { seconds: 2, insert: order })

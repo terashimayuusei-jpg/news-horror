@@ -519,9 +519,9 @@ export function createBroadcastProgram(
     const cut = directedCut(frame)
     ui.layout = newsLayout(cut, presented)
     if (import.meta.env.DEV) ui.debug.layout = newsLayout(cutAt(news, slotSeconds, presented, pageSeconds), presented)
-    const caption: NewsContent['caption'] = cut.insert === null ? news.caption : { kind: 'file', place: onSet().footage.place(insertOf(news, cut.insert)) }
+    const caption: NewsContent['caption'] = cut.insert === null ? (cut.camera === news.clip?.camera ? news.clip : news.caption) : { kind: 'file', place: onSet().footage.place(insertOf(news, cut.insert)) }
     const speaker = !cut.studio && cut.insert === null && cut.camera === news.speaker?.camera ? news.speaker : undefined
-    drawUi(time, { ...frame, news: { ...news, caption, speaker } }, `${news.id}/${ui.layout}/${cut.insert}/${speaker?.name ?? ''}`)
+    drawUi(time, { ...frame, news: { ...news, caption, speaker } }, `${news.id}/${ui.layout}/${cut.insert}/${speaker?.name ?? ''}/${caption.place}`)
     if (frame.signal !== 'on') return
     const field = fieldOf(news.scene)
     shootNews(field, frame, time, cut)

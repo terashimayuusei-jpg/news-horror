@@ -44,16 +44,19 @@ export const STANDOFF = {
   wideFov: 19,
   closeFov: 1.02,
   creep: 0.2,
-  /** ズームの始まりと終わり、気づく前の瞬きの時刻（枠の始まりからの秒数） */
+  /** ズームの始まりと終わり、気づく前の瞬きの時刻（枠の始まりからの秒数）と、瞬きの間隔 */
   zoomFrom: 1,
   zoomTo: 4,
   blinkAt: 4.75,
+  blinkEvery: 4.3,
+  /** 横顔のアップになってから、カメラに気づくまでの秒数 */
+  noticeAfter: 2.4,
   /** 気づいてから、目が動ききるまで・険しい顔になるまでの秒数と、首が動き始める遅れ */
   eyeSeconds: 0.12,
   frownSeconds: 0.2,
   headDelay: 0.06,
   /** 首が追いつく速さ（1秒あたり）と、振り向く角度（ラジアン） */
-  headRate: 9,
+  headRate: 13,
   headTurn: 0.76,
   /** 瞳が動ける限界の角度（ラジアン） */
   eyeYaw: 0.62,
@@ -403,6 +406,9 @@ export interface StandoffPose {
   blink: number
   /** 頭のわずかな揺れ（ラジアン） */
   sway: number
+  /** 顔を上げる角度と、首をかしげる角度（ラジアン）。自室で覗き込むときだけ使う */
+  raise?: number
+  tilt?: number
 }
 
 export interface StandoffShot {
@@ -417,22 +423,24 @@ const ease = (from: number, to: number, value: number): number => MathUtils.smoo
 /**
  * 犯人の動き。
  * @param seconds 映像が始まってからの秒数
- * @param noticed カメラに気づいてからの秒数。気づかない（正常な）間は負
+ * @param noticed カメラに気づいてからの秒数。気づく前は負
  */
 export function standoffPose(seconds: number, noticed: number): StandoffPose {
-  const { blinkAt, eyeSeconds, frownSeconds, headDelay, headRate } = STANDOFF
+  const { blinkAt, blinkEvery, eyeSeconds, frownSeconds, headDelay, headRate } = STANDOFF
+  /** いちばん近い瞬きからの秒数 */
+  const fromBlink = MathUtils.euclideanModulo(seconds - blinkAt + blinkEvery / 2, blinkEvery) - blinkEvery / 2
   return {
     look: ease(0, eyeSeconds, noticed),
     turn: noticed > headDelay ? 1 - Math.exp((headDelay - noticed) * headRate) : 0,
     frown: ease(0, frownSeconds, noticed),
     // 睨み始めたら、瞬きをしない
-    blink: noticed >= 0 ? 0 : Math.max(0, 1 - Math.abs(seconds - blinkAt) / 0.11),
+    blink: noticed >= 0 ? 0 : Math.max(0, 1 - Math.abs(fromBlink) / 0.11),
     sway: 0.012 * Math.sin(seconds * 1.3),
   }
 }
 
-/** 外から窓へ寄っていく中継カメラ。引数は standoffPose と同じ */
-export function standoffShot(seconds: number, noticed: number): StandoffShot {
+/** 外から窓へ寄っていく中継カメラ。引数は standoffPose と同じ。time は手ブレの時計で、カットをまたいで続くものを渡すと、継ぎ目が出ない */
+export function standoffShot(seconds: number, noticed: number, time = seconds): StandoffShot {
   const { at, camera, wideFov, closeFov, creep, zoomFrom, zoomTo } = STANDOFF
   const linear = ease(zoomFrom, zoomTo, seconds)
   const zoom = linear * 0.6 + 0.4 * ease(0, 1, linear)
@@ -440,8 +448,8 @@ export function standoffShot(seconds: number, noticed: number): StandoffShot {
   /** 1 = 引き / 0 = 寄りきり */
   const wide = Math.max(0, (fov - closeFov) / (wideFov - closeFov))
   const shake = MathUtils.degToRad(0.013 * fov + 0.01) * 14.6
-  const x = shake * (Math.sin(seconds * 2.1) + 0.6 * Math.sin(seconds * 4.7 + 1) + 0.25 * Math.sin(seconds * 11.3))
-  const y = shake * (Math.sin(seconds * 1.7 + 2) + 0.6 * Math.sin(seconds * 5.3) + 0.25 * Math.sin(seconds * 12.9 + 1))
+  const x = shake * (Math.sin(time * 2.1) + 0.6 * Math.sin(time * 4.7 + 1) + 0.25 * Math.sin(time * 11.3))
+  const y = shake * (Math.sin(time * 1.7 + 2) + 0.6 * Math.sin(time * 5.3) + 0.25 * Math.sin(time * 12.9 + 1))
   // 振り向いた顔を、少し遅れて追う
   const follow = ease(0.1, 1.1, noticed)
   return {
@@ -452,7 +460,7 @@ export function standoffShot(seconds: number, noticed: number): StandoffShot {
       -0.55 * (1 - wide),
     ],
     fov,
-    roll: MathUtils.degToRad(0.25) * Math.sin(seconds * 0.9),
+    roll: MathUtils.degToRad(0.25) * Math.sin(time * 0.9),
   }
 }
 
@@ -568,9 +576,9 @@ export function dressStandoffMan(root: Object3D): StandoffMan {
     }
   }
   return {
-    setPose({ look, turn, frown, blink, sway }, camera) {
+    setPose({ look, turn, frown, blink, sway, raise = 0, tilt = 0 }, camera) {
       neck.rotation.set(0.04, 0.16 * turn, 0)
-      skull.rotation.set(0.12 + 0.13 * turn + sway, STANDOFF.headTurn * turn, -0.07 * turn)
+      skull.rotation.set(0.12 + 0.13 * turn + sway - raise, STANDOFF.headTurn * turn, -0.07 * turn + tilt)
       const wide = Math.max(0, 0.38 * frown - blink)
       for (const side of ['Left', 'Right']) {
         setMorph(`eyeBlink${side}`, blink)

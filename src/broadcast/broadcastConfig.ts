@@ -145,6 +145,12 @@ export const ANOMALY_TIMING = {
   airCrack: { cracks: [0.3, 1.9, 3.6], fall: 5.6, span: 1.6, eye: 7.6 },
   /** ANM-88: 刺さった針が増えきるまでの秒数 */
   needleSeconds: 7,
+  /** ANM-90: 1つの映像の中で、歩いていた物が足を止める時刻と、撮っている窓へ向き直るまでの秒数 */
+  wrongBear: { halt: 3.6, stare: 2 },
+  /** ANM-91: 目撃マップに、新しい印が滲み出し始める時刻と、1つごとの間隔（秒）。3つ増える */
+  mapApproach: { from: 0.6, every: 3 },
+  /** ANM-94: 進路図の線が曲がり始める時刻と、灯ノ原市へ向ききるまでの秒数 */
+  bentCourse: { from: 0.6, seconds: 9 },
   /** ANM-41: 補修したひびが、裂けて開ききるまでの秒数 */
   crackSeconds: 3.2,
   /** ANM-42: 看板を抜け出した作業員の足跡が、付き始める時刻と、1歩ごとの間隔 */

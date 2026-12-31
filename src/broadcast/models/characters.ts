@@ -4,6 +4,7 @@ import {
   Box3,
   BufferAttribute,
   BufferGeometry,
+  type Camera,
   Color,
   CylinderGeometry,
   Group,
@@ -11,6 +12,7 @@ import {
   MathUtils,
   Mesh,
   MeshBasicMaterial,
+  MeshLambertMaterial,
   MeshStandardMaterial,
   MeshStandardNodeMaterial,
   type Object3D,
@@ -31,6 +33,7 @@ import { bake } from '../../core/profiler.ts'
 import { ANOMALY_TIMING } from '../broadcastConfig.ts'
 import { pipe, sheet, turned } from '../../scene/shapes.ts'
 import { addMesh, smooth, type SurfaceLibrary, type Vec3 } from '../kit.ts'
+import { dressStandoffMan, STANDOFF, type StandoffPose } from './balaclava.ts'
 import { createDriverCap } from './driverCap.ts'
 import { createHead } from './head.ts'
 import type { AnchorModel, AnchorPose, FacelessModel, PedestrianModel } from './people.ts'
@@ -43,6 +46,8 @@ const FILES = {
   doorIntruder: 'models/door_intruder.glb',
   signWorker: 'models/sign_worker.glb',
   hangingShade: 'models/hanging_shade.glb',
+  bear: 'models/bear.glb',
+  bearThing: 'models/bear_thing.glb',
 } as const
 type CharacterId = keyof typeof FILES
 
@@ -1345,6 +1350,36 @@ const INTERVIEWEES = {
     glasses: 0x3a3c40,
     hands: [{ at: [0.07, 0.94, 0.19], aim: [-0.02, 0.91, 0.25] }, { at: [-0.07, 0.95, 0.2], aim: [0.02, 0.92, 0.26] }],
   },
+  // 山に通い慣れた、クマの研究者
+  stormReporter: {
+    coat: { tint: 0x33507c, gain: 9 },
+    trousers: { tint: 0x2a3040, gain: 4 },
+    hair: { tint: 0x241e1a, gain: 1.6 },
+    tie: null,
+    brow: 0x2c2420,
+    skin: 0xf0ccb0,
+    headScale: [0.98, 1.02, 1],
+    face: { jaw: -0.1, nose: -0.3 },
+    hat: { shape: 'helmet', tint: 0xc9ccc8 },
+    scarf: 0x33507c,
+    vest: 0xb4511c,
+    glasses: null,
+    hands: [{ at: [0.2, 0.98, 0.16], aim: [0.12, 0.93, 0.3] }, { at: [-0.07, 1.2, 0.24], aim: [0.06, 1.29, 0.26] }],
+  },
+  bearExpert: {
+    coat: { tint: 0x5c6448, gain: 9 },
+    trousers: { tint: 0x4a4438, gain: 5 },
+    hair: { tint: 0x9a9690, gain: 5.4 },
+    tie: { tint: 0x5a3a24, gain: 2.4 },
+    brow: 0x6e6a62,
+    skin: 0xecc4a4,
+    headScale: [1.05, 0.99, 1.03],
+    face: { jaw: 0.2, nose: 0.46 },
+    hat: null,
+    scarf: null,
+    glasses: 0x2c2a28,
+    hands: [{ at: [0.17, 1.04, 0.22], aim: [0.1, 1.05, 0.36] }, { at: [-0.18, 1, 0.21], aim: [-0.11, 0.98, 0.35] }],
+  },
 } as const satisfies Record<string, IntervieweeLook>
 
 export type IntervieweeId = keyof typeof INTERVIEWEES
@@ -1598,5 +1633,72 @@ export function createBuriedHead(library: SurfaceLibrary, pallor?: Dye): BuriedH
       character.setMorph('mouthFunnel', mouth * 0.3)
       character.setMorph('browInnerUp', 0.4)
     },
+  }
+}
+
+export interface BearModel {
+  /** 原点は足元の中央、顔は +Z。普通のクマは体長約1.5m、そうでない方は約3.7m */
+  object: Group
+  /** 1つの動きの、指定した秒数の姿勢にする。look は、普通のクマにだけある */
+  pose(clip: 'Idle' | 'Walk' | 'Look' | 'Roar' | 'Burst', seconds: number, loop: boolean): void
+}
+
+/** NRM-42 の普通のクマか、ANM-90 の、熊ではない何か。読み込めなければ null。 */
+export function createBear(kind: 'bear' | 'bearThing'): BearModel | null {
+  const character = createCharacter(kind)
+  if (!character) return null
+  // 毛は、透ける板が何重にも重なる。つやまで計算すると、寄った映像が1枚で約4ms 重くなる。つやの分だけ暗くなるので、色を明るめにする
+  for (const mesh of character.meshes) {
+    const [material] = [mesh.material].flat()
+    if (!(material instanceof MeshStandardMaterial) || !['fur', 'nbody'].includes(material.name)) continue
+    const { map, normalMap, alphaTest, side, vertexColors } = material
+    mesh.material = new MeshLambertMaterial({ name: material.name, color: material.color.clone().multiplyScalar(1.7), map, normalMap, normalScale: material.normalScale, alphaTest, side, vertexColors })
+  }
+  const object = new Group()
+  object.add(character.root)
+  return { object, pose: character.pose }
+}
+
+export interface StandoffModel {
+  /** 原点は足元、顔は +Z。目の高さは約1.6m */
+  object: Group
+  /** 姿勢を決める。瞳は camera を追うので、カメラを動かした後に呼ぶ。loom は、前へかがんで覗き込む強さ（0〜1） */
+  setPose(seconds: number, pose: StandoffPose, camera: Camera, loom?: number): void
+  /** 暗がりで、目だけを光らせる。glow は目の明るさ、pupil は瞳の奥の照り返し（0〜1） */
+  setGlow(glow: number, pupil: number): void
+}
+
+/** ANM-89: 目出し帽の男（balaclava.ts）。放送の窓と、放置した後の自室で同じ物を使う。skin は、布からのぞく肌の色。 */
+export function createStandoffMan(library: SurfaceLibrary, skin: number = STANDOFF.skin): StandoffModel {
+  const object = new Group()
+  const character = createCharacter('turningMan')
+  if (!character) {
+    const head = createHead(library, true, 64)
+    head.group.position.y = 1.55
+    object.add(head.group)
+    return {
+      object,
+      setPose(_seconds, { look, turn, frown, blink, sway }) {
+        head.group.rotation.set(sway, STANDOFF.headTurn * turn, 0)
+        head.setExpression({ blink: blink - 0.4 * frown, gaze: look, gazeY: 0, mouth: 0, warp: 0 })
+      },
+      setGlow() {},
+    }
+  }
+  const man = bake('目出し帽', () => dressStandoffMan(character.root))
+  for (const mesh of character.meshes) {
+    const [material] = [mesh.material].flat()
+    if (material instanceof MeshStandardMaterial && mesh.name.replace(/_\d+$/, '') === 'Head') material.color.set(skin)
+  }
+  object.add(character.root)
+  return {
+    object,
+    setPose(seconds, pose, camera, loom = 0) {
+      character.pose('Idle', seconds, true)
+      if (loom > 0) for (const [name, bend] of [['Spine', 0.55], ['Spine1', 0.35], ['Spine2', 0.1]] as const) character.bone(name).rotation.set(bend * loom, 0, 0)
+      man.setPose(pose, camera)
+      if (loom > 0) for (const side of ['Left', 'Right']) character.setMorph(`eyeWide${side}`, Math.max(0, 0.9 * pose.frown - pose.blink))
+    },
+    setGlow: man.setGlow,
   }
 }

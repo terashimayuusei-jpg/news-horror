@@ -1,5 +1,5 @@
 import type { HauntId, WorldOmen } from '../anomaly/anomalies.ts'
-import { type Atmosphere, crackPeek, type Ending, ESCALATION, eyeballCount, footprintCount, hasOmen, intercomCall, needleDrop, TIMELINE, xrayFlash } from '../anomaly/escalation.ts'
+import { type Atmosphere, clawStrokes, crackPeek, type Ending, ESCALATION, eyeballCount, footprintCount, gnawCount, hasOmen, intercomCall, needleDrop, stormGust, TIMELINE, xrayFlash } from '../anomaly/escalation.ts'
 import { ANCHOR_MOTION, ANOMALY_TIMING } from '../broadcast/broadcastConfig.ts'
 import { cutAt, smooth } from '../broadcast/kit.ts'
 import { pulseBeats } from '../broadcast/models/pulse.ts'
@@ -89,6 +89,12 @@ export const SOUND = {
   /** 空中のひびの奥で目が開く音と、天井から針が落ちる音 */
   airCrack: 0.2,
   needle: 0.12,
+  /** 右の壁の中で、爪が壁紙を裂く音 */
+  claw: 0.3,
+  /** 部屋に吹き込む突風・窓の外で建物を噛む音・飛んでいく家の軋み */
+  gust: 0.34,
+  gnaw: 0.2,
+  flight: 0.22,
   /** ANM-30 の後、窓の外から戻ってくる笑い声 */
   laughter: 0.1,
 } as const
@@ -144,6 +150,9 @@ const FIELD_AMBIENCE: Readonly<Record<SceneId, readonly [frequency: number, leve
   bakeryShop: [640, 0.6],
   crashedStore: [520, 0.8],
   rainyTown: [3600, 1.5],
+  siege: [470, 0.75],
+  bearTown: [880, 0.55],
+  islandPort: [600, 1.1],
   ramenFair: [820, 0.8],
 }
 
@@ -779,6 +788,52 @@ function tinkNeedle({ tone }: Graph, { bus = 'room', gain, pitch, delay = 0, pan
   tone({ bus, from: pitch * 2.71, attack: 0.0006, seconds: 0.045, gain: gain * 0.5, delay, pan })
 }
 
+/** 4本の爪が、板や壁紙を引き裂いていく音。 */
+function rakeClaws({ tone, burst }: Graph, { bus = 'room', gain, pitch, delay = 0, pan = 0 }: VoiceOptions, seconds: number): void {
+  for (let i = 0; i < 4; i++) burst({ bus, filter: 'bandpass', from: pitch * (1 + i * 0.23), to: pitch * (0.58 + i * 0.13), q: 5, attack: 0.012, hold: seconds * 0.7, seconds, gain: gain * 0.5, delay: delay + i * 0.017, pan })
+  for (let i = 0; i < 16; i++) burst({ bus, filter: 'bandpass', from: pitch * (1.4 + random01(pitch + i) * 2.2), q: 4, attack: 0.001, seconds: 0.028, gain: gain * (0.45 + 0.4 * random01(i * 3)), delay: delay + ((i + random01(i * 7)) / 16) * seconds, pan })
+  tone({ bus, type: 'sawtooth', from: 104, to: 66, attack: 0.01, seconds, gain: gain * 0.6, delay, pan, lowpass: 420 })
+}
+
+/** 大きな獣の、喉の奥の唸り。声帯の震えを、1つずつ並べる。 */
+function growl({ tone, burst }: Graph, { bus = 'room', gain, pitch, delay = 0, pan = 0 }: VoiceOptions, seconds: number): void {
+  const count = Math.floor(seconds * 19)
+  for (let i = 0; i < count; i++) {
+    const swell = Math.sin(((i + 1) / (count + 1)) * Math.PI) ** 0.6
+    const at = delay + (i / count) * seconds + random01(pitch + i) * 0.012
+    tone({ bus, type: 'sawtooth', from: pitch * (1.1 + random01(i * 3) * 0.25), to: pitch * 0.72, attack: 0.006, seconds: 0.085, gain: gain * swell * (0.7 + 0.3 * random01(i * 5)), delay: at, pan, lowpass: 640 })
+  }
+  burst({ bus, filter: 'bandpass', from: pitch * 5, to: pitch * 3.4, q: 1.1, attack: seconds * 0.35, seconds, gain: gain * 0.55, delay, pan })
+}
+
+/** 暴風の一吹き。窓の隙間で笛のように鳴り、ガラスと棚が震える。 */
+function howl({ tone, burst }: Graph, { bus = 'room', gain, pitch, delay = 0, pan = 0 }: VoiceOptions, seconds: number): void {
+  burst({ bus, filter: 'lowpass', from: pitch * 0.5, to: pitch * 1.4, attack: seconds * 0.35, hold: seconds * 0.6, seconds, gain: gain * 1.3, delay, pan: pan * 0.4 })
+  for (const [i, ratio] of [1.5, 2.3, 3.1].entries()) burst({ bus, filter: 'bandpass', from: pitch * ratio * 0.7, to: pitch * ratio * (1.15 + i * 0.1), q: 9, attack: seconds * (0.3 + i * 0.12), hold: seconds * 0.55, seconds: seconds * (0.95 - i * 0.12), gain: gain * (0.8 - i * 0.2), delay: delay + i * 0.16, pan })
+  tone({ bus, from: 43, to: 34, attack: seconds * 0.3, seconds, gain: gain * 0.7, delay })
+  const count = Math.floor(seconds * 9)
+  for (let i = 0; i < count; i++) {
+    const swell = Math.sin(((i + 1) / (count + 1)) * Math.PI)
+    burst({ bus, filter: 'bandpass', from: 1500 + random01(pitch + i) * 2300, q: 8, attack: 0.001, seconds: 0.045, gain: gain * 0.42 * swell, delay: delay + (i / count) * seconds + random01(i * 3) * 0.06, pan: pan + random01(i * 7) * 0.5 - 0.25 })
+  }
+}
+
+/** 大きな口が、柱と瓦をまとめて噛み砕く一噛み。 */
+function crunch({ tone, burst }: Graph, { bus = 'room', gain, pitch, delay = 0, pan = 0 }: VoiceOptions): void {
+  tone({ bus, from: pitch, to: pitch * 0.42, attack: 0.004, seconds: 0.42, gain: gain * 1.2, delay, pan })
+  burst({ bus, filter: 'lowpass', from: 1300, to: 200, attack: 0.004, seconds: 0.4, gain, delay, pan })
+  for (let i = 0; i < 15; i++) {
+    const at = delay + random01(pitch + i) ** 1.6 * 0.4
+    burst({ bus, filter: 'bandpass', from: 500 + random01(i * 3 + pitch) * 1700, q: 3.5, attack: 0.001, seconds: 0.05, gain: gain * (0.35 + 0.5 * random01(i * 5)), delay: at, pan })
+  }
+}
+
+/** 鼻を鳴らして、匂いを嗅ぐ音。短く3度吸い、1度吐く。 */
+function sniff({ burst }: Graph, { bus = 'room', gain, pitch, delay = 0, pan = 0 }: VoiceOptions): void {
+  for (let i = 0; i < 3; i++) burst({ bus, filter: 'bandpass', from: pitch, to: pitch * 1.9, q: 1.7, attack: 0.05, seconds: 0.13, gain: gain * (0.75 + i * 0.12), delay: delay + i * 0.17, pan })
+  burst({ bus, filter: 'bandpass', from: pitch * 0.9, to: pitch * 0.4, q: 1, attack: 0.04, seconds: 0.46, gain, delay: delay + 0.56, pan })
+}
+
 function creakDoor({ tone, burst }: Graph, { bus = 'room', gain, pitch, delay = 0, pan = 0 }: VoiceOptions, seconds: number): void {
   for (let i = 0; i < 7; i++) tone({ bus, type: 'sawtooth', from: pitch * (1 + i * 0.06), to: pitch * (1.1 + i * 0.06), attack: 0.01, seconds: seconds / 8, gain: gain * 0.4, delay: delay + (i * seconds) / 7, pan, lowpass: 1700 })
   burst({ bus, filter: 'bandpass', from: pitch * 3, q: 3, attack: seconds * 0.5, seconds, gain: gain * 0.4, delay, pan })
@@ -1133,6 +1188,9 @@ const RELAY_CUES: Partial<Record<TvEffect, readonly RelayCue[]>> = {
     tinkNeedle(graph, { bus: 'tv', gain: 0.05 + random01(i) * 0.09, pitch: 2500 + random01(i * 3) * 3300 })
     if (i % 7 === 3) splitAir(graph, { bus: 'tv', gain: 0.07, pitch: 1300 })
   }),
+  // 誰もいないはずの部屋の奥で、ときどき床が小さく鳴る
+  emptyWindow: every(4, 46, 6.3, (graph, i) => creakDoor(graph, { bus: 'tv', gain: 0.16 + 0.05 * random01(i), pitch: 150 + random01(i * 3) * 60 }, 0.5)),
+  // 7-8 以降の異変は、映像だけで気づかせる（音で知らせない）
   // 無数の羽音が集まってうねり、口が開くと、低い声のように揃う
   flockFace: [
     ...every(0, 17.4, 0.13, ({ burst }, i) => burst({ bus: 'tv', filter: 'bandpass', from: 900 + random01(i) * 1500, q: 1.6, attack: 0.012, seconds: 0.07, gain: Math.min(0.05 + i * 0.0025, 0.26) })),
@@ -1311,6 +1369,22 @@ function playOmen(graph: Graph, omen: WorldOmen): void {
       cough(graph, { gain: 0.1 + 0.34 * crowd * random01(i * 5), pitch: 105 + random01(i * 3) * 130, delay, pan: 0.35 + random01(i * 7) * 0.6 })
     }
     cough(graph, { gain: 0.3, pitch: 118, delay: 3.75, pan: 0.6 })
+    return
+  }
+  if (omen === 'flyingTown') {
+    // 右の空から近づいて、窓をかすめ、左へ抜けていく
+    const { flyingTown } = TIMELINE
+    howl(graph, { gain: 0.75, pitch: 300, delay: flyingTown, pan: 0.6 }, 4.6)
+    for (const [i, delay] of [1, 1.9, 2.7, 3.5].entries()) creakDoor(graph, { gain: 0.6 - i * 0.06, pitch: 150 + random01(i) * 60, delay: flyingTown + delay, pan: 0.8 - i * 0.16 }, 0.9)
+    // 中で、食器が割れる
+    for (let i = 0; i < 12; i++) burst({ filter: 'bandpass', from: 2600 + random01(i) * 2800, q: 11, attack: 0.001, seconds: 0.09, gain: 0.16, delay: flyingTown + 1.8 + random01(i * 3) * 1.6, pan: 0.55 })
+    return
+  }
+  if (omen === 'gnawed') {
+    const [first] = TIMELINE.gnawed
+    tone({ from: 52, to: 30, attack: 0.6, seconds: 3.6, gain: 0.7 })
+    for (const [i, delay] of [0, 0.95, 1.7].entries()) crunch(graph, { gain: 1.15 - i * 0.22, pitch: 84 - i * 7, delay: first + delay, pan: 0.6 })
+    tone({ from: 118, to: 38, attack: 0.03, seconds: 0.6, gain: 0.8, delay: first + 2.5, pan: 0.6 })
     return
   }
   if (omen === 'moon') {
@@ -1523,6 +1597,21 @@ function playHaunt(graph: Graph, haunt: HauntId): void {
     tinkNeedle(graph, { gain: 0.5, pitch: 1870, delay: stab + 0.06 })
     tone({ from: 112, to: 38, attack: 0.001, seconds: 0.7, gain: 1.1, delay: stab })
     for (const from of [659, 698, 988]) tone({ type: 'sawtooth', from, to: from * 1.05, attack: 0.006, seconds: 0.95, gain: 0.11, delay: stab, lowpass: 2600 })
+  } else if (haunt === 'stormRoom') {
+    const { rise, fall } = TIMELINE.stormRoom
+    howl(graph, { gain: 1.05, pitch: 360, pan: 0.5 }, fall + 0.9)
+    howl(graph, { gain: 0.7, pitch: 520, delay: rise, pan: -0.4 }, fall - rise)
+    for (const [i, at] of [rise, rise + 0.8, rise + 1.7].entries()) creakDoor(graph, { gain: 0.7, pitch: 105 + i * 18, delay: at, pan: 0.6 - i * 0.6 }, 0.9)
+    tone({ from: 96, to: 30, attack: 0.003, seconds: 0.9, gain: 1, delay: rise - 0.1, pan: 0.5 })
+  } else if (haunt === 'clawWall') {
+    const { swipes } = TIMELINE.clawWall
+    const pan = 0.75
+    sniff(graph, { gain: 0.5, pitch: 460, delay: 0.05, pan })
+    for (const [i, at] of swipes.entries()) rakeClaws(graph, { gain: 0.62 + i * 0.14, pitch: 1500 - i * 130, delay: at, pan }, 0.42)
+    growl(graph, { gain: 0.42, pitch: 56, delay: swipes[1] + 0.3, pan }, 1.5)
+    const last = swipes[3]
+    tone({ from: 108, to: 36, attack: 0.002, seconds: 0.8, gain: 1.05, delay: last })
+    for (const from of [554, 587, 831]) tone({ type: 'sawtooth', from, to: from * 1.05, attack: 0.008, seconds: 0.95, gain: 0.1, delay: last, lowpass: 2300 })
   } else if (haunt === 'watched') {
     const { show, hide } = TIMELINE.watched
     burst({ filter: 'highpass', from: 1400, attack: 0.01, seconds: hide - show, gain: 0.35, delay: show })
@@ -1981,6 +2070,72 @@ function playCupboard(graph: Graph): void {
   resinBreath(graph, { gain: 1.1, pitch: 520, delay: shut + 0.35, pan: -0.5 }, 1.2)
 }
 
+/** 明かりが落ちて、静まり返る。目の開く音だけが左、右と移り、床が鳴って、最後は目の前で息がする。 */
+function playDarkEyes(graph: Graph): void {
+  const { tone, burst } = graph
+  const { flicker, dark, open, shut, reopen, vanish, lit, stare, grab, blackout } = TIMELINE.darkEyes
+  for (let i = 0; i < 5; i++) click(graph, flicker + i * 0.21 + random01(i) * 0.08, 0.35)
+  click(graph, dark, 0.9)
+  tone({ from: 92, to: 28, attack: 0.002, seconds: 1.3, gain: 0.9, delay: dark })
+  // 耳が慣れるまでの、低い唸り
+  for (const from of [43, 45.5]) tone({ type: 'sawtooth', from, to: from * 1.3, attack: 3, hold: 5, seconds: lit - dark, gain: 0.3, delay: dark, lowpass: 210 })
+  const sting = (delay: number, pan: number, gain: number): void => {
+    for (const from of [659, 698, 1047]) tone({ type: 'sawtooth', from, to: from * 1.04, attack: 0.05, seconds: 1.3, gain, delay, pan, lowpass: 2200 })
+  }
+  openEye(graph, 0.9, open, -0.7, 5)
+  sting(open + 0.15, -0.6, 0.07)
+  openEye(graph, 0.7, shut - 0.12, -0.7, 9)
+  // 板の床を、素早く横切る
+  for (let i = 0; i < 5; i++) {
+    const [delay, pan] = [shut + 0.08 + i * 0.13, -0.6 + i * 0.3]
+    tone({ from: 124, to: 56, attack: 0.002, seconds: 0.13, gain: 0.7, delay, pan })
+    burst({ filter: 'bandpass', from: 700, to: 420, q: 1.6, attack: 0.01, seconds: 0.09, gain: 0.4, delay, pan })
+  }
+  openEye(graph, 1, reopen, 0.7, 13)
+  sting(reopen + 0.12, 0.6, 0.09)
+  openEye(graph, 0.7, vanish - 0.12, 0.7, 17)
+  // 近づく床鳴り。左右のどちらとも分からない
+  creakDoor(graph, { gain: 0.4, pitch: 190, delay: vanish + 0.35, pan: 0.45 }, 0.4)
+  creakDoor(graph, { gain: 0.5, pitch: 170, delay: vanish + 1.1, pan: -0.2 }, 0.45)
+  breatheBehind(graph, 0.5, vanish + 0.4)
+  for (let at = dark + 0.6, beat = 0.95; at < blackout; at += beat, beat = Math.max(beat * 0.95, 0.4)) heartbeat(graph, 0.6, at)
+  // テレビが点く
+  click(graph, lit, 0.9)
+  burst({ filter: 'highpass', from: 2400, attack: 0.002, hold: blackout - lit, seconds: blackout - lit + 0.05, gain: 0.16, delay: lit })
+  openEye(graph, 1.3, stare, 0, 21)
+  tone({ from: 96, to: 25, attack: 0.001, seconds: 1.4, gain: 1.4, delay: stare })
+  for (const from of [831, 880, 932, 1397]) tone({ type: 'sawtooth', from, to: from * 1.07, attack: 0.004, seconds: 1.5, gain: 0.15, delay: stare, lowpass: 3400 })
+  resinBreath(graph, { gain: 1, pitch: 700, delay: stare + 0.2 }, 0.9)
+  pullCloth(graph, { gain: 1, pitch: 520, delay: grab }, 0.5)
+  tone({ from: 110, to: 34, attack: 0.003, seconds: 0.6, gain: 1.3, delay: blackout - 0.08 })
+}
+
+/** 玄関の外で匂いを嗅ぎ、爪でドアを確かめて、3度ぶつかる。ドアが破れると、吼え声が正面から来る。 */
+function playBearBurst(graph: Graph): void {
+  const { tone, burst } = graph
+  const { sniffs, scratches, slams, burst: broken, blackout } = TIMELINE.bearBurst
+  for (const [i, at] of sniffs.entries()) sniff(graph, { gain: 0.5 + i * 0.16, pitch: 520 - i * 50, delay: at, pan: 0.1 })
+  // 重い足が、廊下の床を踏む
+  for (const [i, at] of [0.95, 1.95, 2.9].entries()) tone({ from: 74, to: 31, attack: 0.004, seconds: 0.34, gain: 0.7 + i * 0.1, delay: at })
+  for (const [i, at] of scratches.entries()) rakeClaws(graph, { gain: 0.6 + i * 0.12, pitch: 2300 - i * 240, delay: at }, 0.38)
+  growl(graph, { gain: 0.46, pitch: 54, delay: 4.05 }, 1)
+  for (const [i, at] of slams.entries()) {
+    knockDoor(graph, 1.1 + i * 0.25, at)
+    tone({ from: 88, to: 26, attack: 0.001, seconds: 0.7, gain: 1.1 + i * 0.15, delay: at })
+    for (let k = 0; k < 5; k++) burst({ filter: 'bandpass', from: 1700 + random01(i * 9 + k) * 2600, q: 8, attack: 0.001, seconds: 0.16, gain: 0.36, delay: at + 0.02 + k * 0.03 })
+  }
+  for (let at = 2.2, beat = 0.8; at < broken; at += beat, beat = Math.max(beat * 0.93, 0.36)) heartbeat(graph, 0.55, at)
+  // 鋼のドアが裂けて、床へ叩きつけられる
+  burst({ filter: 'lowpass', from: 3600, to: 300, attack: 0.001, seconds: 1.1, gain: 1.5, delay: broken })
+  tone({ from: 132, to: 24, attack: 0.001, seconds: 1.3, gain: 1.6, delay: broken })
+  for (let i = 0; i < 9; i++) tone({ type: 'square', from: 380 + random01(i) * 900, to: 240 + random01(i) * 500, attack: 0.001, seconds: 0.35, gain: 0.13, delay: broken + i * 0.035, lowpass: 3200 })
+  growl(graph, { gain: 1.25, pitch: 66, delay: broken + 0.2 }, blackout - broken - 0.1)
+  for (const from of [294, 311, 466]) tone({ type: 'sawtooth', from: from * 1.5, to: from * 0.8, attack: 0.12, seconds: blackout - broken, gain: 0.24, delay: broken + 0.25, lowpass: 2100 })
+  resinBreath(graph, { gain: 1.1, pitch: 420, delay: broken + 0.9 }, 1.4)
+  for (let i = 0; i < 5; i++) boneClick(graph, { gain: 0.7, pitch: 380 + random01(i) * 260, delay: blackout - 0.3 + i * 0.05 })
+  tone({ from: 96, to: 24, attack: 0.002, seconds: 1.1, gain: 1.5, delay: blackout - 0.05 })
+}
+
 function playAirRaid(graph: Graph): void {
   const { tone, burst } = graph
   const { siren, impacts, booms, incoming, burst: strike, blackout } = TIMELINE.airRaid
@@ -2057,6 +2212,8 @@ const ENDING_SOUNDS: Readonly<Record<Ending, (graph: Graph) => void>> = {
   skyEye: playSkyEye,
   resuscitation: playResuscitation,
   cupboard: playCupboard,
+  darkEyes: playDarkEyes,
+  bearBurst: playBearBurst,
   airRaid: playAirRaid,
   erosion: playErosionEnd,
   mistakes: playMistakesEnd,
@@ -2089,6 +2246,11 @@ export function createSoundManager(): SoundManager {
   let nextPull = 0
   let lastPeek = -1
   let lastNeedle = -1
+  let lastClaw = -1
+  let lastFlight = -1
+  let lastBite = -1
+  let lastGust = -1
+  let nextChew = 0
   let lastCall = -1
   let lastFlash = -1
   let nextSqueak = 0
@@ -2276,6 +2438,38 @@ export function createSoundManager(): SoundManager {
         nextCough = now + 12 + Math.random() * 12
       }
     }
+    if (hasOmen(state.damage, 'flyingTown')) {
+      // room.ts で、近くの家が窓の外を横切るたびに鳴る
+      const age = state.damage.scars.find(({ outcome }) => outcome.omen === 'flyingTown')?.age ?? 0
+      const index = Math.floor((age - TIMELINE.flyingTown) / ESCALATION.flightEvery)
+      if (lastFlight >= 0 && index > lastFlight) {
+        howl(g, { gain: SOUND.flight, pitch: 300, pan: 0.6 }, 4.4)
+        for (const [i, delay] of [1.2, 2.4].entries()) creakDoor(g, { gain: SOUND.flight, pitch: 160 + i * 25, delay, pan: 0.7 - i * 0.2 }, 0.9)
+      }
+      lastFlight = index
+    }
+    if (hasOmen(state.damage, 'gnawed')) {
+      // 初めの一口は playOmen が鳴らす。跡が増えるときは大きく、その間は、遠くで噛み続ける
+      const count = Math.ceil(gnawCount(state.damage.scars.find(({ outcome }) => outcome.omen === 'gnawed')?.age ?? 0))
+      const bitten = lastBite >= 1 && count > lastBite
+      if (nextChew === 0) nextChew = now + 9
+      if (bitten || now >= nextChew) {
+        const gain = SOUND.gnaw * (bitten ? 2.4 : 0.6 + Math.random() * 0.4)
+        for (let i = 0; i < 3; i++) crunch(g, { gain: gain * (1 - i * 0.2), pitch: 78 + Math.random() * 14, delay: i * 0.8, pan: 0.6 })
+        nextChew = now + 9 + Math.random() * 10
+      }
+      lastBite = count
+    }
+    const blowing = haunts.find(({ outcome }) => outcome.haunt === 'stormRoom')
+    if (blowing) {
+      // 初めの一度は playHaunt が鳴らす。その後は、部屋が揺れるたびに鳴る
+      const { index } = stormGust(blowing.age)
+      if (lastGust >= 0 && index > lastGust) {
+        howl(g, { gain: SOUND.gust, pitch: 340 + random01(index) * 90, pan: 0.5 }, 4)
+        creakDoor(g, { gain: SOUND.gust * 0.7, pitch: 112, delay: 1.1, pan: -0.3 }, 0.9)
+      }
+      lastGust = index
+    }
     if (has('mewing')) {
       // 発生した瞬間の鳴き声は playHaunt が鳴らす
       if (nextMew === 0) nextMew = now + 14
@@ -2365,6 +2559,13 @@ export function createSoundManager(): SoundManager {
       }
       lastNeedle = count
     }
+    const clawed = haunts.find(({ outcome }) => outcome.haunt === 'clawWall')
+    if (clawed) {
+      // 初めの4回は playHaunt が鳴らす。その後は、haunting.ts で爪の跡が増えるたびに鳴る
+      const count = Math.ceil(clawStrokes(clawed.age))
+      if (lastClaw >= TIMELINE.clawWall.swipes.length && count > lastClaw) rakeClaws(g, { gain: SOUND.claw, pitch: 1250 + random01(count) * 300, pan: 0.75 }, 0.42)
+      lastClaw = count
+    }
     const calling = haunts.find(({ outcome }) => outcome.haunt === 'intercom')
     if (calling) {
       // 初めの一度は playHaunt が鳴らす。その後は、haunting.ts の画面が点くたびに鳴る
@@ -2440,6 +2641,11 @@ export function createSoundManager(): SoundManager {
           nextPull = 0
           lastPeek = -1
           lastNeedle = -1
+          lastClaw = -1
+          lastFlight = -1
+          lastBite = -1
+          lastGust = -1
+          nextChew = 0
           lastCall = -1
           lastFlash = -1
           nextSqueak = 0

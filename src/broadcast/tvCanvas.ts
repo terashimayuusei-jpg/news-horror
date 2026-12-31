@@ -232,6 +232,12 @@ export type TvEffect =
   | 'sheetFigure'
   | 'airCrack'
   | 'needleRain'
+  | 'emptyWindow'
+  | 'wrongBear'
+  | 'mapApproach'
+  | 'flyingHouse'
+  | 'bittenHouse'
+  | 'bentCourse'
 
 /** 画面右上の時刻（0時からの秒数）。中継に映る時計も同じ値を使う。 */
 export function clockSeconds(broadcastSeconds: number): number {
@@ -705,12 +711,12 @@ export class TvCanvas {
     const { ctx } = this
     const h = 36
     const live = kind === 'live'
-    const badge = { live: 'LIVE 中継', file: '資料映像', report: '取材映像' }[kind]
+    const badge = { live: 'LIVE 中継', file: '資料映像', report: '取材映像', viewer: '視聴者提供' }[kind]
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
     ctx.font = `800 22px ${FONT}`
     const badgeWidth = ctx.measureText(badge).width + 24
-    ctx.fillStyle = live ? COLOR.accent : kind === 'report' ? '#1f6b4a' : '#4c566a'
+    ctx.fillStyle = live ? COLOR.accent : kind === 'report' || kind === 'viewer' ? '#1f6b4a' : '#4c566a'
     ctx.fillRect(x, y, badgeWidth, h)
     ctx.fillStyle = COLOR.white
     ctx.fillText(badge, x + 12, y + h / 2 + 1)

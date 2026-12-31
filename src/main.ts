@@ -265,6 +265,8 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     { of: 'curtain', yaw: ESCALATION.windowView.yaw, scene: { curtain: TIMELINE.curtain.away } },
     { of: 'airCrack', yaw: ESCALATION.crackView.yaw, pitch: ESCALATION.crackView.pitch, scene: { airCrack: TIMELINE.airCrack.eye + 0.3 } },
     { of: 'needleCeiling', yaw: 0, pitch: ESCALATION.needleView, scene: { needleCeiling: TIMELINE.needleCeiling.stab + 0.3 } },
+    { of: 'clawWall', yaw: ESCALATION.clawView.yaw, pitch: ESCALATION.clawView.pitch, scene: { clawWall: 60 } },
+    { of: 'stormRoom', yaw: ESCALATION.windowView.yaw * 0.4, scene: { stormRoom: TIMELINE.stormRoom.rise + 0.6 } },
     { of: 'windowIntruder', yaw: ESCALATION.windowView.yaw, scene: { breakIn: TIMELINE.windowIntruder.bangs[1] + 0.1 } },
     { of: 'windowIntruder', yaw: 0, scene: { breakIn: TIMELINE.windowIntruder.aware } },
     { of: 'windowPeeper', yaw: ESCALATION.windowView.yaw, scene: { peeper: TIMELINE.windowPeeper.press } },
@@ -287,6 +289,9 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     { of: 'skyEye', yaw: ESCALATION.windowView.yaw, scene: { staged: { ending: 'skyEye', seconds: TIMELINE.skyEye.shatter + 0.1 } } },
     { of: 'resuscitation', yaw: 0, pitch: ESCALATION.supineView.pitch, scene: { eyeOffset: [...ESCALATION.supineAt], staged: { ending: 'resuscitation', seconds: TIMELINE.resuscitation.press } } },
     { of: 'cupboard', yaw: ESCALATION.neighborView.yaw, scene: { staged: { ending: 'cupboard', seconds: TIMELINE.cupboard.pull } } },
+    { of: 'darkEyes', yaw: ESCALATION.lurkYaw[0], scene: { staged: { ending: 'darkEyes', seconds: TIMELINE.darkEyes.glance } } },
+    { of: 'darkEyes', yaw: ESCALATION.loomView.yaw, pitch: ESCALATION.loomView.pitch, scene: { staged: { ending: 'darkEyes', seconds: TIMELINE.darkEyes.stare } } },
+    { of: 'bearBurst', yaw: ESCALATION.doorYaw, scene: { door: -1, eyeOffset: [-0.05, 0, -0.75], staged: { ending: 'bearBurst', seconds: TIMELINE.bearBurst.burst + 1 } } },
   ]
   let previewing = false
   /**

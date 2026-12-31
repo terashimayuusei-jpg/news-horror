@@ -35,6 +35,7 @@ import { createDriverCap } from './models/driverCap.ts'
 import { createCabbageGeometry, createLeafMaterial } from './models/farm.ts'
 import { createPlatform, createRiverWater } from './models/infrastructure.ts'
 import { createStrawHat } from './models/jizo.ts'
+import { createMegaphone } from './models/siegeHouse.ts'
 import { createBread, createPlushBears, createRamenBowls, createSalmonTray } from './models/goods.ts'
 import { cardFace, cardMaterial, POSTCARD } from './models/postOffice.ts'
 import { createCrab } from './models/yearMarket.ts'
@@ -5191,6 +5192,238 @@ function createUmbrellaRepair(library: SurfaceLibrary): InsertSet {
   }
 }
 
+/** 警察の車の後ろに広げた台の上の、拡声器・無線機・見取り図。 */
+function createLoudhailer(library: SurfaceLibrary): InsertSet {
+  const object = createTable(library, library.material('paintedMetal', 0x5c6268), 0x3c4048)
+  const [resin, matte, steel, rubber] = [brush(0.42), brush(0.9), brush(0.3, 0.65), brush(0.7)]
+  const horn = createMegaphone()
+  horn.position.set(-0.36, 0.121, -0.1)
+  horn.rotation.set(0, 0.62, 1.35, 'YXZ')
+  object.add(horn)
+  // 家の周りの道を書き込んだ、手書きの見取り図
+  const plan = createPicture(1024, 720, 489, (ctx, w, h, random) => {
+    ctx.fillStyle = '#a9a798'
+    ctx.fillRect(0, 0, w, h)
+    ctx.strokeStyle = 'rgba(70, 90, 110, 0.25)'
+    ctx.lineWidth = 1.5
+    for (let x = 32; x < w; x += 32) ctx.strokeRect(x, -4, 0.1, h + 8)
+    for (let y = 32; y < h; y += 32) ctx.strokeRect(-4, y, w + 8, 0.1)
+    const line = (points: readonly (readonly [number, number])[], tone: string, width: number): void => {
+      ctx.strokeStyle = tone
+      ctx.lineWidth = width
+      ctx.beginPath()
+      points.forEach(([x, y], i) => (i ? ctx.lineTo(x + random() * 4, y + random() * 4) : ctx.moveTo(x, y)))
+      ctx.stroke()
+    }
+    for (const y of [420, 520]) line([[30, y], [360, y + 3], [700, y - 2], [990, y + 2]], '#23282e', 5)
+    for (const [x, y, bw, bh] of [[90, 170, 200, 190], [390, 150, 230, 210], [720, 180, 210, 180], [120, 570, 220, 110], [660, 570, 240, 110]] as const) line([[x, y], [x + bw, y], [x + bw, y + bh], [x, y + bh], [x, y]], '#23282e', 4)
+    line([[380, 140], [632, 142], [630, 372], [378, 370], [380, 140]], '#8e2018', 9)
+    for (const [x, y] of [[250, 470], [560, 470], [800, 470]] as const) {
+      ctx.fillStyle = '#1c3c78'
+      ctx.fillRect(x, y - 16, 62, 30)
+    }
+    ctx.fillStyle = '#23282e'
+    ctx.font = '600 40px "Noto Sans JP", "BIZ UDPGothic", "Yu Gothic", sans-serif'
+    ctx.textAlign = 'center'
+    ctx.fillText('住宅', 505, 250)
+    ctx.fillText('2階 窓', 505, 306)
+    ctx.fillText('封鎖', 70, 482)
+    ctx.fillText('封鎖', 952, 482)
+  })
+  addMesh(object, sheet(20, 14, [1, 1], 1, (u, v) => [(u - 0.5) * 0.62, 0.004 + 0.012 * Math.max(0, u - 0.8) * 5 * v, (0.5 - v) * 0.44]), printed(plan), [0.2, 0, 0.12], [0, -0.16, 0])
+  // 無線機。呼び出しの灯だけが点いている
+  const radio = new Group()
+  resin(radio, roundedBox([0.066, 0.15, 0.036], 0.008), 0x1b1d20)
+  rubber(radio, new CylinderGeometry(0.006, 0.0085, 0.15, 16), 0x141618, [-0.02, 0.15, 0])
+  for (const [x, h] of [[0.006, 0.02], [0.024, 0.016]] as const) resin(radio, new CylinderGeometry(0.008, 0.009, h, 20), 0x2c3033, [x, 0.075 + h / 2, 0])
+  for (let i = 0; i < 7; i++) rubber(radio, roundedBox([0.044, 0.0028, 0.003], 0.001), 0x34383b, [0, 0.012 - i * 0.008, 0.019])
+  addMesh(radio, new PlaneGeometry(0.044, 0.02), glow(0x9cc49a, 0.35), [0, 0.046, 0.0185])
+  addMesh(radio, new SphereGeometry(0.0032, 12, 8), glow(0xff3a1c, 3), [0.024, 0.066, 0.018]).castShadow = false
+  steel(radio, roundedBox([0.03, 0.07, 0.006], 0.002), 0x5c6264, [0, 0, -0.022])
+  radio.position.set(0.5, 0.026, 0.2)
+  radio.rotation.set(-Math.PI / 2, 0, -0.35)
+  object.add(radio)
+  // 見取り図を照らす懐中電灯と、書き込みに使ったペン
+  matte(object, new CylinderGeometry(0.0055, 0.0055, 0.13, 14).rotateZ(Math.PI / 2), 0x8e2018, [0.18, 0.012, 0.31], [0, 0.4, 0])
+  resin(object, turned([[0, -0.13], [0.017, -0.13], [0.018, 0.02], [0.027, 0.05], [0.029, 0.075], [0.025, 0.076], [0, 0.07]], 28).rotateX(Math.PI / 2), 0x202326, [0.42, 0.03, -0.22], [0, 1.9, 0])
+  return {
+    place: '警察の拡声器と無線機',
+    object,
+    views: [new FieldCamera(32, [0.36, 0.86, 1.6], [0.12, 0.08, 0.02], 0.25), new FieldCamera(28, [0.12, 0.42, 1.15], [-0.06, 0.09, 0], 0.15, 0.1)],
+    lighting: { key: { at: [-1.1, 1.4, 0.9], to: [0, 0, 0.05], intensity: 15, tint: 0xf2f0e4, angle: 0.55 }, fill: { at: [1.6, 0.7, 0.5], intensity: 3, tint: 0xff4a34 }, sky: 0.8, backdrop: 0x07090d },
+  }
+}
+
+/** 停電に備えて並べた、懐中電灯・ラジオ・電池・養生テープ・水。 */
+function createStormKit(library: SurfaceLibrary): InsertSet {
+  const object = createTable(library, library.material('wood', 0x94785a), 0x565a58)
+  const [resin, matte, metal] = [brush(0.42), brush(0.88), brush(0.28, 0.65)]
+  // 手回しの充電もできるラジオ
+  const radio = new Group()
+  resin(radio, roundedBox([0.24, 0.13, 0.062], 0.014), 0xa8492a, [0, 0.067, 0])
+  resin(radio, roundedBox([0.222, 0.112, 0.01], 0.006), 0x24272a, [0, 0.067, 0.03])
+  for (let y = 0; y < 9; y++) for (let x = 0; x < 9; x++) if (Math.hypot(x - 4, y - 4) < 4.4) resin(radio, new CylinderGeometry(0.0028, 0.0028, 0.002, 8).rotateX(Math.PI / 2), 0x0a0b0c, [-0.058 + (x - 4) * 0.0092, 0.067 + (y - 4) * 0.0092, 0.0352])
+  addMesh(radio, new PlaneGeometry(0.086, 0.03), screen(createPicture(344, 120, 494, (ctx, w, h) => {
+    ctx.fillStyle = '#b89a5c'
+    ctx.fillRect(0, 0, w, h)
+    ctx.strokeStyle = '#2a2418'
+    ctx.lineWidth = 3
+    for (let i = 0; i < 25; i++) {
+      ctx.beginPath()
+      ctx.moveTo(20 + i * 12.7, h * 0.72)
+      ctx.lineTo(20 + i * 12.7, h * (i % 6 ? 0.6 : 0.44))
+      ctx.stroke()
+    }
+    ctx.fillStyle = '#a82818'
+    ctx.fillRect(w * 0.42, h * 0.3, 5, h * 0.56)
+  }), 0.55), [0.052, 0.098, 0.0354]).castShadow = false
+  for (const [x, r] of [[0.028, 0.013], [0.079, 0.019]] as const) metal(radio, new CylinderGeometry(r, r * 1.05, 0.013, 30).rotateX(Math.PI / 2), 0x9a9c9c, [x, 0.052, 0.041])
+  metal(radio, new CylinderGeometry(0.0022, 0.003, 0.27, 10), 0xa4a8aa, [0.1, 0.24, -0.018], [0, 0, -0.42])
+  resin(radio, pipe([[-0.1, 0.13, 0], [-0.085, 0.166, 0], [0.085, 0.166, 0], [0.1, 0.13, 0]], 0.0055, 30, 10), 0x24272a)
+  radio.position.set(0.13, 0, -0.16)
+  radio.rotation.y = -0.24
+  object.add(radio)
+  // 点けたままの懐中電灯。台を横へ照らす
+  const torch = new Group()
+  resin(torch, turned([[0, 0], [0.0165, 0.001], [0.018, 0.006], [0.018, 0.13], [0.0215, 0.142], [0.0315, 0.17], [0.0325, 0.196], [0.03, 0.198], [0, 0.19]], 40), 0x202428)
+  for (let i = 0; i < 9; i++) resin(torch, new TorusGeometry(0.0181, 0.0009, 6, 36).rotateX(Math.PI / 2), 0x111315, [0, 0.022 + i * 0.0095, 0])
+  metal(torch, new TorusGeometry(0.0305, 0.0022, 10, 40).rotateX(Math.PI / 2), 0xa8acae, [0, 0.1975, 0])
+  addMesh(torch, new CylinderGeometry(0.0278, 0.0278, 0.001, 32), glow(0xfff0cc, 2.2), [0, 0.1968, 0]).castShadow = false
+  resin(torch, roundedBox([0.011, 0.024, 0.008], 0.003), 0xb8481c, [0, 0.112, 0.0185])
+  torch.position.set(-0.05, 0.0325, 0.17)
+  torch.rotation.set(0, 0.3, Math.PI / 2)
+  object.add(torch)
+  // 単1の電池
+  for (const [i, [x, z, turn]] of ([[0.14, 0.13, 0.5], [0.185, 0.175, 0.62], [0.24, 0.12, -0.3]] as const).entries()) {
+    const cell = new Group()
+    resin(cell, new CylinderGeometry(0.0168, 0.0168, 0.058, 30), i === 2 ? 0x24272a : 0x1f2c44)
+    resin(cell, new CylinderGeometry(0.01695, 0.01695, 0.017, 30, 1, true), 0xb88a34, [0, 0.0205, 0])
+    metal(cell, new CylinderGeometry(0.0048, 0.0048, 0.004, 16), 0xb0b2b0, [0, 0.031, 0])
+    cell.position.set(x, 0.0168, z)
+    cell.rotation.set(Math.PI / 2, 0, turn)
+    object.add(cell)
+  }
+  // 養生テープ。端が少しめくれている
+  matte(object, turned([[0.038, 0], [0.056, 0], [0.056, 0.05], [0.038, 0.05], [0.038, 0]], 48), 0x4c7c54, [-0.27, 0, 0.09])
+  matte(object, turned([[0.0365, 0], [0.0385, 0], [0.0385, 0.05], [0.0365, 0.05], [0.0365, 0]], 48), 0x9c8560, [-0.27, 0.0004, 0.09])
+  matte(object, sheet(12, 3, [0.09, 0.05], 0.1, (u, v) => [-0.27 + 0.0562 * Math.cos(1.1 - u * 0.5) + u * 0.02, 0.0002 + v * 0.05, 0.09 + 0.0562 * Math.sin(1.1 - u * 0.5) + u * u * 0.03]), 0x588a60)
+  // 飲み水
+  const water = new MeshStandardNodeMaterial({ color: 0x8fa8b4, roughness: 0.12, transparent: true, opacity: 0.34, depthWrite: false })
+  const label = createPicture(1560, 300, 495, (ctx, w, h) => {
+    ctx.fillStyle = '#3c6484'
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = '#c2c8c4'
+    center(ctx, 118)
+    ctx.fillText('飲料水', w / 2, h * 0.4, w * 0.24)
+    center(ctx, 66, 700)
+    ctx.fillText('2L', w / 2, h * 0.78)
+  })
+  for (const [i, [x, z]] of ([[-0.29, -0.2], [-0.165, -0.25]] as const).entries()) {
+    const bottle = new Group()
+    addMesh(bottle, turned([[0, 0.002], [0.044, 0], [0.049, 0.008], [0.0475, 0.09], [0.0495, 0.1], [0.0475, 0.112], [0.049, 0.2], [0.034, 0.25], [0.0155, 0.272], [0.0155, 0.284]], 44), water).castShadow = false
+    addWrap(bottle, 0.0497, 0.06, printed(label), [0, 0.158, 0], 0.32 - i * 0.05)
+    resin(bottle, new CylinderGeometry(0.0172, 0.0172, 0.019, 32), 0x9ca6aa, [0, 0.292, 0])
+    bottle.position.set(x, 0, z)
+    object.add(bottle)
+  }
+  return {
+    place: '停電に備える道具',
+    object,
+    views: [new FieldCamera(30, [0.24, 0.72, 1.46], [-0.01, 0.115, -0.03], 0.22), new FieldCamera(26, [0.3, 0.32, 0.86], [0.02, 0.07, 0.02], 0.14, 0.1)],
+    lighting: { key: { at: [1, 1.15, 0.7], to: [0, 0.05, 0], intensity: 9, tint: 0xffe8c4, angle: 0.6 }, fill: { at: [-1.2, 0.9, 1], intensity: 1.5, tint: 0xc4d6ff }, sky: 0.75, backdrop: 0x0e1012 },
+  }
+}
+
+/** 石こうで取ったクマの足型と、熊よけの鈴・スプレー。 */
+function createBearGoods(library: SurfaceLibrary): InsertSet {
+  const object = createTable(library, library.material('wood', 0x9c8468), 0x4c5248)
+  const [chalk, resin, metal, strap, brass] = [brush(0.92), brush(0.4), brush(0.3, 0.65), brush(0.88), brush(0.26, 0.75)]
+  const relief = createRelief(491)
+  // 足型。5本の指と、爪の先が、離れて付く
+  const bump = (x: number, y: number, [cx, cy, w, h, turn]: readonly number[]): number => {
+    const [dx, dy] = [x - cx, y - cy]
+    const [c, s] = [Math.cos(turn), Math.sin(turn)]
+    const r = Math.hypot((dx * c + dy * s) / w, (dy * c - dx * s) / h)
+    return r < 1 ? (1 - r ** 2.6) ** 0.55 : 0
+  }
+  const toes = [[-0.071, 0.052, 0.018, 0.023, 0.42], [-0.038, 0.078, 0.019, 0.025, 0.2], [0, 0.087, 0.0195, 0.026, 0], [0.038, 0.079, 0.019, 0.025, -0.2], [0.07, 0.054, 0.018, 0.023, -0.42]]
+  const claws = toes.map(([x, y, , , turn]) => [x * 1.12 - Math.sin(turn) * 0.004, y + 0.042, 0.0062, 0.0125, turn])
+  const pads = [[0, -0.008, 0.078, 0.044, 0], [-0.03, -0.022, 0.044, 0.034, 0.3], [0.03, -0.022, 0.044, 0.034, -0.3]]
+  const cast = (u: number, v: number): Vec3 => {
+    const [a, r] = [u * Math.PI * 2, v]
+    const edge = 1 + 0.035 * relief(Math.cos(a) * 3, Math.sin(a) * 3)
+    const inner = Math.min(r / 0.86, 1)
+    const [x, y] = [Math.sin(a) * inner * 0.128 * edge, 0.022 + Math.cos(a) * inner * 0.142 * edge]
+    if (r > 0.86) return [x, 0.03 * (1 - (r - 0.86) / 0.14), -y]
+    const pad = Math.max(...pads.map((shape) => bump(x, y, shape)))
+    const toe = Math.max(...toes.map((shape) => bump(x, y, shape)))
+    const claw = Math.max(...claws.map((shape) => bump(x, y, shape)))
+    const rim = 0.004 * smooth(0.8, 0.86, r)
+    return [x, 0.03 + rim + 0.015 * pad + 0.0125 * toe + 0.008 * claw + 0.0012 * relief(x * 60, y * 60) + 0.0005 * relief(x * 260, y * 260), -y]
+  }
+  chalk(object, sheet(150, 84, [1, 1], 1, cast), 0xb4b0a4, [-0.2, 0.002, 0.08], [0.0, 0.3, 0])
+  // 真鍮の鈴。革の帯で、荷物に付ける
+  const bell = new Group()
+  brass(bell, turned([[0.0385, 0], [0.041, 0.002], [0.0405, 0.007], [0.034, 0.02], [0.029, 0.04], [0.024, 0.054], [0.012, 0.0625], [0, 0.064]], 44), 0xb08a44)
+  brass(bell, turned([[0, 0.0605], [0.0225, 0.051], [0.0275, 0.038], [0.0325, 0.019], [0.0385, 0]], 44), 0x6a5226)
+  for (const [y, r] of [[0.0125, 0.0375], [0.0455, 0.0278]] as const) brass(bell, new TorusGeometry(r, 0.0011, 8, 48).rotateX(Math.PI / 2), 0x8c6c32, [0, y, 0])
+  brass(bell, new TorusGeometry(0.009, 0.0022, 10, 28), 0x9c7c3c, [0, 0.071, 0])
+  brass(bell, new SphereGeometry(0.0095, 20, 14), 0x5c4a2c, [0.012, 0.004, 0.01])
+  bell.position.set(0.17, 0.034, 0.16)
+  bell.rotation.set(1.2, 0.5, 0.3, 'YXZ')
+  object.add(bell)
+  strap(object, sheet(40, 3, [0.3, 0.02], 0.1, (u, v) => {
+    const a = u * Math.PI * 1.7 + 0.2
+    return [0.2 + 0.05 * Math.cos(a), 0.012 + 0.011 * Math.sin(a * 0.5) + (v - 0.5) * 0.02, 0.055 + 0.052 * Math.sin(a)]
+  }), 0x5c3824)
+  strap(object, sheet(40, 3, [0.3, 0.02], 0.1, (u, v) => {
+    const a = (1 - u) * Math.PI * 1.7 + 0.2
+    return [0.2 + 0.0485 * Math.cos(a), 0.012 + 0.011 * Math.sin(a * 0.5) + (v - 0.5) * 0.02, 0.055 + 0.0505 * Math.sin(a)]
+  }), 0x402618)
+  metal(object, new TorusGeometry(0.021, 0.0032, 10, 36).scale(0.72, 1, 1), 0x8c9294, [0.267, 0.0045, 0.03], [-Math.PI / 2, 0, 0.6])
+  // 熊よけのスプレー。横向きの噴射口と、抜け止めの付いた引き金
+  const can = new Group()
+  metal(can, turned([[0, 0], [0.027, 0], [0.0295, 0.004], [0.0295, 0.176], [0.024, 0.192], [0.0145, 0.198], [0.0145, 0.204], [0, 0.204]], 44), 0x1f2326)
+  // 正面から読めるのは、1周のうち4分の1ほど
+  const wrapArt = createPicture(1504, 1024, 493, (ctx, w, h) => {
+    ctx.fillStyle = '#8c1f16'
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = '#b89a34'
+    ctx.fillRect(0, h * 0.6, w, h * 0.045)
+    ctx.fillStyle = '#c9c2ac'
+    center(ctx, 170)
+    ctx.fillText('クマ', w / 2, h * 0.27, w * 0.23)
+    ctx.fillText('よけ', w / 2, h * 0.47, w * 0.23)
+    center(ctx, 84, 700)
+    ctx.fillText('スプレー', w / 2, h * 0.76, w * 0.23)
+  })
+  addWrap(can, 0.0299, 0.128, printed(wrapArt), [0, 0.094, 0], 0.3)
+  for (const y of [0.026, 0.162]) resin(can, new CylinderGeometry(0.0301, 0.0301, 0.006, 44, 1, true), 0xb89a34, [0, y, 0])
+  resin(can, roundedBox([0.036, 0.034, 0.05], 0.008), 0x191b1d, [0, 0.219, -0.002])
+  resin(can, roundedBox([0.02, 0.012, 0.062], 0.005), 0x191b1d, [0, 0.244, 0.006], [0.22, 0, 0])
+  resin(can, new CylinderGeometry(0.0055, 0.0065, 0.014, 18).rotateX(Math.PI / 2), 0xb8481c, [0, 0.224, 0.028])
+  resin(can, pipe([[0, 0.236, -0.026], [0, 0.226, -0.05], [0, 0.18, -0.054], [0, 0.128, -0.042], [0, 0.118, -0.031]], 0.0048, 24, 10), 0x191b1d)
+  resin(can, roundedBox([0.026, 0.01, 0.022], 0.003), 0xc46a1c, [0, 0.2525, -0.012], [0.22, 0, 0])
+  can.position.set(0.32, 0, -0.03)
+  can.rotation.y = -0.45
+  object.add(can)
+  // 足型の幅を測る巻き尺と、筆
+  resin(object, roundedBox([0.07, 0.034, 0.066], 0.014), 0xb08c1c, [0.03, 0.017, -0.18], [0, 0.5, 0])
+  metal(object, roundedBox([0.18, 0.0012, 0.017], 0.0004), 0xb4a860, [-0.08, 0.006, -0.115], [0, 0.5, 0])
+  for (let i = 0; i < 17; i++) resin(object, roundedBox([0.0012, 0.0006, i % 5 ? 0.006 : 0.011], 0.0002), 0x2c2a22, [-0.08 + (i - 8) * 0.01 * Math.cos(0.5), 0.0069, -0.115 - (i - 8) * 0.01 * Math.sin(0.5)], [0, 0.5, 0])
+  const powder = createRandom(492)
+  for (let i = 0; i < 90; i++) {
+    const [a, r] = [powder() * Math.PI * 2, 0.14 + powder() ** 2 * 0.12]
+    chalk(object, worldBox(0.003 + powder() * 0.004, 0.002, 0.004), 0xa8a498, [-0.2 + Math.cos(a) * r, 0.001, 0.08 + Math.sin(a) * r], [0, powder() * 3, 0])
+  }
+  return {
+    place: 'クマの足型と熊よけの道具',
+    object,
+    views: [new FieldCamera(30, [0.27, 0.78, 1.16], [0.075, 0.055, 0.05], 0.22), new FieldCamera(26, [-0.05, 0.46, 0.72], [-0.12, 0.03, 0.06], 0.14, 0.1)],
+    lighting: { key: { at: [-1.3, 0.75, 0.35], to: [0, 0, 0.05], intensity: 12, tint: 0xfff0d8, angle: 0.55 }, fill: { at: [1.2, 0.9, 1], intensity: 1.5, tint: 0xd4e2ff }, sky: 0.85, backdrop: 0x0e100d },
+  }
+}
+
 const FACTORIES: Readonly<Record<InsertId, (library: SurfaceLibrary) => InsertSet>> = {
   goods: createGoods,
   sale: createSale,
@@ -5234,6 +5467,9 @@ const FACTORIES: Readonly<Record<InsertId, (library: SurfaceLibrary) => InsertSe
   cityAlbum: createCityAlbum,
   pedals: createPedals,
   umbrellaRepair: createUmbrellaRepair,
+  loudhailer: createLoudhailer,
+  bearGoods: createBearGoods,
+  stormKit: createStormKit,
   observatory: createObservatory,
   ledTubes: createLedTubes,
   waterMeter: createWaterMeter,

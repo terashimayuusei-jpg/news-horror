@@ -52,6 +52,9 @@ export type SceneId =
   | 'ramenFair'
   | 'crashedStore'
   | 'rainyTown'
+  | 'siege'
+  | 'bearTown'
+  | 'islandPort'
 
 /**
  * 中継の合間に挟む、題材だけを見せる映像（insertScenes.ts）。中継現場は映らない。
@@ -129,6 +132,9 @@ export type InsertId =
   | 'cityAlbum'
   | 'pedals'
   | 'umbrellaRepair'
+  | 'loudhailer'
+  | 'bearGoods'
+  | 'stormKit'
   | 'zooGate'
   | 'roadBoard'
   | 'flowers'
@@ -141,9 +147,9 @@ export type InsertId =
   | 'vegetables'
   | 'ramen'
 
-/** 映像枠の左上に出す表示。live は中継、file は収録・資料映像、report はその題材のために取材した映像。 */
+/** 映像枠の左上に出す表示。live は中継、file は収録・資料映像、report はその題材のために取材した映像、viewer は住民の撮った映像。 */
 export interface VideoCaption {
-  kind: 'live' | 'file' | 'report'
+  kind: 'live' | 'file' | 'report' | 'viewer'
   place: string
 }
 
@@ -187,10 +193,12 @@ export interface ScriptContent {
 export interface NewsContent extends ScriptContent {
   scene: SceneId
   caption: VideoCaption
+  /** そのカメラの間だけ替える、左上の表示 */
+  clip?: VideoCaption & { camera: CameraIndex }
   /** 小物の異変が起きる構図には付けない（写真に隠れる） */
   photo?: NewsPhoto
   /**
-   * 現場とは別の映像。1つ目は、ほかのニュースでは使わない専用の絵で、放送の頭に見せる。2つ目は途中で挟み、使い回してよい。
+   * 現場とは別の映像。1つ目は、ほかのニュースでは使わない専用の絵で、放送の頭に見せる（例外は NRM-41 だけ）。2つ目は途中で挟み、使い回してよい。
    * 原稿の内容と食い違わないものを選び、異変と紛らわしくしない。
    * cuts を書いたニュースは、専用の絵の1種だけ
    */
@@ -971,6 +979,62 @@ export const NEWS: readonly NewsContent[] = [
     // 修理台の傘 → 雨の通りと店先 → 雨に当てた傘 → 店主の話 → 通り → 店主の話
     cuts: ['insert', 0, 1, 2, 0, 2],
     speaker: { camera: 2, role: '傘の修理店 店主', name: '鳥越 正さん（71）' },
+  },
+  {
+    id: 'NRM-41',
+    headline: '住宅に男が立てこもり 警察が説得続ける',
+    body: [
+      'きょう昼ごろ、市内の住宅に男が立てこもり、警察が説得を続けています。',
+      '男は2階の窓際に立ったまま、警察の呼びかけに応じていません。',
+      '警察は拡声器で「落ち着いて、出てきなさい」と呼びかけています。',
+      '住宅の家族は出かけていて無事で、けがをした人や人質はいません。',
+      '男は目出し帽をかぶり、カーテンの隙間に立ち続けています。',
+      '警察は近所の住民に、鍵をかけて家から出ないよう求めています。',
+    ],
+    scene: 'siege',
+    caption: { kind: 'report', place: '市内東区の住宅街（きょう昼）' },
+    inserts: ['loudhailer'],
+    // 遠くからの外観 → 警察官の背中越し → 拡声器と無線機 → 背中越し → 窓へのズーム → 横顔のアップ（男がこちらへ振り向く）。
+    // 専用の絵ではなく、遠くからの外観で始める（ユーザーの指定）
+    cuts: [0, 2, 'insert', 2, 0, 1],
+  },
+  {
+    id: 'NRM-42',
+    headline: '冬眠しないクマ 北部の住宅街に出没',
+    body: [
+      '市内北部の住宅街に、冬眠していないクマが現れました。',
+      '住民が2階の窓から、通りを横切る1頭をスマートフォンで撮影しました。',
+      '今月の目撃は5件で、場所はいずれも市の北部、山沿いの地域です。',
+      '研究者は「餌がある限り、冬でも眠らないことがある」と話します。',
+      '撮影した人は家の中にいて、これまでにけがをした人はいません。',
+      '市は戸締まりを確かめ、クマを見ても近づかないよう求めています。',
+    ],
+    scene: 'bearTown',
+    caption: { kind: 'report', place: '市のクマ対策室' },
+    clip: { camera: 0, kind: 'viewer', place: '北部の住宅街（けさ）' },
+    inserts: ['bearGoods'],
+    // 熊よけの道具 → 住民の撮った縦の映像 → 目撃マップ → 研究者の話 → 縦の映像の続き（拡大） → 目撃マップ
+    cuts: ['insert', 0, 2, 1, 0, 2],
+    speaker: { camera: 1, role: '野生動物の研究者', name: '熊谷 森夫さん（58）' },
+  },
+  {
+    id: 'NRM-43',
+    headline: '台風27号が通過 離島の町に大きな被害',
+    body: [
+      '季節外れの台風27号が通過し、南の離島・潮見島で大きな被害が出ました。',
+      'リポーターは「町の形が、一晩で変わってしまいました」と伝えています。',
+      '全半壊した住宅は40棟を超え、通りは倒れた柱や板で塞がれています。',
+      '昨夜の測候所の映像です。最大瞬間風速は58メートルに達しました。',
+      '台風はこのまま東の海上へ抜け、本土に近づくおそれはありません。',
+      '住民は前の日に島の外へ避難していて、けがをした人はいません。',
+    ],
+    scene: 'islandPort',
+    caption: { kind: 'report', place: '潮見島（けさ）' },
+    clip: { camera: 2, kind: 'report', place: '潮見島 測候所（昨夜）' },
+    inserts: ['stormKit'],
+    // 停電の備え → 高台のリポーター → 壊れた家 → 昨夜の測候所の窓 → 高台 → 壊れた家
+    cuts: ['insert', 0, 1, 2, 0, 1],
+    speaker: { camera: 0, role: '潮見島から リポーター', name: '瀬名 亮' },
   },
 ]
 

@@ -79,12 +79,13 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
       }
     }
     for (const { outcome } of ANOMALIES) {
-      if (outcome.kind !== 'player_erode') continue
-      add(`haunt-${outcome.haunt}`, (i) => missed(outcome, 2.1 + i / 60))
-      add(`haunt-${outcome.haunt}-after`, () => viewOf(newsSlot(SAMPLE_NEWS), 12, null, 0, damaged(outcome, 40)))
+      const name = outcome.kind === 'world' ? outcome.omen : outcome.haunt
+      if (outcome.kind === 'player_fatal' || !name) continue
+      add(`haunt-${name}`, (i) => missed(outcome, 2.1 + i / 60))
+      add(`haunt-${name}-after`, () => viewOf(newsSlot(SAMPLE_NEWS), 12, null, 0, damaged(outcome, 40)))
     }
     for (const [ending, line] of Object.entries(TIMELINE)) {
-      if (!('blackout' in line)) continue
+      if (typeof line !== 'object' || !('blackout' in line)) continue
       for (const share of [0.35, 0.55, 0.75, 0.9]) add(`end-${ending}_${share}`, (i) => viewOf(newsSlot(SAMPLE_NEWS), 14, null, 0, { phase: 'dying', ending, phaseSeconds: line.blackout * share + i / 60 }))
     }
     return scenes

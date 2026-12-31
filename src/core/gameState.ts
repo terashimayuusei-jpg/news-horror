@@ -315,7 +315,7 @@ function pickAnomalySlot(
       const clash = anomalies.some(
         ({ target, outcome }) => target === next.target || (outcome.kind === 'player_fatal' && next.outcome.kind === 'player_fatal'),
       )
-      if (!clash && next.fits(content)) anomalies.push(next)
+      if (!clash && !next.wholeSlot && next.fits(content)) anomalies.push(next)
     }
     return createSlot(content, anomalies, presented)
   }
@@ -549,6 +549,7 @@ export function createGame({ onEvent, onFound, log, isReady }: GameOptions): Gam
     if (slot.kind === 'news' && slot.bulletin) return slot.bulletin.at
     if (isBodyAnomaly(first)) return shuffle(bodyAppearances(slot, first))[0]
     const start = needsRelay(first) ? relayStartOf(slot) : 0
+    if (first.wholeSlot) return start
     const latest = seconds - GAME.anomalyMinSeconds
     if (latest <= start + 1 || Math.random() < GAME.appearAtStartChance) return start
     return randomIn([start + 1, latest])
@@ -763,9 +764,9 @@ export function createGame({ onEvent, onFound, log, isReady }: GameOptions): Gam
         }
         const { solvedCount, solvedAt, appearAt } = state
         const anomaly = activeAnomaly()
-        const end = anomaly && isScripted(slot)
+        const end = anomaly && !anomaly.wholeSlot && isScripted(slot)
           ? Math.min(seconds, appearAt + (isBodyAnomaly(anomaly) ? slot.pageSeconds : anomaly.target === 'bulletin' ? GAME.bulletinSeconds : GAME.anomalyMaxSeconds))
-          : solvedCount > 0
+          : !anomaly && solvedCount > 0
             ? Math.max(seconds, solvedAt + GAME.restoredMinSeconds)
             : seconds
         if (state.slotSeconds >= end) endAiring()

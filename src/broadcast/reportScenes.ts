@@ -26,13 +26,14 @@ import {
   Vector3,
 } from 'three/webgpu'
 import { createRelief, pipe, projectUv, roundedBox, sheet, turned } from '../scene/shapes.ts'
-import { uniform } from 'three/tsl'
+import { lights, uniform } from 'three/tsl'
 import { ANOMALY_TIMING, QUALITY } from './broadcastConfig.ts'
 import { addSky, baseScene, boundsOf, type FieldScene, place, track } from './fieldKit.ts'
-import { addCable, addMesh, CAMERA_INDEXES, type CameraIndex, type CameraSet, createSpot, FieldCamera, freezeShadows, glow, markDynamic, mergeStatic, smooth, type SurfaceLibrary, type Vec3, worldBox } from './kit.ts'
+import { addCable, addMesh, CAMERA_INDEXES, type CameraIndex, type CameraSet, createSpot, FieldCamera, FOOTAGE_FRAME, freezeShadows, glow, markDynamic, mergeStatic, smooth, type SurfaceLibrary, type Vec3, worldBox } from './kit.ts'
 import { createAirCrack, crackSpread } from './models/airCrack.ts'
+import { STANDOFF, standoffPose, type StandoffShot, standoffShot } from './models/balaclava.ts'
 import { createBakeryFront, createBakeryOven, createBreadShelf } from './models/bakeryShop.ts'
-import { createBuriedHead, createInterviewee, type IntervieweeId, type IntervieweeModel, SHELF_PALLOR } from './models/characters.ts'
+import { createBear, createBuriedHead, createInterviewee, createStandoffMan, type IntervieweeId, type IntervieweeModel, SHELF_PALLOR } from './models/characters.ts'
 import { createClinicDesk, createClinicRoom, createExamBed, createLightBox, createNeckStethoscope, createPartition, createStethoscope, LIGHT_BOX } from './models/clinic.ts'
 import { addTethers, BALLOON, type BalloonLook, createHotAirBalloon, createInflator } from './models/balloons.ts'
 import { createAquariumHall, createDiver, createFishes, createGlassPrints, createLightShafts, createRay, createSeabed, createTankWindow } from './models/aquarium.ts'
@@ -47,6 +48,7 @@ import { createSurveyScreen, createTvCorner } from './models/electronics.ts'
 import { createDrumLoad } from './models/drumLoad.ts'
 import { createDrapedFigure, windFolds } from './models/drapedFigure.ts'
 import { createEyeballs } from './models/eyeballs.ts'
+import { createPhoneMonitor, createPillarBars, createSightingMap, MAP_HEIGHT } from './models/bearTown.ts'
 import { createCabbageField, createCabbageHead, createGreenhouse, createKeiTruck, createMountains, createReporterMic, createSingleCabbage, createTreeLine } from './models/farm.ts'
 import { createFingers } from './models/fingers.ts'
 import { createFishShop } from './models/fishShop.ts'
@@ -59,6 +61,7 @@ import { createFlakes, createLodge, createSnowFence, createSnowField, createSnow
 import { CAN, createCanopy, createFuelCans, createKeroseneDispenser, createPetrolPump, createPriceSign, createStationShop, createTankHands } from './models/fuelStation.ts'
 import { createBalloonLight, createBridge, createGantry, createPlatform as createStationPlatform, createRevetment, createRiverWater, createWaterGauge, createWorkTruck, TRACK_GAP } from './models/infrastructure.ts'
 import { createDoorCamera, createIntercom, INTERCOM } from './models/intercom.ts'
+import { createFlyingHouse, createFlyingLeaves, createForecastScreen, createLighthouse, createPalm, createQuay, createSeaSpray, createStormSea, createWeatherOffice, PORT, SCREEN_HEIGHT } from './models/islandPort.ts'
 import { createHamletGround, createJizoRow, createLivingJizo, createSnowyFarmhouse, createStonePost, createStrawHat, hamletLevel, JIZO } from './models/jizo.ts'
 import { createBread, createLettering, createPlushBears, createRamenBowls } from './models/goods.ts'
 import { createKeyShop, KEY_SHOP } from './models/keyShop.ts'
@@ -109,17 +112,20 @@ import {
   createSwing,
   createWaders,
   type PropModel,
+  createGarbageSpot,
 } from './models/props.ts'
 import { createNoodleStation, createRamenStall } from './models/ramenFair.ts'
 import { createRailLine, createSignalPost } from './models/railMemorial.ts'
 import { createAsphaltRake, createExpressway, createFreshMat, createPaver, createRoadRoller, EXPRESSWAY } from './models/roadwork.ts'
 import { addHangingTowel, addPeg, createRooftop, createWickerBasket, DRYING } from './models/rooftop.ts'
 import { createFacingTower, createSkyDeck, createSunDisc, createViewer, createViewGuide, SKY_DECK } from './models/skyDeck.ts'
+import { createEmptyRoom, createSiegeHouse, createSiegeOfficer, SIEGE } from './models/siegeHouse.ts'
 import { createSkyEye } from './models/skyEye.ts'
 import { createSlotArms } from './models/slotArm.ts'
 import { createPassFurniture, createPassGround, createPlowBlade, createSnowLumps, createSnowSpray, passCenter, passLevel } from './models/snowPass.ts'
 import { createCoatRack, createHangingBanner, createPlatform, createSaleCard, createSaleWagon } from './models/store.ts'
-import { addRod, createBlockWall, createConeBar, createHouse, createLanterns, createOutdoorUnit, createShop, createTrafficCone, createUtilityPole } from './models/street.ts'
+import { createRuinedHouse, createStormTown, createTerrace, createWreckMaterials } from './models/stormTown.ts'
+import { addPowerLines, addRod, createBlockWall, createConeBar, createHouse, createLanterns, createOutdoorUnit, createShop, createTrafficCone, createUtilityPole } from './models/street.ts'
 import { createGhostTrain, createTrainCar } from './models/train.ts'
 import { createExerciseMat, createFoldingTable, createGymnasium, createTrainingDummy, DUMMY_REST, type TrainingDummy } from './models/trainingDummy.ts'
 import { createCharredCartons, createExtinguisher, createFireEngine, createWarehouseHall, HALL } from './models/warehouse.ts'
@@ -160,6 +166,7 @@ interface Interview {
   /** 両手で持つ物の置き場所 */
   person: Object3D
   held: Group
+  mic: Group
   /** onAir は、いまそのカメラが映っているか。取材を受けている間だけ、声に合わせて話す */
   update(time: number, onAir: boolean): void
 }
@@ -182,6 +189,7 @@ function addInterview(scene: Scene, library: SurfaceLibrary, id: IntervieweeId, 
   return {
     person,
     held,
+    mic,
     update(time, onAir) {
       const talk = onAir ? speechLevel(time) : 0
       mic.visible = onAir
@@ -4561,6 +4569,429 @@ export function createRainyTownScene(library: SurfaceLibrary): FieldScene {
       dripping.update(time)
       needles.update(time)
       puddles.update(time, 1 - changed)
+    },
+    dispose() {},
+  }
+  return field
+}
+
+/**
+ * NRM-41: 昼の民家の2階に立てこもった、目出し帽の男。映像の作りは docs/standoff.md にある。
+ * 遠くからの外観・呼びかける警察官の背中越しと続き、5文目で窓へ寄りきって（文の終わりに、横顔のアップへ繋がる）、最後の映像で、男がこちらへ振り向く。
+ * ANM-89: 窓に、初めから誰もいない。カーテンの隙間には、奥の戸口だけが見える。
+ */
+export function createSiegeScene(library: SurfaceLibrary): FieldScene {
+  const scene = baseScene(0xb9cbe0, 0.002)
+  addSky(scene, 0x2f74c4, 0x86b4dc, 0.75).set({ day: 1 })
+  const daylight = new HemisphereLight(0xcfe0ff, 0x8a7f6c, 1.55)
+  scene.add(daylight)
+  const sun = addSun(scene, 0xfff4e4, 3, [-8, 13, 12], [0, 4, 0], 5.5)
+  // 暗い部屋の中の顔と瞳を見せる照り返し。カーテンに丸い跡が残らないよう、カーテンには空と太陽だけを当てる
+  const bounce = createSpot(scene, 0xffecd0, 30, [-2.6, 2.2, 9], [-0.3, 4.8, -0.5], 0.034, 0, false)
+  bounce.penumbra = 0.9
+  bounce.decay = 1.2
+  const curtain = library.material('cloth', 0xb5aa92).clone()
+  curtain.side = DoubleSide
+  curtain.lightsNode = lights([daylight, sun])
+  scene.add(createSiegeHouse(library, curtain))
+
+  // 周りの家と電柱。引き込みの線は、窓の前を通さない
+  for (const [x, wall, seed] of [[-8.6, 0xb8a88e, 951], [9.4, 0xa9b0b4, 953]] as const) place(scene, createHouse(library, { width: 7.2, depth: 6.4, wall, seed, litWindows: 0 }), [x, 0, -0.6], -Math.PI / 2)
+  addMesh(scene, worldBox(60, 0.1, 40, 2.4), library.material('asphalt', 0x9a9c9e), [0, -0.05, 4]).castShadow = false
+  place(scene, createUtilityPole(library, true), [-4.75, 0, 2.4])
+  const wire = new MeshStandardNodeMaterial({ color: 0x141416, roughness: 0.6 })
+  for (const y of [7.3, 7.55]) addCable(scene, [-4.75, y, 2.4], [SIEGE.sides[0] + 0.4, 5.86, 0.3], 0.16, 0.012, wire)
+  for (const y of [6.7, 8]) addCable(scene, [-4.75, y, 2.4], [22, y - 0.2, 2.4], 0.7, 0.014, wire)
+  const officer = createSiegeOfficer(library)
+  place(scene, officer, [1.78, 0, 9.5], Math.PI + 0.72)
+
+  const man = createStandoffMan(library)
+  man.object.position.set(...STANDOFF.at)
+  man.object.rotation.y = STANDOFF.turn
+  man.object.traverse((part) => {
+    part.castShadow = false
+  })
+  markDynamic(man.object)
+  scene.add(man.object)
+  const room = createEmptyRoom()
+  scene.add(markDynamic(room.object))
+
+  const views: CameraSet = [
+    new FieldCamera(STANDOFF.wideFov, STANDOFF.camera, [0.2, 4.75, 0]),
+    new FieldCamera(STANDOFF.closeFov, STANDOFF.camera, [STANDOFF.at[0], 4.8, STANDOFF.at[2]]),
+    new FieldCamera(17, [2.05, 0.8, 13], [0.02, 4.72, 0], 0.35, 0.05),
+  ]
+  /** 試し撮りの構図を、番組の映像の見える範囲（FOOTAGE_FRAME）いっぱいに撮る */
+  const film = ({ camera }: FieldCamera, { position, target, fov, roll }: StandoffShot): void => {
+    camera.position.set(...position)
+    camera.lookAt(...target)
+    camera.rotateZ(roll)
+    camera.fov = MathUtils.radToDeg(2 * Math.atan((Math.tan(MathUtils.degToRad(fov) / 2) * 720) / FOOTAGE_FRAME.h))
+    camera.updateProjectionMatrix()
+  }
+  const [left, right] = SIEGE.gap
+  const field: FieldScene = {
+    scene,
+    view: views[0],
+    exposure: 0.98,
+    saturation: 0.95,
+    // 引きでも寄りでも、カーテンの隙間に見える男の上
+    props: { emptyWindow: new Box3(new Vector3(left, SIEGE.windowY - 0.45, -0.5), new Vector3(right - 0.02, SIEGE.windowY + 0.5, -0.4)) },
+    update({ time, cut, effect }) {
+      field.view = views[cut.camera]
+      field.view.update(time, cut.seconds)
+      const { zoomFrom, zoomTo, noticeAfter } = STANDOFF
+      const length = cut.length ?? 6.7
+      // 1文目は遠くから、わずかに寄るだけ。後の文では、次の文へ替わる瞬間に、横顔のアップへ繋がる
+      const zoomed = cut.page === 0 ? zoomFrom + (0.45 * cut.seconds) / length : Math.min(cut.seconds + zoomTo - length, zoomTo)
+      const seconds = [zoomed, zoomTo + cut.seconds, time][cut.camera]
+      const noticed = cut.camera === 1 ? cut.seconds - noticeAfter : -1
+      if (cut.camera !== 2) film(field.view, standoffShot(seconds, noticed, time))
+      const empty = effect === 'emptyWindow'
+      man.object.visible = !empty
+      room.setLight(empty ? 0.5 : 0)
+      field.exposure = MathUtils.lerp(0.98, 1.5, smooth(3, 14, field.view.camera.fov))
+      field.view.camera.updateMatrixWorld()
+      man.setPose(time, standoffPose(seconds, noticed), field.view.camera)
+    },
+    dispose() {},
+  }
+  return field
+}
+
+/** 住宅街とは離して置く、市のクマ対策室。奥の壁に地図と画面が掛かる */
+const BEAR_ROOM = { x: 60, wall: -3 } as const
+
+/** 熊ではない何かの、放送に映る大きさ。結末の部屋には、等身大（体長 約3.7m）で現れる */
+const WRONG_BEAR_SCALE = 0.5
+
+/** クマの通り道（X・Z）と、歩く速さ（m/秒）。1回目は通りを横切り、2回目は奥から歩いてくる */
+const BEAR_WALKS = [
+  { from: [-3.1, -23.4], to: [3.6, -21.2], speed: 0.86 },
+  { from: [1.3, -29.5], to: [0.1, -20.5], speed: 0.8 },
+] as const
+
+/**
+ * NRM-42: 住宅街に出たクマ。住民が2階の窓から縦に構えて撮った、スマートフォンの映像・研究者の話・目撃マップをつなぐ。
+ * ANM-90: 遠くを歩くのが、熊ではない何かになっている。ANM-91: 目撃マップの印が、日付とともに街の中心へ下りてくる。
+ */
+export function createBearTown(library: SurfaceLibrary): FieldScene {
+  const scene = baseScene(0x98a2a6, 0.0075)
+  const sky = addSky(scene, 0x76868f, 0xa4acae, 0.6)
+  sky.set({ day: 0 })
+  const ambient = new HemisphereLight(0xc0ccd6, 0x6c685e, 1.75)
+  scene.add(ambient)
+  // 低い朝日は家並みに遮られ、通りのほとんどが日陰になる
+  const sun = addSun(scene, 0xffdcae, 3, [16, 11, -8], [0, 0, -20], 17)
+
+  const town = new Group()
+  addMesh(town, projectUv(new PlaneGeometry(120, 190).rotateX(-Math.PI / 2), 2.4), library.material('soil', 0x8c8a78), [0, -0.02, -70]).castShadow = false
+  addMesh(town, worldBox(4.8, 0.04, 120, 2.4), library.material('asphalt', 0xb4b6b8), [0, 0, -52]).castShadow = false
+  const paint = brush(0.8)
+  for (const s of [-1, 1]) {
+    paint(town, worldBox(0.13, 0.006, 110), 0x9c9c94, [s * 2.05, 0.024, -48])
+    addMesh(town, worldBox(0.4, 0.05, 120, 1.8), library.material('concrete', 0x8c8c86), [s * 2.6, 0.02, -52])
+  }
+  const walls = [0x948c7c, 0x7e8a90, 0x9a8c80, 0x888c84, 0xa09a8c, 0x74787c]
+  for (let i = 0; i < 7; i++) {
+    for (const s of [-1, 1]) {
+      const house = createHouse(library, { width: 6.4 + ((i * 3) % 4) * 0.3, depth: 6.2, wall: walls[(i * 2 + (s > 0 ? 1 : 0)) % walls.length], seed: 1041 + i * 2 + s, litWindows: 0 })
+      place(town, house, [s * (4.6 + ((i + s) % 3) * 0.35), 0, -13.5 - i * 8.4], s > 0 ? Math.PI : 0)
+      // 門の所だけ、塀が切れている
+      for (const [long, at] of [[2.6, -2.7], [3.2, 2.3]] as const) place(town, createBlockWall(library, long, 1.25), [s * 3.05, 0, -13.5 - i * 8.4 + at])
+    }
+  }
+  const poles = [-10, -34, -58] as const
+  for (const z of poles) place(town, createUtilityPole(library, z === -34), [-2.72, 0, z])
+  for (const [i, z] of poles.entries()) if (i > 0) addPowerLines(town, [-2.72, 0, poles[i - 1]], [-2.72, 0, z])
+  place(town, createGarbageSpot(library), [2.75, 0, -30.4], -Math.PI / 2)
+  place(town, createCar(createVehiclePaints(0x9aa4a8), { shape: 'wagon', paint: 0x7c8488, seed: 1051 }), [-3.9, 0, -28.6], 0.02)
+  place(town, createTreeLine(1052, 70), [6, 0, -84])
+  const hills = createMountains(1053, 300, 62, 0x5c6a5e)
+  hills.position.set(20, -3, -170)
+  town.add(hills)
+  // 撮っている人の、2階の窓辺。手すりと、寄せたカーテンの端が映り込む
+  const sill = new Group()
+  addMesh(sill, roundedBox([3, 0.05, 0.07], 0.015), library.material('paintedMetal', 0x5c6266, 0.4), [0, 4.06, -0.62])
+  for (let i = 0; i < 13; i++) addMesh(sill, new CylinderGeometry(0.011, 0.011, 0.9, 10), library.material('paintedMetal', 0x5c6266, 0.4), [-1.2 + i * 0.2, 3.6, -0.62])
+  const curtain = brush(0.95)
+  curtain(sill, sheet(30, 6, [1, 1], 1, (u, v) => [-0.33 - 0.5 * u + 0.012 * Math.sin(v * 5), 6 - v * 3, -0.42 + 0.028 * Math.sin(u * 40)]), 0x8c8474)
+  town.add(sill)
+  mergeStatic(town)
+  scene.add(town)
+
+  // クマ対策室
+  const { x: cx, wall } = BEAR_ROOM
+  const room = new Group()
+  addMesh(room, worldBox(9, 3.4, 0.1, 2.4), library.material('interior', 0xb4b1a4), [0, 1.7, wall - 0.05])
+  addMesh(room, worldBox(9, 0.1, 6, 2.4), library.material('carpet', 0x5c6264), [0, -0.05, wall + 3])
+  addMesh(room, roundedBox([9, 0.09, 0.014], 0.004), library.material('paintedMetal', 0x5a5c58), [0, 0.045, wall + 0.007])
+  place(room, createFoldingTable(library, [3.2, 0.72, 0.6]), [0.6, 0, wall + 0.42])
+  const [matte, resin] = [brush(0.88), brush(0.42)]
+  for (let i = 0; i < 13; i++) {
+    const h = 0.29 + (i % 3) * 0.008
+    matte(room, roundedBox([0.052, h, 0.22], 0.004), [0x3c5a78, 0x6c7a52, 0x7c4a3a, 0x54565c][(i * 7) % 4], [1.5 + i * 0.056, 0.72 + h / 2, wall + 0.36], [0, 0, i === 12 ? -0.16 : 0])
+    matte(room, new PlaneGeometry(0.03, 0.09), 0xb8b6a8, [1.5 + i * 0.056 + (i === 12 ? 0.012 : 0), 0.9, wall + 0.4712])
+  }
+  for (const [i, [x, z, turn]] of ([[-0.34, 0.46, 0.2], [-0.26, 0.5, -0.12], [1.2, 0.5, 0.3]] as const).entries()) matte(room, roundedBox([0.21, 0.004, 0.297], 0.001), 0xb4b2a6, [x, 0.7225 + i * 0.004, wall + z], [0, turn, 0])
+  resin(room, roundedBox([0.07, 0.17, 0.04], 0.01), 0x24282a, [1.36, 0.805, wall + 0.42], [0, 0.4, 0])
+  resin(room, new CylinderGeometry(0.006, 0.007, 0.14, 12), 0x24282a, [1.34, 0.955, wall + 0.42])
+  resin(room, turned([[0, 0], [0.036, 0], [0.041, 0.09], [0.038, 0.09], [0.034, 0.006], [0, 0.006]], 28), 0x8c9aa0, [0.36, 0.72, wall + 0.46])
+  place(room, createPottedPlant(library, createRandom(946)), [-2, 0, wall + 0.4])
+  mergeStatic(room)
+  place(scene, room, [cx, 0, 0])
+
+  const map = createSightingMap(library)
+  map.setLegs(false)
+  const onWall = (x: number, y: number, scale: number): Spot => ({ at: [cx + x, y - MAP_HEIGHT * scale, wall + 0.03], turn: 0, scale })
+  const boards = addRoving(scene, { ...map, setCorrupted: () => {} }, [onWall(0.4, 1.53, 0.8), onWall(0.4, 1.53, 0.8), onWall(-0.58, 1.39, 0.83)])
+  const monitor = createPhoneMonitor(library)
+  const hung = (x: number, y: number, scale: number): Spot => ({ at: [cx + x, y - 0.33 * scale, wall + 0.12 * scale], turn: 0, scale })
+  const screens = addRoving(scene, { ...monitor, setCorrupted: () => {} }, [hung(1.62, 1.53, 0.86), hung(1.62, 1.53, 0.86), hung(0.84, 1.41, 1)])
+  const bear = createBear('bear')
+  const thing = createBear('bearThing')
+  for (const beast of [bear, thing]) if (beast) scene.add(markDynamic(beast.object))
+
+  const expert = addInterview(scene, library, 'bearExpert', [cx - 0.62, 0, 0], 0.24, [cx - 0.42, 1.26, 0.52], 0x5a5a40)
+  const lamp = createSpot(scene, 0xfff2dc, 0, [cx + 1.6, 2.9, 1.8], [cx, 1.3, wall], 0.75, 0)
+  const fill = new PointLight(0xdfe8f4, 0, 9, 1.4)
+  fill.position.set(cx - 1.2, 2.2, 1.6)
+  scene.add(fill)
+
+  // 縦に構えた映像。2回目は、同じ窓から指で拡大している
+  const phone = new FieldCamera(50, [0.25, 5.15, 0.4], [0.1, 1.9, -22], 2.4, 0.03)
+  const phoneZoomed = new FieldCamera(25, [0.25, 5.15, 0.4], [0.35, 0.95, -24], 1.9, 0.12, 5)
+  const bars = createPillarBars()
+  scene.add(bars.object)
+  const views: CameraSet = [
+    phone,
+    new FieldCamera(36, [cx - 0.4, 1.52, 2.1], [cx - 0.2, 1.46, 0], 0.7),
+    new FieldCamera(34, [cx + 0.1, 1.5, 1.05], [cx + 0.1, 1.46, wall], 0.35),
+  ]
+  const [sightings, beasts] = [new Box3(), new Box3()]
+  const refreshShadows = createShadowRefresh(scene)
+  const field: FieldScene = {
+    scene,
+    view: views[0],
+    exposure: 1,
+    saturation: 0.9,
+    props: { wrongBear: beasts, mapApproach: sightings },
+    update({ time, cut, effectSeconds, effect }) {
+      const { camera } = cut
+      const indoors = camera !== 0
+      const later = (cut.page ?? 0) > 2
+      field.view = camera === 0 && later ? phoneZoomed : views[camera]
+      field.view.update(time, cut.seconds)
+      bars.object.visible = !indoors
+      if (!indoors) bars.follow(field.view.camera)
+      field.saturation = indoors ? 0.9 : 0.8
+      boards.moveTo(camera)
+      screens.moveTo(camera)
+      sightings.copy(boards.bounds)
+      if (!indoors) sightings.copy(OUT_OF_SIGHT)
+      expert.person.visible = camera === 1
+      expert.update(time, camera === 1)
+      sun.intensity = indoors ? 0 : 3.6
+      ambient.intensity = indoors ? 1.15 : 3.1
+      lamp.intensity = indoors ? 34 : 0
+      fill.intensity = indoors ? 5 : 0
+
+      const wrong = effect === 'wrongBear'
+      const { from, to, speed } = BEAR_WALKS[indoors || !later ? 0 : 1]
+      // 画面の中の映像は、同じ場面を繰り返し流している
+      const seconds = indoors ? time % 7.4 : cut.seconds
+      const { halt, stare } = ANOMALY_TIMING.wrongBear
+      // 熊ではない何かは、途中で足を止め、撮っている窓のほうへ向き直る
+      const stopped = wrong && !indoors ? Math.max(0, seconds - halt) : 0
+      const [dx, dz] = [to[0] - from[0], to[1] - from[1]]
+      const long = Math.hypot(dx, dz)
+      const gone = Math.min((speed * (seconds - stopped)) / long, 1)
+      const [x, z] = [from[0] + dx * gone, from[1] + dz * gone]
+      const heading = Math.atan2(dx, dz)
+      const toWindow = Math.atan2(0.25 - x, 0.4 - z)
+      for (const beast of [bear, thing]) {
+        if (!beast) continue
+        const { object } = beast
+        object.visible = (beast === thing) === wrong
+        const parent = indoors ? monitor.stage : scene
+        if (object.parent !== parent) parent.add(object)
+        object.scale.setScalar(beast === thing ? WRONG_BEAR_SCALE : 1)
+        object.position.set(x, 0, indoors ? 0 : z)
+        object.rotation.y = heading + (toWindow - heading) * smooth(0.4, stare, stopped)
+        // 足の運びは、進んだ距離に合わせる（元の動きは秒速0.41m）。熊ではない何かは、歩幅が狭い分だけせわしない
+        if (object.visible) beast.pose(stopped > 0.3 ? 'Idle' : 'Walk', stopped > 0.3 ? stopped : (seconds * speed * (beast === thing ? 1.4 : 1)) / 0.41, true)
+      }
+      if (indoors) beasts.copy(screens.bounds)
+      else beasts.set(new Vector3(x - 0.95, 0, z - 0.7), new Vector3(x + 0.95, 1.25, z + 0.7))
+      const { from: begins, every } = ANOMALY_TIMING.mapApproach
+      map.setApproach(effect === 'mapApproach' ? Math.max(0, (effectSeconds - begins) / every) : 0)
+      refreshShadows(`${camera}/${later}/${wrong}`)
+    },
+    dispose() {},
+  }
+  return field
+}
+
+/** その映像には映らない異変の範囲。どのカメラからも後ろになる、空の上 */
+const OUT_OF_SIGHT = new Box3(new Vector3(0, 900, 900), new Vector3(0.01, 900.01, 900.01))
+
+/** 台風の過ぎた町は、港（前の晩の映像）と離して作る。x は町の中心、top と edge は高台の床の高さと縁 */
+const STORM_TOWN = { x: 260, top: 8.2, edge: 2.6 } as const
+
+/** ANM-92 で、前の晩の映像の窓の外に、家の浮いている所（中心） */
+const DRIFT: Vec3 = [12.5, 17.5, -74]
+
+/** 前の晩の、雨を降らせる範囲の中心。測候所の中には入れない */
+const RAIN_AT: Vec3 = [-8, 4, -0.6]
+
+/**
+ * NRM-43: 台風の過ぎた離島の町。高台のリポーター・壊れた家・前の晩に測候所の窓から撮った映像をつなぐ。
+ * ANM-92: 丘の家並みの1軒が、空に浮いている。ANM-93: 壊れた家が、何かに食い荒らされた姿になる。ANM-94: 進路図の線が、灯ノ原市へ曲がっていく。
+ */
+export function createIslandPort(library: SurfaceLibrary): FieldScene {
+  const { x: tx, top, edge } = STORM_TOWN
+  const night = new FogExp2(0x2c3438, 0.016)
+  const morning = new FogExp2(0xa8b0b0, 0.0052)
+  const scene = baseScene(0xa8b0b0, 0.0052)
+  const [darkSky, paleSky] = [markDynamic(new Group()), markDynamic(new Group())]
+  addSky(darkSky, 0x1c2428, 0x343e42, 1.1).set({ day: 0 })
+  addSky(paleSky, 0x64788a, 0xacb2b0, 0.85).set({ day: 0 })
+  scene.add(darkSky, paleSky)
+  const ambient = new HemisphereLight(0xb4c0cc, 0x5c584e, 1.7)
+  scene.add(ambient)
+  const sun = addSun(scene, 0xffe6c4, 2.6, [tx + 12, 15, 9], [tx - 1, 0, -9], 17)
+
+  // 前の晩の港
+  const port = new Group()
+  port.add(createQuay(library), createStormSea(), createWeatherOffice(library))
+  for (const [x, z, wall, seed] of [[...PORT.house.at.filter((_, i) => i !== 1), 0xa8a698, 963], [-17.4, -12, 0x8c9094, 971], [-9.6, -24, 0x8c8a80, 973]] as const) place(port, createHouse(library, { width: 6.8, depth: 6, wall, seed, litWindows: 0 }), [x, 0, z], -Math.PI / 2 + 0.36)
+  place(port, createUtilityPole(library, false), [-4.6, 0, -13.4])
+  const palms = ([[-10.2, -2.5, 4.6, 981], [-14.6, -16, 5.4, 983]] as const).map(([x, z, height, seed]) => {
+    const palm = createPalm(library, seed, height)
+    place(port, palm.object, [x, 0, z])
+    return palm
+  })
+  const lighthouse = createLighthouse(library)
+  place(port, lighthouse.object, [6.6, 0.4, -52])
+  const [spray, leaves] = [createSeaSpray(), createFlyingLeaves(60)]
+  port.add(spray.object, leaves.object)
+  // 横殴りの雨。右の沖から吹きつける
+  const slant = new Group()
+  slant.rotation.z = -0.82
+  slant.position.set(...RAIN_AT)
+  const rain = createFalling('rain', createRainStreak(), 1700, [0, 0, 0], [15, 11, 9], { long: 0.5, thick: 0.0022, speed: 13 })
+  rain.mesh.castShadow = false
+  slant.add(markDynamic(rain.mesh))
+  port.add(markDynamic(slant))
+  scene.add(markDynamic(port))
+
+  // 夜が明けた町
+  const land = new Group()
+  const wreck = createWreckMaterials(library)
+  const { object: town, adrift, setAdrift } = createStormTown(library, wreck)
+  const [toppled, leaning] = [createUtilityPole(library, true), createUtilityPole(library, false)]
+  toppled.rotation.set(-1.42, 0, 0.5)
+  toppled.position.set(3.4, 0.2, -5.4)
+  leaning.rotation.set(0.12, 0.2, -0.34)
+  leaning.position.set(-3.1, 0, -16.5)
+  town.add(toppled, leaning)
+  const rubber = new MeshStandardNodeMaterial({ color: 0x0f1011, roughness: 0.7 })
+  for (const [from, to, sag] of [[[0.2, 8, -16.4], [3.2, 0.4, -12], 0.6], [[0.4, 7.4, -16.4], [-4.6, 5.4, -8.4], 0.9], [[-0.1, 8.2, -16.6], [6.2, 4.4, -21], 0.8]] as const) addCable(town, [...from], [...to], sag, 0.016, rubber)
+  const paints = createVehiclePaints(0xa8b0b0)
+  const flipped = createCar(paints, { shape: 'wagon', paint: 0x8c9090, seed: 1061, front: 0.35, rear: 0.1 })
+  flipped.position.set(1.4, 1.42, -12.8)
+  flipped.rotation.set(Math.PI - 0.16, 0.7, 0.07)
+  town.add(flipped)
+  const boat = createFishingBoat(library, 0x2c4c6c)
+  boat.position.set(4.4, 0.75, -26)
+  boat.rotation.set(0.05, 0.9, 0.42)
+  town.add(boat)
+  mergeStatic(town)
+  const ruin = createRuinedHouse(library, wreck)
+  land.add(town, ruin.object)
+  place(land, createTerrace(library, top, edge), [0, 0, 0])
+  place(scene, markDynamic(land), [tx, 0, 0])
+
+  const chart = createForecastScreen(library)
+  const { back } = PORT.office
+  const boards = addRoving(scene, { ...chart, setCorrupted: () => {} }, [
+    { at: [tx - 1.15, top, 3.6], turn: 0.5, scale: 0.72 },
+    { at: [tx - 0.2, 0.2, -4.6], turn: -0.16, scale: 0.95 },
+    { at: [-6.2, 1.5 - SCREEN_HEIGHT * 0.86, back + 0.2], turn: -0.26, scale: 0.86 },
+  ])
+  const flying = createFlyingHouse(library)
+  scene.add(flying)
+
+  const reporter = addInterview(scene, library, 'stormReporter', [tx + 1.46, top, 4.76], 0.06, [tx + 1.46, top + 1.35, 5.03], 0x33507c)
+  reporter.mic.rotation.set(0.34, 0, 0.22)
+  const lamp = createSpot(scene, 0xfff0d8, 0, [-7.4, 2.5, 10.4], [-7.6, 1.3, back], 0.95, 0)
+
+  const views: CameraSet = [
+    new FieldCamera(46, [tx + 1.6, top + 1.62, 7.2], [tx - 0.75, top + 0.72, -0.36], 0.9),
+    new FieldCamera(47, [tx - 0.7, 2.35, 2.1], [tx - 3.4, 2.5, -7], 1.5, 0.07),
+    new FieldCamera(46, [-9.3, 1.15, 11.2], [-8.02, 1.47, 6.4], 0.8),
+  ]
+  const [aloft, course, eaten] = [new Box3(), new Box3(), new Box3()]
+  const devoured = boundsOf(ruin.target)
+  const refreshShadows = createShadowRefresh(scene)
+  const field: FieldScene = {
+    scene,
+    view: views[0],
+    exposure: 1.05,
+    saturation: 0.85,
+    props: { flyingHouse: aloft, bittenHouse: eaten, bentCourse: course },
+    update({ time, cut, effectSeconds, effect }) {
+      const { camera } = cut
+      field.view = views[camera]
+      field.view.update(time, cut.seconds)
+      const storm = camera === 2
+      port.visible = storm
+      darkSky.visible = storm
+      land.visible = !storm
+      paleSky.visible = !storm
+      const air = storm ? night : morning
+      if (scene.fog instanceof FogExp2) {
+        scene.fog.color.copy(air.color)
+        scene.fog.density = air.density
+      }
+      if (scene.background instanceof Color) scene.background.copy(air.color)
+      ambient.intensity = storm ? 0.95 : 2.3
+      sun.intensity = storm ? 0 : 3.4
+      lamp.intensity = storm ? 22 : 0
+      field.saturation = storm ? 0.7 : 0.85
+      boards.moveTo(camera)
+      chart.setPosts(!storm)
+      course.copy(boards.bounds)
+      const { from, seconds } = ANOMALY_TIMING.bentCourse
+      chart.setBend(effect === 'bentCourse' ? Math.max(0, (effectSeconds - from) / seconds) : 0)
+      ruin.setDevoured(effect === 'bittenHouse')
+      eaten.copy(storm ? OUT_OF_SIGHT : devoured)
+      // 高台からは、家の下のほうが帯に隠れる
+      if (camera === 0) eaten.min.y += 2.4
+
+      const blown = effect === 'flyingHouse' ? effectSeconds : 0
+      setAdrift(blown)
+      const [x, y, z] = DRIFT
+      flying.scale.setScalar(storm && effect === 'flyingHouse' ? 1 : 0)
+      flying.position.set(x + 3 * Math.sin(blown * 0.11), y + 0.5 * Math.sin(blown * 0.4), z)
+      flying.rotation.set(0.03 * Math.sin(blown * 0.31), -Math.PI / 2 + 0.3 + blown * 0.012, 0.07 + 0.03 * Math.sin(blown * 0.23))
+      if (storm) aloft.set(new Vector3(-3.7, -4.2, -3.7), new Vector3(3.7, 4.6, 3.7)).translate(flying.position)
+      else {
+        adrift[camera].getWorldPosition(aloft.min)
+        aloft.max.copy(aloft.min).add(new Vector3(4.2, 8, 4))
+        aloft.min.sub(new Vector3(4.2, 0.6, 4))
+      }
+
+      reporter.person.visible = camera === 0
+      reporter.update(time, camera === 0)
+      if (storm) {
+        rain.update(time)
+        spray.update(time)
+        leaves.update(time)
+        lighthouse.update(time)
+        for (const palm of palms) palm.update(time)
+      }
+      refreshShadows(`${camera}/${effect === 'bittenHouse'}`)
     },
     dispose() {},
   }

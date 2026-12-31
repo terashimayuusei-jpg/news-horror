@@ -7,8 +7,9 @@ import {
   Matrix4,
   Mesh,
   MeshBasicNodeMaterial,
+  MeshLambertMaterial,
   MeshStandardNodeMaterial,
-  type Object3D,
+  Object3D,
   PlaneGeometry,
   PointLight,
   Quaternion,
@@ -18,9 +19,10 @@ import {
   Vector3,
 } from 'three/webgpu'
 import { cameraPosition, color, cos, exp, float, max, mix, mx_noise_float, positionWorld, reflect, sin, smoothstep, step, texture, uniform, uv, vec2, vec3 } from 'three/tsl'
-import { type Atmosphere, crackPeek, drumStare, ESCALATION, footprintCount, intercomCall, needleDrop, TIMELINE, xrayFlash } from '../anomaly/escalation.ts'
+import { type Atmosphere, clawStrokes, crackPeek, drumStare, ESCALATION, footprintCount, intercomCall, needleDrop, stormGust, TIMELINE, xrayFlash } from '../anomaly/escalation.ts'
 import { addMesh, clamp01, loft, type Ring, smooth, type SurfaceLibrary, type Vec3 } from '../broadcast/kit.ts'
 import { createAirCrack, crackSpread } from '../broadcast/models/airCrack.ts'
+import { createClawGouges, type Swipe } from '../broadcast/models/clawGouges.ts'
 import { createBuriedHead, createDoorIntruder, SHELF_PALLOR } from '../broadcast/models/characters.ts'
 import { createDrapedFigure } from '../broadcast/models/drapedFigure.ts'
 import { createDrumLoad } from '../broadcast/models/drumLoad.ts'
@@ -44,7 +46,7 @@ import { createFatalScenes } from './fatalScenes.ts'
 import { createNoiseVolume } from './noiseVolume.ts'
 import { DOOR, ROOM, WINDOW } from './room.ts'
 import { type RoomSurfaces, TILE } from './roomSurfaces.ts'
-import { turned } from './shapes.ts'
+import { sheet, turned } from './shapes.ts'
 import { createWindowBreak } from './windowBreak.ts'
 
 const HAUNTING = {
@@ -183,6 +185,13 @@ const HAUNTING = {
   stabTo: 1.17,
   /** 天井から1本ずつ落ちて、刺さる所。先頭の3本はローテーブル、ほかは床 */
   dropsAt: [[0.63, 0.312, -1.05], [0.95, 0.312, -1.2], [0.72, 0.312, -1.27], [0.2, 0, -1.12], [-0.42, 0, -1.24], [0.36, 0, -0.86], [-0.16, 0, -0.98]],
+  /** 右の壁の、爪の跡。壁の上の位置（Z と Y。先頭の4つの後は、1つずつ増える）と、壁際から当てる光 */
+  clawAt: [[-0.98, 1.9], [-0.6, 1.68], [-1.36, 1.72], [-0.24, 1.96], [-1.62, 1.95], [-0.96, 1.3], [0.08, 1.72], [-0.44, 1.2], [-1.4, 1.18], [-0.68, 2.08], [0.3, 1.96]],
+  clawLight: [1.12, 2.05, -0.6],
+  clawGlare: [0.6, 0.09],
+  /** 突風に舞う紙の枚数と、落ちる範囲（X・Z） */
+  paperCount: 26,
+  paperArea: [[-0.75, 1.2], [-1.75, 0.2]],
   /** 影が立ち上がる位置（TV の手前）と、覆いかぶさる位置 */
   shadowFrom: -1.62,
   shadowTo: -0.45,
@@ -513,6 +522,56 @@ function createOwnCrack() {
   }
 }
 
+/** ANM-91: 右の壁紙に、内側から付く爪の跡。 */
+function createOwnGouges() {
+  const random = createRandom(911)
+  const swipes = HAUNTING.clawAt.map(([z, y], i): Swipe => ({ at: [z, y], lean: (random() - 0.35) * 0.5 * (i % 2 ? -1 : 1), long: 0.42 + random() * 0.26 }))
+  const gouges = createClawGouges(swipes, 912)
+  gouges.mesh.position.x = ROOM.width / 2 - 0.004
+  gouges.mesh.rotation.y = -Math.PI / 2
+  return gouges
+}
+
+/** ANM-94: 突風に舞う、部屋の紙。吹くたびに部屋を横切り、収まると床へ落ちる。 */
+function createStormPapers() {
+  const { paperCount, paperArea: [[x0, x1], [z0, z1]] } = HAUNTING
+  const paper = sheet(6, 8, [0.148, 0.21], 1, (u, v) => [(u - 0.5) * 0.148, 0.012 * Math.sin(u * 3) * Math.sin(v * 5), (v - 0.5) * 0.21])
+  const mesh = new InstancedMesh(paper, new MeshLambertMaterial({ color: 0xa8a69c, side: DoubleSide }), paperCount)
+  mesh.frustumCulled = false
+  mesh.castShadow = false
+  mesh.raycast = () => {}
+  const random = createRandom(985)
+  const seeds = Array.from({ length: paperCount }, () => ({ delay: random() * 0.28, high: 0.75 + random() * 1.1, wave: random() * 6, spin: new Vector3(random() * 9 - 4.5, random() * 7 - 3.5, random() * 9 - 4.5) }))
+  // i 枚目の、k 度目の突風が収まった後の場所。0 は、窓際の棚の裏
+  const rest = (i: number, k: number): Vec3 => {
+    if (k === 0) return [1 + (i % 5) * 0.12, 0.3, ROOM.backZ + 0.12]
+    const at = createRandom(i * 31 + k * 7)
+    return [x0 + (x1 - x0) * at(), 0.006 + i * 0.0004, z0 + (z1 - z0) * at()]
+  }
+  const [pose, from, to] = [new Object3D(), new Vector3(), new Vector3()]
+  return {
+    mesh,
+    update(age: number) {
+      const { index, progress } = stormGust(age)
+      for (const [i, { delay, high, wave, spin }] of seeds.entries()) {
+        const u = MathUtils.clamp((progress - delay) / (1 - 0.28), 0, 1)
+        const flown = smooth(0, 1, u)
+        const lift = Math.sin(Math.PI * u) ** 0.7
+        pose.position.copy(from.set(...rest(i, index))).lerp(to.set(...rest(i, index + 1)), flown)
+        pose.position.x += lift * 0.5 * Math.sin(u * 7 + wave)
+        pose.position.y += lift * high * (index === 0 ? 1 : 0.55)
+        pose.position.z += lift * 0.35 * Math.sin(u * 5 + wave * 2)
+        // 落ちたら、床に寝る
+        pose.rotation.set(spin.x * lift, wave + spin.y * u, spin.z * lift)
+        pose.scale.setScalar(index === 0 && u === 0 ? 0 : 1)
+        pose.updateMatrix()
+        mesh.setMatrixAt(i, pose.matrix)
+      }
+      mesh.instanceMatrix.needsUpdate = true
+    },
+  }
+}
+
 /** ANM-88: 屋根と天井を突き抜けた針。天井より上に残る分は、天井に隠れる。 */
 function createCeilingNeedles() {
   const { needleArea: [[x0, x1], [z0, z1]], needleCount, needleThick, stabAt, stabTo, dropsAt } = HAUNTING
@@ -655,7 +714,10 @@ export function createHaunting(
   scene.add(intercom.object, ownCurtain.mesh)
   const ownCrack = createOwnCrack()
   const ceilingNeedles = createCeilingNeedles()
-  scene.add(ownCrack.object, ceilingNeedles.object)
+  const ownGouges = createOwnGouges()
+  scene.add(ownCrack.object, ceilingNeedles.object, ownGouges.mesh)
+  const papers = createStormPapers()
+  scene.add(papers.mesh)
   // 玄関から入ってくる男。外部モデルが無いときは、窓の侵入者が代わりに入ってくる
   const doorIntruder = createDoorIntruder()
   // 画面を覆うほど迫るため、背後の部屋を計算せずに済むよう先に描く
@@ -1017,7 +1079,20 @@ export function createHaunting(
           glare.position.set(WINDOW.x - 0.42, 1.35, ROOM.backZ + 0.42)
         }
       }
-      const { airCrack: cracked, needleCeiling: pierced } = atmosphere
+      const { airCrack: cracked, needleCeiling: pierced, clawWall: clawed } = atmosphere
+      papers.mesh.visible = atmosphere.stormRoom !== null
+      if (atmosphere.stormRoom !== null) papers.update(atmosphere.stormRoom)
+      ownGouges.mesh.visible = clawed !== null && atmosphere.staged?.ending !== 'wallEyes'
+      if (clawed !== null) {
+        ownGouges.setDrawn(clawStrokes(clawed))
+        const { look, away } = TIMELINE.clawWall
+        const watching = smooth(look, look + 0.5, clawed) * (1 - smooth(away, away + 0.7, clawed))
+        if (breakIn === null && approach === null && (watching > 0 || glare.intensity === 0)) {
+          const [seen, left] = HAUNTING.clawGlare
+          glare.intensity = left + (seen - left) * watching
+          glare.position.set(...HAUNTING.clawLight)
+        }
+      }
       // 目の前を覆う結末の間は、空中に残さない
       ownCrack.object.visible = cracked !== null && atmosphere.crash === null && atmosphere.staged === null
       if (cracked !== null) ownCrack.update(cracked, elapsedSeconds, Math.min(atmosphere.ambient, 1))

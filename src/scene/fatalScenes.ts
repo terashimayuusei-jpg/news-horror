@@ -3,13 +3,17 @@ import {
   BufferGeometry,
   type Camera,
   Float32BufferAttribute,
+  Euler,
   Group,
+  InstancedMesh,
   Matrix4,
   Mesh,
   MeshBasicNodeMaterial,
   type Object3D,
+  MeshStandardNodeMaterial,
   PlaneGeometry,
   type PointLight,
+  Quaternion,
   type Scene,
   type Texture,
   Vector3,
@@ -19,7 +23,7 @@ import type { StagedEnding } from '../anomaly/anomalies.ts'
 import { type Atmosphere, compressionAt, TIMELINE } from '../anomaly/escalation.ts'
 import { ANOMALY_TIMING } from '../broadcast/broadcastConfig.ts'
 import { addMesh, clamp01, mergeStatic, smooth, type SurfaceLibrary } from '../broadcast/kit.ts'
-import { createSignWorker, type SignWorkerModel } from '../broadcast/models/characters.ts'
+import { createBear, createSignWorker, createStandoffMan, type SignWorkerModel } from '../broadcast/models/characters.ts'
 import { distanceToLine, pulseBeats, pulseWave } from '../broadcast/models/pulse.ts'
 import { createExcavatorArm } from '../broadcast/models/excavator.ts'
 import { createFoldedMan } from '../broadcast/models/foldedMan.ts'
@@ -159,6 +163,32 @@ const STAGE = {
     approach: 0.075,
     color: 0xa9bede,
     light: 0.3,
+  },
+  darkEyes: {
+    /** 目の開く隅の立ち位置（X, Z）と、目の高さ（m） */
+    lurk: [[-1.08, -1.05, 1.4], [1.02, -1.3, 1.62]],
+    /** 目の前で覗き込む立ち位置と、体の向き（docs/standoff.md の静止画の値） */
+    at: [0.36, 0, -0.36],
+    turn: -0.4,
+    /** 覆いかぶさるときに、寄ってくる長さ（m） */
+    lean: 0.16,
+    /** 布からのぞく肌の色と、目の光（目の明るさ・瞳の照り返し）。隅では遠いぶん強くする */
+    skin: 0x8a7a74,
+    glow: { far: [2.6, 0.8], near: [0.17, 0] },
+    lamp: [-0.35, 1, 0.5],
+    color: 0xb8c8e0,
+    light: 0.8,
+  },
+  bearBurst: {
+    /** Burst の動きを、ドアが破れる何秒前から始めるかと、動きの速さ（倍率） */
+    lead: 0.32,
+    haste: 1.12,
+    /** 飛び散る破片の数・速さ（m/秒） */
+    shards: 90,
+    speed: 3.6,
+    color: 0xb9cbe6,
+    light: 1.5,
+    lightAt: [-0.35, 1.75, 0.5],
   },
 } as const
 
@@ -752,6 +782,112 @@ function createCupboard(library: SurfaceLibrary, glare: PointLight): FatalScene 
   }
 }
 
+/** 目出し帽の男の、足元から目までの高さ（m） */
+const MASKED_EYE = 1.603
+
+/** ANM-89: 窓にいなかった男。暗い部屋の隅で同じ目が開き、閉じるたびに移って、最後は目の前で覗き込んでいる。 */
+function createDarkEyes(library: SurfaceLibrary, glare: PointLight): FatalScene {
+  const line = TIMELINE.darkEyes
+  const { lurk, at, turn, lean, skin, glow, lamp, color: tint, light } = STAGE.darkEyes
+  const object = new Group()
+  const man = createStandoffMan(library, skin)
+  object.add(man.object)
+  return {
+    object,
+    update(t, time, camera) {
+      const { position: eye } = camera
+      const close = t >= line.vanish + 0.4
+      const [x, z, high] = lurk[t < line.reopen - 0.3 ? 0 : 1]
+      const come = 0.25 * smooth(line.stare, line.grab, t) + smooth(line.grab, line.blackout, t) ** 2
+      if (close) {
+        man.object.position.set(at[0] - 0.4 * lean * come, at[1], at[2] + lean * come)
+        man.object.rotation.y = turn
+      } else {
+        man.object.position.set(x, high - MASKED_EYE, z)
+        man.object.rotation.y = Math.atan2(eye.x - x, eye.z - z)
+      }
+      // まぶたが上がりきるたびに、見開く
+      const lids = (from: number, to: number): number => smooth(from, from + 0.5, t) * (1 - smooth(to - 0.16, to, t))
+      const seen = close ? smooth(line.stare, line.stare + 0.09, t) : lids(line.open, line.shut) + lids(line.reopen, line.vanish)
+      man.object.visible = t > line.dark && (!close || t > line.lit - 0.3)
+      camera.updateMatrixWorld()
+      man.setPose(time, {
+        look: 1,
+        turn: 0,
+        frown: seen,
+        blink: 1 - seen,
+        sway: 0.012 * Math.sin(time * 1.3),
+        raise: close ? 0.66 : 0,
+        tilt: close ? 0.18 : 0,
+      }, camera, close ? 1 + 0.12 * come : 0)
+      const [level, pupil] = close ? glow.near : glow.far
+      man.setGlow(seen * level, pupil)
+      glare.color.set(tint)
+      glare.intensity = close ? light * smooth(line.stare - 0.05, line.stare + 0.08, t) : 0
+      glare.position.set(lamp[0], lamp[1], lamp[2])
+    },
+  }
+}
+
+/** ANM-90: 玄関のドアを破って突っ込んでくる、熊ではない何か。原点を敷居に合わせた動き（Burst）を使う。 */
+function createBearBurst(glare: PointLight): FatalScene {
+  const line = TIMELINE.bearBurst
+  const { lead, haste, shards, speed, color: tint, light, lightAt } = STAGE.bearBurst
+  const object = new Group()
+  const beast = createBear('bearThing')
+  if (beast) {
+    const { position, rotation } = beast.object
+    position.set(DOOR.x, 0, ROOM.frontZ)
+    // 敷居から、後ずさった目の位置へまっすぐ来る
+    rotation.y = Math.atan2(-0.05 - DOOR.x, EYE_Z - 0.75 - ROOM.frontZ)
+    object.add(beast.object)
+    beast.object.traverse((part) => {
+      part.renderOrder = -1
+    })
+  }
+  // ドア枠の周りから、壁の下地と塗料の欠片が飛ぶ
+  const random = createRandom(951)
+  const debris = new InstancedMesh(roundedBox([0.05, 0.03, 0.012], 0.002), new MeshStandardNodeMaterial({ color: 0x8c8880, roughness: 0.9 }), shards)
+  debris.frustumCulled = false
+  const pieces = Array.from({ length: shards }, () => {
+    const side = random()
+    const [x, y] = side < 0.35 ? [DOOR.x - DOOR.width / 2, random() * DOOR.height] : side < 0.6 ? [DOOR.x + DOOR.width / 2, random() * DOOR.height] : [DOOR.x + (random() - 0.5) * DOOR.width, DOOR.height]
+    return {
+      from: new Vector3(x, y, ROOM.frontZ - 0.02),
+      push: new Vector3((random() - 0.5) * 2.4, random() * 1.6 - 0.2, -speed * (0.35 + random() * 0.75)),
+      spin: new Vector3(random() * 18 - 9, random() * 18 - 9, random() * 18 - 9),
+      size: 0.3 + random() ** 2 * 1.5,
+    }
+  })
+  object.add(debris)
+  const [matrix, place, turn, size, euler] = [new Matrix4(), new Vector3(), new Quaternion(), new Vector3(), new Euler()]
+  return {
+    object,
+    update(t) {
+      const since = t - line.burst
+      if (beast) {
+        // 閉まっている間は、ドアの向こうに隠れている
+        beast.object.visible = t >= line.scratches[0]
+        beast.pose('Burst', Math.max(since + lead, 0) * haste, false)
+      }
+      for (const [i, { from, push, spin, size: scale }] of pieces.entries()) {
+        const flown = Math.max(since, 0)
+        place.copy(from).addScaledVector(push, (1 - Math.exp(-flown * 1.6)) / 1.6)
+        place.y = Math.max(place.y - 4.9 * flown ** 2, 0.012)
+        const landed = Math.min(flown, 0.7)
+        turn.setFromEuler(euler.set(spin.x * landed, spin.y * landed, spin.z * landed))
+        debris.setMatrixAt(i, matrix.compose(place, turn, size.setScalar(since > 0 ? scale : 0)))
+      }
+      debris.instanceMatrix.needsUpdate = true
+      if (t < line.burst) return
+      // 部屋の中のわずかな灯が、迫ってくる口の中を照らす
+      glare.color.set(tint)
+      glare.intensity = light * smooth(0, 0.15, since)
+      glare.position.set(...lightAt)
+    },
+  }
+}
+
 export interface FatalScenes {
   update(atmosphere: Atmosphere, elapsedSeconds: number, camera: Camera): void
 }
@@ -772,6 +908,8 @@ export function createFatalScenes(scene: Scene, library: SurfaceLibrary, glare: 
     skyEye: createWindowEye(glare, windowBreak),
     resuscitation: createResuscitation(library, glare),
     cupboard: createCupboard(library, glare),
+    darkEyes: createDarkEyes(library, glare),
+    bearBurst: createBearBurst(glare),
     airRaid: createAirRaid(glare, noiseAt, town, windowBreak),
   }
   const entries = Object.entries(scenes)

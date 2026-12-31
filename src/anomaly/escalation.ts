@@ -113,6 +113,14 @@ export const TIMELINE = {
   airCrack: { cracks: [0.25, 0.95, 1.6], look: 0.5, fall: 2.05, eye: 2.75, away: 3.7 },
   /** needleCeiling: 屋根の音が変わる時刻・見上げる間・針の先が出始める時刻・長い1本が目の前まで突き抜ける時刻 */
   needleCeiling: { patter: 0.15, look: 0.5, pierce: 0.95, stab: 2.6, away: 3.7 },
+  /** clawWall: 右の壁を見る間と、内側から引っかかれる時刻 */
+  clawWall: { look: 0.5, swipes: [0.75, 1.45, 2.05, 2.75], away: 3.9 },
+  /** stormRoom: 突風が吹き込んで強まりきる時刻・TV に割り込む文の出る間・収まり始める時刻 */
+  stormRoom: { rise: 1.1, show: 1.5, hide: 3.6, fall: 3.5 },
+  /** gnawed: 窓の外の街並みが齧られる時刻（被害が起きてからの秒数） */
+  gnawed: [1.2, 34, 71],
+  /** flyingTown: 初めの家が、窓の外へ現れる時刻 */
+  flyingTown: 0.5,
   /** breathBehind: 背後で息を吐く時刻 */
   breathBehind: { exhale: 0.7 },
   doorIntruder: { message: 3.5, messageEnd: 8.1, turn: 1.9, unlock: 3.5, open: 4.2, enter: 5, lunge: 7.6, blackout: 8.1, end: 9.4 },
@@ -322,6 +330,42 @@ export const TIMELINE = {
     blackout: 10.6,
     end: 12,
   },
+  darkEyes: {
+    message: 0.8,
+    messageEnd: 3.7,
+    /** 明かりが瞬いて落ち、テレビも消える */
+    flicker: 0.35,
+    dark: 1.6,
+    /** ベッドの奥の隅で目が開き、閉じて、窓の側で開き直す */
+    open: 2.7,
+    glance: 3,
+    shut: 4.7,
+    reopen: 5.5,
+    follow: 5.8,
+    vanish: 7,
+    /** どこにも見えない間、辺りを探す。テレビがひとりでに点くと、目の前にいる */
+    search: 7.2,
+    lit: 9.1,
+    stare: 9.75,
+    /** 覆いかぶさってくる */
+    grab: 10.9,
+    blackout: 11.4,
+    end: 12.9,
+  },
+  bearBurst: {
+    message: 0.9,
+    messageEnd: 4.2,
+    /** ドアの隙間から匂いを嗅ぐ時刻。その音に振り向く */
+    sniffs: [0.3, 1.25, 2.3],
+    turn: 1.6,
+    /** 爪でドアを確かめ、やがて体ごとぶつかる */
+    scratches: [3.1, 3.65, 4.1],
+    slams: [4.95, 5.75, 6.4],
+    /** ドアが破れて、頭から突っ込んでくる */
+    burst: 7,
+    blackout: 9.2,
+    end: 10.7,
+  },
   airRaid: {
     message: 1,
     messageEnd: 4.2,
@@ -364,6 +408,10 @@ export const ESCALATION = {
   glanceYaw: -0.2,
   /** 窓・転がり込んだ床・立ち上がった顔を見る向き（ラジアン） */
   windowView: { yaw: -0.42, pitch: 0.17 },
+  /** gnawed で、身を乗り出して窓の外の街並みを見る向き（ラジアン） */
+  outsideView: { yaw: -0.5, pitch: 0.13 },
+  /** 窓の外の街並みへ目を凝らす画角（平常時への倍率） */
+  outsideFov: 0.5,
   floorView: { yaw: -0.24, pitch: -0.24 },
   standView: { yaw: -0.02, pitch: 0.32 },
   /** 立ち上がるあいだの明滅。1秒あたりの切り替え回数と、明るい割合 */
@@ -444,8 +492,24 @@ export const ESCALATION = {
   needleView: 0.62,
   needleEvery: 12,
   needleDrops: 7,
+  /** clawWall の壁を見る向き（ラジアン）と、その後、爪の跡が1つずつ増える間隔（秒）と数 */
+  clawView: { yaw: -0.86, pitch: 0.12 },
+  clawEvery: 16,
+  clawLater: 7,
+  /** stormRoom の揺れの大きさ（m とラジアン）・その後、突風が繰り返す間隔（秒）と、初めの突風に対する強さ */
+  gustShake: 0.011,
+  gustRoll: 0.012,
+  gustEvery: 17,
+  gustRemain: 0.5,
+  /** flyingTown で、近くを飛ぶ家が横切る間隔と、横切るのにかかる長さ（秒） */
+  flightEvery: 21,
+  flightSeconds: 5.5,
   /** cupboard の中で、隣の人を見る向き（ラジアン） */
   neighborView: { yaw: 1.32, pitch: -0.02 },
+  /** darkEyes で、目の開く隅を見る角度（左・右、ラジアン）・目の前の男を見上げる角度と、消えた後の部屋の明るさ */
+  lurkYaw: [0.6, -0.5],
+  loomView: { yaw: -0.22, pitch: 0.27 },
+  lurkDark: 0.16,
   /** resuscitation で、床から見上げる目線（左右・上下・傾き、ラジアン）と、目の位置のずれ（m） */
   supineView: { yaw: 0.04, pitch: 1.2, roll: 0.06 },
   supineAt: [0, -0.8, 0.28],
@@ -544,6 +608,9 @@ export interface Atmosphere {
   petals: number
   /** 窓の外へ降りてきた月の高さ（0〜1） */
   moon: number
+  /** 窓の外を家が飛び始めてからの秒数（null は不在）と、街並みに付いた食い千切られた跡の数。端数は、噛みつく途中 */
+  flyingTown: number | null
+  gnawed: number
   stain: number
   /** 部屋の物が浮き上がってからの秒数。飛び散った後も増え続け、荒れたまま残る。null は無事 */
   wreck: number | null
@@ -570,6 +637,10 @@ export interface Atmosphere {
   /** 空中にひびが走り始めてからの秒数と、天井から針が出始めてからの秒数。null は不在 */
   airCrack: number | null
   needleCeiling: number | null
+  /** 右の壁が、内側から引っかかれ始めてからの秒数。null は不在 */
+  clawWall: number | null
+  /** 部屋に突風が吹き始めてからの秒数。null は不在 */
+  stormRoom: number | null
   /** ベッドの布団が、下からの息で持ち上がる度合い */
   bedSwell: number
   /** 天井からの水滴と、床の水溜まりの広がり */
@@ -581,7 +652,7 @@ export interface Atmosphere {
   interference: number
   /** 番組に割り込む一文。null は割り込みなし */
   interrupt: string | null
-  /** 玄関ドアの開き具合 */
+  /** 玄関ドアの開き具合。負の値は、部屋の内側へ破られた度合い */
   door: number
   /** 叩かれたドアの震えと、ノブの回り具合（0〜1） */
   doorShake: number
@@ -649,6 +720,7 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
   const underBed = haunts.find(({ outcome }) => outcome.haunt === 'underBed')
   const wreck = haunts.find(({ outcome }) => outcome.haunt === 'poltergeist')
   const ageOf = (id: HauntId): number | null => haunts.find(({ outcome }) => outcome.haunt === id)?.age ?? null
+  const scarAge = (id: WorldOmen): number | null => scars.find(({ outcome }) => outcome.omen === id)?.age ?? null
   const t = state.phaseSeconds
 
   const a: Atmosphere = {
@@ -666,6 +738,8 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
     procession: omenLevel('procession'),
     petals: omenLevel('season'),
     moon: omenLevel('moon'),
+    flyingTown: scarAge('flyingTown'),
+    gnawed: gnawCount(scarAge('gnawed')),
     stain: clamp01(erosion * ESCALATION.stainPerErosion),
     wreck: wreck ? wreck.age : null,
     cabbage: ageOf('cabbage'),
@@ -682,6 +756,8 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
     curtain: ageOf('curtain'),
     airCrack: ageOf('airCrack'),
     needleCeiling: ageOf('needleCeiling'),
+    clawWall: ageOf('clawWall'),
+    stormRoom: ageOf('stormRoom'),
     bedSwell: underBed ? bedBreath(underBed.age) : 0,
     leak: hauntLevel('leak'),
     handprints: hauntLevel('handprints'),
@@ -888,6 +964,22 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
         const flinch = smooth(stab, stab + 0.12, t) * up
         a.view = { yaw: 0, pitch: up * ESCALATION.needleView - flinch * 0.3, freedom: 1 - up, haste: 2 }
         a.eyeOffset = [0, flinch * -0.05, flinch * 0.16]
+      } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'clawWall') {
+        // 音のする壁へ耳を寄せ、紙が裂けて身を引く
+        const { look, swipes, away } = TIMELINE.clawWall
+        const watching = smooth(look, look + 0.5, t) * (1 - smooth(away, away + 0.7, t))
+        const near = smooth(look + 0.2, swipes[2], t) * (1 - smooth(swipes[3], swipes[3] + 0.2, t) * 0.7) * watching
+        const jolt = Math.max(0, ...swipes.map((at) => (t >= at ? Math.exp((at - t) * 8) : 0))) * watching
+        const { yaw, pitch } = ESCALATION.clawView
+        a.view = { yaw: watching * yaw, pitch: watching * pitch, freedom: 1 - watching, haste: 2 }
+        a.eyeOffset = [near * 0.42 + Math.sin(time * 71) * jolt * 0.004, near * 0.16, near * -0.36]
+      } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'stormRoom') {
+        // 鳴る窓と TV の間で、身を固くする
+        const { rise, show, hide, fall } = TIMELINE.stormRoom
+        const tense = smooth(0.2, rise, t) * (1 - smooth(fall, fall + 0.8, t))
+        a.view = { yaw: tense * ESCALATION.windowView.yaw * 0.4, pitch: tense * 0.05, freedom: 1 - tense, haste: 1.8 }
+        if (t >= show && t < hide) a.interrupt = '台風の中心は　いま　この部屋です'
+        a.interference = Math.max(a.interference, 0.5 * smooth(0.3, show, t) * (1 - smooth(hide, hide + 1, t)))
       } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'surroundHum') {
         // TV の電源が勝手に入り切りを繰り返す
         if (t > 0.3 && t < 3 && blink(time * 0.45, 9, 0.5) === 0) a.signal = 'off'
@@ -909,6 +1001,15 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
       if (state.ending) applyEnding(a, state.ending, state.phase === 'gameover' ? TIMELINE[state.ending].end : t, time)
       break
   }
+  // 突風のたびに、部屋ごと揺れて、明かりが瞬く
+  if (a.stormRoom !== null) {
+    const { level } = stormGust(a.stormRoom)
+    const { gustShake, gustRoll } = ESCALATION
+    const [x, y, z] = a.eyeOffset
+    a.eyeOffset = [x + (Math.sin(time * 23) + 0.5 * Math.sin(time * 41)) * level * gustShake, y + Math.sin(time * 31) * level * gustShake * 0.7, z]
+    a.roll += (Math.sin(time * 5.3) + 0.4 * Math.sin(time * 13)) * level * gustRoll
+    if (level > 0.3) a.lamp *= 0.3 + 0.7 * blink(time, 17, 0.68)
+  }
   return a
 }
 
@@ -927,6 +1028,29 @@ export function needleDrop(age: number): { count: number; since: number } {
   const passed = age - TIMELINE.needleCeiling.away - 4
   const count = Math.min(Math.max(Math.ceil(passed / ESCALATION.needleEvery), 0), ESCALATION.needleDrops)
   return { count, since: count === 0 ? 0 : passed - (count - 1) * ESCALATION.needleEvery }
+}
+
+/** clawWall で、これまでに引っかいた回数。端数は、いま引いている途中。初めの4回の後は、間を置いて1回ずつ増える。 */
+export function clawStrokes(age: number): number {
+  const { swipes, away } = TIMELINE.clawWall
+  const { clawEvery, clawLater } = ESCALATION
+  const later = Array.from({ length: clawLater }, (_, i) => away + 6 + i * clawEvery)
+  return [...swipes, ...later].reduce((sum, at) => sum + clamp01((age - at) / 0.42), 0)
+}
+
+/** gnawed で、街並みに付いた食い千切られた跡の数。端数は、いま噛みついている途中。 */
+export function gnawCount(age: number | null): number {
+  return age === null ? 0 : TIMELINE.gnawed.reduce((sum, at) => sum + clamp01((age - at) / 0.16), 0)
+}
+
+/** stormRoom の突風。index は何度目か（0 は初めの突風）、progress は1度の間の進み具合（0〜1）、level は強さ（0〜1）。 */
+export function stormGust(age: number): { index: number; progress: number; level: number } {
+  const { rise, fall } = TIMELINE.stormRoom
+  const { gustEvery, gustRemain } = ESCALATION
+  const later = age - fall - 7
+  if (later < 0) return { index: 0, progress: clamp01(age / (fall + 1)), level: smooth(0.1, rise, age) * (1 - smooth(fall, fall + 1.1, age)) }
+  const since = later % gustEvery
+  return { index: 1 + Math.floor(later / gustEvery), progress: clamp01(since / 4), level: gustRemain * smooth(0, 1, since) * (1 - smooth(2.2, 4, since)) }
 }
 
 /** footprints が付いている歩数。壁を登りきると、天井を伝って、間を置きながら近づいてくる。 */
@@ -1018,6 +1142,21 @@ function applyOmen(a: Atmosphere, omen: WorldOmen, t: number, time: number): voi
     case 'moon':
       // 街並みの影から昇り、こちらを見下ろして止まる
       a.moon = smooth(line.flash, line.flash + 2.6, t)
+      break
+    case 'gnawed': {
+      // 噛み砕かれるたびに、床まで響く
+      const jolt = Math.max(0, ...[0, 0.95, 1.7].map((delay) => t - TIMELINE.gnawed[0] - delay).map((since) => (since >= 0 ? Math.exp(-since * 5) : 0)))
+      // 窓の外の音を確かめようと、身を乗り出す
+      const near = smooth(0.2, 1.1, t) * (1 - smooth(3.2, 4.1, t))
+      a.view = { yaw: near * ESCALATION.outsideView.yaw, pitch: near * ESCALATION.outsideView.pitch, freedom: 1 - near, haste: 1.8 }
+      a.eyeOffset = [near * 0.36 + Math.sin(time * 61) * jolt * 0.006, near * 0.12 + Math.sin(time * 47) * jolt * 0.007, near * -0.7]
+      a.fov = 1 - (1 - ESCALATION.outsideFov) * near
+      break
+    }
+    case 'flyingTown':
+      a.view.yaw *= 1.9
+      a.view.pitch = 0.12 * smooth(0.2, 1, t) * (1 - smooth(2.8, 3.8, t))
+      a.fov = 1 - 0.25 * smooth(0.2, 1, t) * (1 - smooth(2.8, 3.8, t))
       break
     case 'fire':
     case 'siren':
@@ -1462,6 +1601,57 @@ function applyEnding(a: Atmosphere, ending: Ending, t: number, time: number): vo
       a.muffle = 0.45 + 0.4 * smooth(line.pull, line.shut, t)
       a.blackout = Math.max(1 - smooth(line.wake, line.wake + 0.5, t), 0.35 * dread * closed)
       a.tvHidden = t > line.turn + 1.1
+      break
+    }
+    case 'darkEyes': {
+      const line = TIMELINE.darkEyes
+      const { lurkYaw: [left, right], loomView } = ESCALATION
+      a.staged = { ending, seconds: t }
+      const lost = smooth(line.search, line.search + 0.35, t)
+      const back = smooth(line.lit - 0.75, line.lit - 0.25, t)
+      // 目を追って左、右。見失って部屋を見回し、テレビへ戻る。前に立つ胴が見え、それから顔を見上げる
+      const up = smooth(line.stare - 0.3, line.stare, t)
+      const eyes = left * smooth(line.glance, line.glance + 0.6, t) + (right - left) * smooth(line.follow, line.follow + 0.4, t)
+      const searching = 0.75 * Math.sin((t - line.search) * 4.2 - 0.7)
+      const near = t >= line.stare ? Math.exp((line.stare - t) * 5) : 0
+      a.view = {
+        yaw: (eyes + (searching - eyes) * lost) * (1 - back) + loomView.yaw * (0.5 * back + 0.5 * up),
+        pitch: loomView.pitch * up + 0.04 * smooth(line.glance, line.glance + 0.6, t) + 0.04 * Math.sin(time * 1.9) * lost * (1 - back),
+        freedom: 1 - smooth(line.dark, line.glance, t),
+        haste: 2.2,
+      }
+      a.eyeOffset = [Math.sin(time * 73) * near * 0.006, Math.sin(time * 2.4) * 0.004 + Math.sin(time * 81) * near * 0.006, 0.05 * near]
+      if (t < line.dark) {
+        if (t > line.flicker) a.lamp *= blink(time, 9, 0.45)
+        break
+      }
+      a.lamp = 0
+      a.ambient *= ESCALATION.lurkDark
+      a.signal = t < line.lit ? 'off' : 'lost'
+      break
+    }
+    case 'bearBurst': {
+      const line = TIMELINE.bearBurst
+      a.staged = { ending, seconds: t }
+      const hit = (times: readonly number[], fade: number): number => Math.max(0, ...times.map((at) => (t >= at ? Math.exp((at - t) * fade) : 0)))
+      const turn = smooth(line.turn, line.turn + 0.9, t)
+      const slam = hit(line.slams, 6)
+      const broken = t >= line.burst
+      const recoil = smooth(line.burst, line.burst + 0.35, t)
+      const crash = broken ? Math.exp((line.burst - t) * 3) : 0
+      // 引っかく音に耳を澄ませ、ぶつかられるたびに身がすくむ。破られると、のけぞる
+      a.view = { yaw: turn * ESCALATION.doorYaw, pitch: turn * -0.04 + recoil * 0.05, freedom: 1 - smooth(0.6, line.turn, t), haste: 2.6 }
+      a.eyeOffset = [
+        turn * -0.05 + Math.sin(time * 67) * (slam * 0.008 + crash * 0.016),
+        turn * 0.06 - recoil * 0.06 + Math.sin(time * 81) * (slam * 0.008 + crash * 0.016),
+        turn * -0.55 - recoil * 0.2,
+      ]
+      a.doorShake = Math.max(slam, hit(line.scratches, 5) * 0.35) * Math.sin(time * 74)
+      // 体当たりのたびに、錠が歪んで隙間が開いていく
+      const bent = line.slams.filter((at) => t >= at).length
+      a.door = broken ? -1 * smooth(line.burst, line.burst + 0.14, t) : -0.02 * bent - 0.05 * slam
+      a.doorLight = turn
+      if (t > line.scratches[0]) a.lamp *= 0.3 + 0.7 * blink(time, 5, 0.72)
       break
     }
     case 'airRaid': {

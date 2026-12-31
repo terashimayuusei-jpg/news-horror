@@ -36,6 +36,8 @@ const ALL_NEWS = [...NEWS, ...LIGHT_NEWS]
 const newGame = () => createGame({ onFound() {}, onEvent() {}, log() {}, isReady: () => true })
 
 // ---- 原稿と映像 ----
+/** 専用の絵ではなく現場から始める例外（ユーザーの指定） */
+const OPENS_ON_SCENE = new Set(['NRM-41'])
 assertOwnPictures()
 for (const { id, body } of ALL_NEWS) for (const sentence of body) if ([...sentence].length > LINE_LENGTH) fault('文が長い', id, sentence)
 for (const { id, sentence } of ANOMALIES) if (sentence && [...sentence].length > LINE_LENGTH) fault('文が長い', id, sentence)
@@ -50,7 +52,7 @@ for (const news of ALL_NEWS) {
       if (cuts.at(-1)?.kind === kind) cuts.at(-1).seconds += 0.05
       else cuts.push({ kind, seconds: 0.05 })
     }
-    if (cuts[presented ? 1 : 0].kind !== '差し込み0') fault('専用の絵で始まらない', news.id)
+    if (!OPENS_ON_SCENE.has(news.id) && cuts[presented ? 1 : 0].kind !== '差し込み0') fault('専用の絵で始まらない', news.id)
     for (const order of news.inserts.keys()) {
       const least = order > 0 ? SHOWN.second : news.cuts ? SHOWN.directed : SHOWN.own
       const shown = cuts.find(({ kind }) => kind === `差し込み${order}`)?.seconds ?? 0

@@ -393,6 +393,9 @@ export interface Cut {
   studio: boolean
   camera: CameraIndex
   seconds: number
+  /** このカットの長さ（秒）と、原稿の何文目か（0始まり）。1文ごとに映像が替わるニュース（cuts）だけが持つ */
+  length?: number
+  page?: number
   /** 差し込み映像なら、枠の中で何回目か（0始まり）。中継なら null */
   insert: number | null
 }
@@ -439,7 +442,8 @@ export function cutAt({ id, inserts: footage, cuts }: CutSource, slotSeconds: nu
     const seconds = slotSeconds - page * pageSeconds
     const shot = cuts[page]
     if (seconds < lead) return { studio: true, camera: 0, seconds, insert: null }
-    return shot === 'insert' ? { studio: false, camera: 0, seconds: seconds - lead, insert: 0 } : { studio: false, camera: shot, seconds: seconds - lead, insert: null }
+    const length = pageSeconds - lead
+    return shot === 'insert' ? { studio: false, camera: 0, seconds: seconds - lead, insert: 0 } : { studio: false, camera: shot, seconds: seconds - lead, length, page, insert: null }
   }
   const { random, lengthIn } = createCutDice(id)
   let camera: CameraIndex = 0

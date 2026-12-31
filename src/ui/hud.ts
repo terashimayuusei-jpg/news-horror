@@ -53,6 +53,8 @@ const ENDING_TEXT: Record<Ending, string> = {
   skyEye: '観測されていたのは、この部屋のほうだった。',
   resuscitation: '訓練は続いている。次の人形は、よくできているそうだ。',
   cupboard: '戸棚の奥には、もう一人ぶんの場所が空けてあった。',
+  darkEyes: '男は、初めからあの家にはいなかった。',
+  bearBurst: '今月6件目の目撃場所は、この部屋だった。',
   airRaid: '最後まで、テレビを消せなかった。',
 }
 
