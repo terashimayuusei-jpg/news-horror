@@ -168,12 +168,19 @@ export type GameEvent =
   | 'sleep'
   | 'blue'
 
+/** 見逃した異変と、その日（0 から）。翌日からの帰り道に、跡が残る */
+export interface Miss {
+  id: string
+  day: number
+}
+
 /** その日を始めた時点の記録。ゲームオーバーの後は、ここからやり直す。 */
 interface Checkpoint {
   corrects: number
   missed: number
   mistakes: number
   damage: Damage
+  misses: readonly Miss[]
   /** 前日までに流れたニュース・解説・異変・速報・青い画面。三日間で二度は使わない */
   aired: readonly string[]
 }
@@ -218,6 +225,8 @@ export interface GameState {
   /** 直前の誤指摘からの秒数 */
   sinceMistake: number
   damage: Damage
+  /** これまでに見逃した異変。その日をやり直すと、その日の分は消える */
+  misses: readonly Miss[]
   /** 直前に放置した異変の結果 */
   lastOutcome: Outcome | null
   ending: Ending | null
@@ -267,7 +276,7 @@ export interface Game {
   debugEndSlot(): void
   /** DEV 専用: 指定した異変を放置した結果をすぐに起こす。 */
   debugMiss(id: string): void
-  /** DEV 専用: 指定した日（0 から）の最初へ移る。被害は今のまま持ち込む。 */
+  /** DEV 専用: 指定した日（0 から）の最初へ移る。被害と見逃した記録は今のまま持ち込むので、放置してから翌日へ移ると、帰り道の跡を見られる。 */
   debugDay(day: number): void
   /** DEV 専用: 帰り道を飛ばして、自室のドアを開ける所から始める。 */
   debugGoHome(): void
@@ -501,7 +510,7 @@ const copyDamage = ({ scars, haunts }: Damage): Damage => ({
   haunts: haunts.map((entry) => ({ ...entry })),
 })
 
-const NEW_GAME: Checkpoint = { corrects: 0, missed: 0, mistakes: 0, damage: { scars: [], haunts: [] }, aired: [] }
+const NEW_GAME: Checkpoint = { corrects: 0, missed: 0, mistakes: 0, damage: { scars: [], haunts: [] }, misses: [], aired: [] }
 
 /** checkpoint の続きとして、その日の最初の状態を作る。 */
 function createState(day = 0, checkpoint: Checkpoint = NEW_GAME): GameState {
@@ -528,6 +537,7 @@ function createState(day = 0, checkpoint: Checkpoint = NEW_GAME): GameState {
     mistakes: 0,
     sinceMistake: Infinity,
     damage: copyDamage(checkpoint.damage),
+    misses: checkpoint.misses,
     lastOutcome: null,
     ending: null,
   }
@@ -643,12 +653,13 @@ export function createGame({ onEvent, onFound, log, isReady }: GameOptions): Gam
 
   /** 眠って翌日へ進む。被害と記録は持ち越し、古い侵食から順に収まる。 */
   const nextDay = (): void => {
-    const { corrects, missed, mistakes, damage, checkpoint } = state
+    const { corrects, missed, mistakes, damage, misses, checkpoint } = state
     startDay(state.day + 1, {
       corrects,
       missed,
       mistakes: checkpoint.mistakes + mistakes,
       damage: { scars: damage.scars, haunts: damage.haunts.slice(GAME.erosionHealedPerNight) },
+      misses,
       aired: airedByNow(),
     }, state.upcoming ?? undefined)
   }
@@ -704,6 +715,7 @@ export function createGame({ onEvent, onFound, log, isReady }: GameOptions): Gam
       die(ending)
       return
     }
+    state.misses = [...state.misses, { id: anomaly.id, day: state.day }]
     if (outcome.kind === 'player_erode' && outcome.haunt === 'rewind') rewindSlot()
     enter('missed')
     onEvent(outcome.kind === 'world' ? 'world' : 'erode')
@@ -953,7 +965,7 @@ export function createGame({ onEvent, onFound, log, isReady }: GameOptions): Gam
       endAiring()
     },
     debugDay(day) {
-      startDay(day, { ...NEW_GAME, damage: copyDamage(state.damage) })
+      startDay(day, { ...NEW_GAME, damage: copyDamage(state.damage), misses: state.misses })
     },
     debugGoHome() {
       if (state.phase !== 'walking' && state.phase !== 'daybreak') startDay(state.day, state.checkpoint, state.phase === 'title' ? state.program : undefined)

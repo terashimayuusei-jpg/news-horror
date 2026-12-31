@@ -387,6 +387,42 @@ function paintDragged(ctx: Ctx, w: number, h: number, random: () => number): voi
   }
 }
 
+/** 噛み千切られた木の先から、糸を引いて垂れる唾液 */
+function addSlime(house: Group, bites: readonly Cavity[], seed: number): void {
+  const random = createRandom(seed)
+  const slime = new MeshStandardNodeMaterial({ color: 0xa4a690, roughness: 0.08, transparent: true, opacity: 0.55, depthWrite: false })
+  for (let i = 0; i < 26; i++) {
+    const { at: [x, y, z], size: [sx, sy, sz] } = bites[i % bites.length]
+    const a = random() * Math.PI
+    const long = 0.25 + random() ** 2 * 1.3
+    const from: Vec3 = [x + Math.cos(a) * sx * 0.97, y + Math.sin(a) * sy * 0.97, Math.min(z + sz * (random() - 0.2) * 0.6, 0.1)]
+    addMesh(house, new CylinderGeometry(0.009, 0.003, long, 6), slime, [from[0] + 0.075 * from[1], from[1] - long / 2, from[2] + 0.05 * from[1]]).castShadow = false
+  }
+}
+
+const createBlood = (): MeshStandardNodeMaterial =>
+  new MeshStandardNodeMaterial({ map: createPicture(512, 1024, 1007, paintDragged), transparent: true, depthWrite: false, roughness: 0.42 })
+
+/** 帰り道に残る、食い荒らされた近所の家（ANM-93）。放送の家と同じ壊れ方で、嵐の跡はない。eaten は、土台と柱の根元しか残っていないか */
+export function createDevouredHouse(library: SurfaceLibrary, { seed, width, depth, eaten }: { seed: number; width: number; depth: number; eaten: boolean }): Group {
+  const bites: readonly Cavity[] = eaten
+    ? [{ at: [0.4, 5.4, -2.8], size: [6.2, 4.75, 6] }, { at: [-2.2, 1.7, -1.6], size: [2, 1.35, 3.4] }, { at: [2.7, 1.5, -4.2], size: [2, 1.2, 2.4] }]
+    : DEVOURED
+  const house = createRuin(createWreckMaterials(library), { seed, width, depth, cavities: bites, lean: eaten ? [0.02, 0.03] : [0.11, 0.07], fray: 0.62, fine: !eaten })
+  if (!eaten) addSlime(house, bites, seed + 3)
+  return house
+}
+
+/** 路面に残る、引きずられた血の跡。奥（-Z）が家の側 */
+export function createDraggedBlood(width: number, long: number): Mesh {
+  const trail = new Mesh(new PlaneGeometry(width, long).rotateX(-Math.PI / 2), createBlood())
+  // 街灯の真下では、赤が明るく浮く
+  trail.material.color.setScalar(0.42)
+  trail.receiveShadow = true
+  trail.renderOrder = 1
+  return trail
+}
+
 /** 主役の壊れた家の、正面の中央の足元と向き（町の中の座標） */
 export const RUIN = { at: [-5.1, 0, -7.2], turn: 0.42, width: 7.4, depth: 6.4 } as const
 
@@ -403,23 +439,12 @@ export function createRuinedHouse(library: SurfaceLibrary, materials: WreckMater
   const look = { seed: 1001, width: RUIN.width, depth: RUIN.depth, lean: [0.045, 0.02], fine: true } as const
   const blown = createRuin(materials, { ...look, cavities: STORM_LOSS, fray: 0.3 })
   const devoured = createRuin(materials, { ...look, cavities: [...STORM_LOSS, ...DEVOURED], lean: [0.13, 0.09], fray: 0.62 })
-  // 噛み千切られた木の先から、糸を引いて垂れる唾液
-  const random = createRandom(1003)
-  const slime = new MeshStandardNodeMaterial({ color: 0xa4a690, roughness: 0.08, transparent: true, opacity: 0.55, depthWrite: false })
-  for (let i = 0; i < 26; i++) {
-    const { at: [x, y, z], size: [sx, sy, sz] } = DEVOURED[i % DEVOURED.length]
-    const a = random() * Math.PI
-    const long = 0.25 + random() ** 2 * 1.3
-    const from: Vec3 = [x + Math.cos(a) * sx * 0.97, y + Math.sin(a) * sy * 0.97, Math.min(z + sz * (random() - 0.2) * 0.6, 0.1)]
-    addMesh(devoured, new CylinderGeometry(0.009, 0.003, long, 6), slime, [from[0] + 0.075 * from[1], from[1] - long / 2, from[2] + 0.05 * from[1]]).castShadow = false
-  }
+  addSlime(devoured, DEVOURED, 1003)
   // 倒れた外壁の上を、通りから家の中へ引きずられた血の跡
   const slab = new Group()
   slab.position.set(...SLAB.at)
   slab.rotation.set(SLAB.slope - Math.PI / 2, 0, SLAB.turn)
-  const trail = createPicture(512, 1024, 1007, paintDragged)
-  const blood = new MeshStandardNodeMaterial({ map: trail, transparent: true, depthWrite: false, roughness: 0.42 })
-  addMesh(slab, new PlaneGeometry(SLAB.width, SLAB.long - 0.12).translate(0, SLAB.long / 2, 0.006), blood).castShadow = false
+  addMesh(slab, new PlaneGeometry(SLAB.width, SLAB.long - 0.12).translate(0, SLAB.long / 2, 0.006), createBlood()).castShadow = false
   devoured.add(slab)
   mergeStatic(devoured)
   for (const shape of [blown, devoured]) object.add(markDynamic(shape))

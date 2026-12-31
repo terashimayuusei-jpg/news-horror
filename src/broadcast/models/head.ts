@@ -26,7 +26,7 @@ import {
 import { addMesh, smooth, type SurfaceLibrary } from '../kit.ts'
 
 /** 顔の各部の位置（m、頭の中心が原点、+Z が正面）。形状とシェーダーで共有する。 */
-const FACE = { eyeX: 0.0305, eyeY: 0.012, browY: 0.0335, mouthY: -0.0545 } as const
+export const FACE = { eyeX: 0.0305, eyeY: 0.012, browY: 0.0335, mouthY: -0.0545 } as const
 
 const gauss = (x: number, y: number, cx: number, cy: number, sx: number, sy: number): number =>
   Math.exp(-(((x - cx) / sx) ** 2) - ((y - cy) / sy) ** 2)
@@ -69,7 +69,7 @@ function facePoint(dx: number, dy: number, dz: number): [number, number, number]
   return [x, y, z]
 }
 
-function createFaceGeometry(detail: number): BufferGeometry {
+export function createFaceGeometry(detail: number): BufferGeometry {
   const geometry = new SphereGeometry(1, detail, Math.round(detail * 0.75))
   const position = geometry.getAttribute('position')
   for (let i = 0; i < position.count; i++) {

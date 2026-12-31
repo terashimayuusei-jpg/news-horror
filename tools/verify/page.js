@@ -29,6 +29,8 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
     game.putDown?.()
     game.sitDown?.()
   }
+  /** 眺めと重さの確認で、帰り道に映す跡 */
+  let traces = { waders: 0, devoured: 0 }
   // ---- 決めた場面を1枚ずつ描く ----
   const newsSlot = (content, anomaly = null, presented = false) => ({ kind: 'news', content, presented, seconds: 60, pageSeconds: PAGE_SECONDS, anomalies: anomaly ? [anomaly] : [] })
   const viewOf = (slot, seconds, anomaly = null, effect = 0, change = {}, page = 0) => ({
@@ -307,13 +309,23 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
       const panel = document.querySelector('.debug-panel')
       if (panel) panel.style.display = 'none'
     },
+    /** 見逃した異変の跡を作り、この後の眺めと重さの確認に映す */
+    layTraces(next) {
+      traces = next
+      return way.home.buildTraces(next).length
+    },
+    /** 見逃した異変の跡が残る日の朝から始める。day は、見逃してから眠った回数 */
+    wakeWithTraces(ids, day) {
+      game.state.misses = ids.map((id) => ({ id, day: 0 }))
+      game.debugDay(day)
+    },
     /** 帰り道の、決めた所からの眺めを映し続ける。数字だけなら、準備で使う地点 */
     async lookOnWay(pose, turning = 0) {
       await renderer.setAnimationLoop(null)
       const { x, z, yaw, pitch = 0, distance = 0, pace = 0 } = typeof pose === 'number' ? way.home.stops[pose] : pose
       // 灯の付け替えが落ち着くまで進める
       const show = (delta) => {
-        way.home.update(20, delta, { x, z, yaw, pitch, distance, pace }, turning)
+        way.home.update(20, delta, { x, z, yaw, pitch, distance, pace }, turning, traces)
         renderer.render(way.home.scene, way.home.camera)
       }
       for (let i = 0; i < 4; i++) show(1)
@@ -332,7 +344,7 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
           await nextFrame()
           inspector.recording = frame >= SAMPLE.skip
           const start = performance.now()
-          way.home.update(20 + frame / 60, 1 / 60, { x, z, yaw, pitch: 0, distance: 0, pace: 0 }, 0)
+          way.home.update(20 + frame / 60, 1 / 60, { x, z, yaw, pitch: 0, distance: 0, pace: 0 }, 0, traces)
           renderer.render(way.home.scene, way.home.camera)
           const cpu = performance.now() - start
           const { triangles, drawCalls } = renderer.info.render
@@ -352,7 +364,7 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
       // 音は、初めの操作で使えるようになる。歩き出してから準備が走ると、引っかかりに数えてしまう
       window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape' }))
       if (act) game[act]()
-      await until(() => game.state.phase === 'walking', 20, '帰り道')
+      await until(() => game.state.phase === 'walking', 40, '帰り道')
     },
     /** 決めた地点のほうを向く */
     async face(x, z, pitch) {
@@ -413,7 +425,7 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
     /** 歩ける所の端から、物にめり込まないかを調べる。目の近くまで面が来る地点を返す */
     findClips(areas) {
       // 手に提げた袋を、調べる所から離しておく
-      way.home.update(0, 0, { x: -400, z: -400, yaw: 0, pitch: 0, distance: 0, pace: 0 }, 0)
+      way.home.update(0, 0, { x: -400, z: -400, yaw: 0, pitch: 0, distance: 0, pace: 0 }, 0, traces)
       way.home.scene.updateMatrixWorld(true)
       // 歩ける所の近くにある三角形だけを、1m のます目に分けておく
       const reach = 0.24

@@ -12,7 +12,7 @@ import {
   WebGPURenderer,
 } from 'three/webgpu'
 import { ANOMALIES, effectsOf, type FatalEnding, FINALE_OUTCOME, type HauntId } from './anomaly/anomalies.ts'
-import { type Atmosphere, computeAtmosphere, createTicker, ESCALATION, hasOmen, TIMELINE } from './anomaly/escalation.ts'
+import { type Atmosphere, computeAtmosphere, createTicker, ESCALATION, hasOmen, TIMELINE, type Traces, tracesAhead, tracesOn } from './anomaly/escalation.ts'
 import { createSoundManager } from './audio/soundManager.ts'
 import { QUALITY } from './broadcast/broadcastConfig.ts'
 import { disposeSceneResources, nextFrame } from './broadcast/kit.ts'
@@ -34,6 +34,7 @@ import { createHaunting } from './scene/haunting.ts'
 import { createRoom } from './scene/room.ts'
 import { createTv } from './scene/tv.ts'
 import { createHomecoming, type HomeStep, ROOM_WALK, type Stand } from './scene/homecoming.ts'
+import { createSoakedKit, shootSoaked, type SoakedKit } from './broadcast/models/soakedFigures.ts'
 import { createWayHome, WAY_HOME, type WayHome } from './scene/wayHome.ts'
 import { createDebugPanel, createHud, type DebugPanel } from './ui/hud.ts'
 
@@ -202,7 +203,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
       if (event === 'daybreak' || event === 'sleep') walker.capture()
       if (event === 'walk') {
         steps = 0
-        walker.begin(WAY_HOME)
+        walker.begin({ ...WAY_HOME, blocks: (x, z) => wayHome?.blocks(x, z) ?? false })
       }
       if (event === 'home') walker.hold()
       if (event === 'indoors') {
@@ -436,14 +437,28 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     for (const shot of shots) previewed.add(shot)
   }
 
+  let soakedKit: SoakedKit | null = null
+  const kitOfSoaked = (): SoakedKit => (soakedKit ??= createSoakedKit(program.library))
+  let soakedShot = false
+  /** ANM-50 が流れる日に、窓の下の道へ立つ人の列を撮っておく */
+  const shootWaders = async (slots: readonly Slot[]): Promise<void> => {
+    if (soakedShot || !slots.some((slot) => isScripted(slot) && slot.anomalies.some(({ outcome }) => outcome.kind === 'player_erode' && outcome.haunt === 'waders'))) return
+    await shootSoaked(renderer, kitOfSoaked(), room.crowd)
+    soakedShot = true
+  }
+
   /** 帰り道を作り、道の途中の何か所かから写して、歩いている間に止まらないようにする。 */
   const prepareWalk = async (): Promise<void> => {
-    const way = createWayHome(program.library, program.environment())
+    const way = createWayHome(program.library, program.environment(), kitOfSoaked)
     wayHome = way
     way.resize(camera.aspect)
-    const standAt = ({ x, z, yaw }: (typeof way.stops)[number], pitch: number): void => way.update(0, 0, { x, z, yaw, pitch, distance: 0, pace: 0 }, 0)
+    await visitWay(way, way.stops, tracesOn(0, []))
+  }
+  /** 道の途中の何か所かから写す */
+  const visitWay = async (way: WayHome, stops: WayHome['stops'], traces: Traces): Promise<void> => {
+    const standAt = ({ x, z, yaw }: WayHome['stops'][number], pitch: number): void => void way.update(0, 0, { x, z, yaw, pitch, distance: 0, pace: 0 }, 0, traces)
     const compiling: Promise<void>[] = []
-    for (const stop of way.stops) {
+    for (const stop of stops) {
       await nextFrame()
       cancel.signal.throwIfAborted()
       standAt(stop, 0)
@@ -451,7 +466,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     }
     await Promise.all(compiling)
     const offscreen = new RenderTarget(1, 1, { type: HalfFloatType, samples: renderer.samples, colorSpace: LinearSRGBColorSpace })
-    for (const [i, stop] of way.stops.entries()) {
+    for (const [i, stop] of stops.entries()) {
       await nextFrame()
       cancel.signal.throwIfAborted()
       // 手元の袋は、見下ろしたときだけ映る
@@ -472,6 +487,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     await program.rehearse()
     await prepareWalk()
     if (PROFILING) await markLoad('帰り道')
+    await shootWaders(today)
     await rehearseRoom(shots)
     await program.settle()
     // 最初の1枚は写し取りに時間がかかるため、放送中に止まらないよう、ここで一度済ませる
@@ -485,13 +501,23 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     if (import.meta.env.DEV) debugPanel = openDebugPanel()
   }
 
+  /** 見逃した異変の跡が、次の帰り道に増えるときだけ、作って写しておく */
+  const prepareTraces = async (): Promise<void> => {
+    if (!wayHome) return
+    const traces = tracesAhead(game.state)
+    const stops = wayHome.buildTraces(traces)
+    if (stops.length > 0) await visitWay(wayHome, stops, traces)
+  }
+
   let gathering: Promise<void> | null = null
   /** この進行表で要る、取材現場・差し込み映像・怪異・結末のうち、まだない分を作り足す。 */
   const gather = async (slots: readonly Slot[]): Promise<void> => {
     const shots = previewsOf(slots)
     const compiling = await compileRoom(shots)
     await Promise.all([program.prepareNews(newsOf(slots)), ...compiling])
+    await shootWaders(slots)
     await rehearseRoom(shots)
+    await prepareTraces()
   }
   /** 日が替わるかやり直すと、番組が変わる。新しい番組に要る物を作り足す。次の番組が決まっていれば、眠るかやり直すのを待たずに始める。 */
   const prepareToday = (): void => {
@@ -551,7 +577,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     if (!atmosphere.tvHidden && frames++ % QUALITY.shotEvery === 0 && tv.isInView(camera)) program.render(elapsed, frame)
     if (!atmosphere.outside) renderer.render(scene, camera)
     else if (wayHome && atmosphere.blackout < 1) {
-      wayHome.update(elapsed, delta, walker, atmosphere.facingDoor)
+      for (const cue of wayHome.update(elapsed, delta, walker, atmosphere.facingDoor, atmosphere.traces)) sound.trace(cue)
       renderer.render(wayHome.scene, wayHome.camera)
     }
   }

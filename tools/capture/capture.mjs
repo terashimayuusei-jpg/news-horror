@@ -1,6 +1,7 @@
 // 素材の再設計で、前後を見比べるための撮影。使い方:
-//   node tools/capture/capture.mjs <名前> [relay,footage,insert,anomaly,studio,text,interrupt,room,damage,ending,news]
+//   node tools/capture/capture.mjs <名前> [relay,footage,insert,anomaly,studio,text,interrupt,room,damage,ending,news,aftermath]
 // 3つ目の引数に結末の名前（airRaid など）を付けると、ending はその1つだけを撮る。news には、ニュースの ID（NRM-24 など。カンマで区切ると、まとめて撮れる）を必ず付ける。
+// aftermath には、異変の ID（ANM-50 など）を必ず付ける。放置した後の部屋と窓だけを撮る。
 // 撮影は tools/capture/out/<名前>/ に入る（Git には入れない）。区分を省くと、すべて撮る。
 //
 // ゲームのソースは書き換えず、配信するときだけ撮影用の処理（driver.js）を差し込む。
@@ -16,7 +17,7 @@ import { createServer } from 'vite'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(HERE, '../..')
-const GROUPS = ['relay', 'footage', 'insert', 'anomaly', 'studio', 'text', 'interrupt', 'room', 'damage', 'ending', 'news', 'first']
+const GROUPS = ['relay', 'footage', 'insert', 'anomaly', 'studio', 'text', 'interrupt', 'room', 'damage', 'ending', 'news', 'first', 'aftermath']
 const PORT = 5199
 /** これだけ何の知らせもなければ、止まったとみなす（秒）。準備と結末が、それぞれ1分ほどかかる。 */
 const SILENCE_SECONDS = 240
@@ -32,7 +33,7 @@ const fail = (message) => {
 }
 
 const [name, list, only = ''] = process.argv.slice(2)
-const groups = list ? list.split(',') : GROUPS.filter((group) => group !== 'news')
+const groups = list ? list.split(',') : GROUPS.filter((group) => !['news', 'aftermath'].includes(group))
 const unknown = groups.filter((group) => !GROUPS.includes(group))
 if (!name || !/^[\w.-]+$/.test(name) || /^\.+$/.test(name) || unknown.length > 0) {
   fail(`使い方: node tools/capture/capture.mjs <名前（英数字）> [${GROUPS.join(',')}]${unknown.length > 0 ? `\n知らない区分: ${unknown}` : ''}`)
@@ -73,7 +74,7 @@ const capture = {
         const sized = patch(code, 'const { width, height } = viewSize()', 'const [width, height] = [1920, 1080]')
         // 決まったニュースや結末だけを撮るときは、その現場と、部屋の TV に映す見本のニュースの現場だけを準備する
         const near = '[...[...NEWS, ...LIGHT_NEWS].filter(({ id }) => new URLSearchParams(location.search).get("only").split(",").concat("NRM-24").includes(id)).map(({ scene }) => scene)].includes(news.scene)'
-        const chosen = !groups.every((group) => ['news', 'ending'].includes(group)) ? sized : patch(
+        const chosen = !groups.every((group) => ['news', 'ending', 'aftermath'].includes(group)) ? sized : patch(
           patch(sized, '...[...NEWS, ...LIGHT_NEWS, FINALE, { ...FINALE, ...FINALE_TARGET }].map((news) => ({ news, effects: {} })),', `...[...NEWS, ...LIGHT_NEWS].filter((news) => ${near}).map((news) => ({ news, effects: {} })),`),
           'return news ? [{ news, effects: effectsOf(anomaly) }] : []', `return news && ${near} ? [{ news, effects: effectsOf(anomaly) }] : []`)
         return patch(
@@ -83,7 +84,7 @@ const capture = {
             .then(async () => {
               await renderer.setAnimationLoop(null)
               const { run } = await import('virtual:capture')
-              await run({ game, program, stage, camera, renderer, scene, tv, toBroadcastFrame, input })
+              await run({ game, program, stage, camera, renderer, scene, tv, toBroadcastFrame, input, shootWaders })
             })
             .catch((error) => fetch('/__fatal', { method: 'POST', body: String(error?.stack ?? error) }))
           const teardown = async`,

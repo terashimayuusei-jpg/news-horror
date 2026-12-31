@@ -2,7 +2,7 @@ import { clamp01, smooth } from '../broadcast/kit.ts'
 import { pulseBeats } from '../broadcast/models/pulse.ts'
 import { TICKER_ITEMS } from '../broadcast/newsFeed.ts'
 import type { Signal, Ticker } from '../broadcast/tvCanvas.ts'
-import type { GameState } from '../core/gameState.ts'
+import type { GameState, Miss } from '../core/gameState.ts'
 import type { ErodeOutcome, FatalEnding, HauntId, Outcome, StagedEnding, WorldOmen, WorldOutcome } from './anomalies.ts'
 
 /** 失敗の種類。fatal 系は異変ごとに決まり、残りは誤指摘と侵食の上限到達。 */
@@ -121,6 +121,8 @@ export const TIMELINE = {
   postcards: { first: 0.35, turn: 0.6, down: 1.25, burst: [2.5, 3.6], away: 4 },
   /** wallShadows: 電気スタンドが瞬いて影が増える時刻・壁を見る間 */
   wallShadows: { flickers: [0.55, 1.75, 2.8], look: 0.75, away: 3.9 },
+  /** waders: 下の道の足音が止まる時刻・窓から見下ろす間・街灯が瞬いて、列が現れ、近づく時刻 */
+  waders: { steps: 0.15, halt: 1.75, look: 0.35, flickers: [1.05, 2.35], away: 3.6 },
   /** gnawed: 窓の外の街並みが齧られる時刻（被害が起きてからの秒数） */
   gnawed: [1.2, 34, 71],
   /** flyingTown: 初めの家が、窓の外へ現れる時刻 */
@@ -492,6 +494,9 @@ export const ESCALATION = {
   windowView: { yaw: -0.42, pitch: 0.17 },
   /** gnawed で、身を乗り出して窓の外の街並みを見る向き（ラジアン） */
   outsideView: { yaw: -0.5, pitch: 0.13 },
+  /** waders の街灯が、その後も瞬いて、列が近づく間隔（秒）と、近づく回数 */
+  wadersEvery: 27,
+  wadersLater: 3,
   /** 窓の外の街並みへ目を凝らす画角（平常時への倍率） */
   outsideFov: 0.5,
   floorView: { yaw: -0.24, pitch: -0.24 },
@@ -737,6 +742,8 @@ export interface Atmosphere {
   needleCeiling: number | null
   /** 右の壁が、内側から引っかかれ始めてからの秒数。null は不在 */
   clawWall: number | null
+  /** 下の道に、濡れた人の列が来てからの秒数。null は不在 */
+  waders: number | null
   /** 部屋に突風が吹き始めてからの秒数。null は不在 */
   stormRoom: number | null
   /** 郵便受けから、はがきが差し込まれ始めてからの秒数と、壁に影が増え始めてからの秒数。null は不在 */
@@ -784,6 +791,8 @@ export interface Atmosphere {
   outside: boolean
   /** 自室のドアへ向き直った割合（0〜1） */
   facingDoor: number
+  /** 帰り道に残っている、見逃した異変の跡 */
+  traces: Traces
   /** 迫ってきた顔で TV が隠れている。この間は、番組を撮らない */
   tvHidden: boolean
   /** 視界の傾き（ラジアン） */
@@ -804,6 +813,26 @@ export interface Atmosphere {
   eyeOffset: [number, number, number]
   edgeGlitch: number
   blackout: number
+}
+
+/** 見逃した異変が、帰り道に残す跡。値は、見逃してから眠った回数で、進むほど自宅に近づく。0 はまだ無い */
+export interface Traces {
+  /** ANM-50: 川から上がった、濡れた人の列 */
+  waders: number
+  /** ANM-93: 食い荒らされた近所の家 */
+  devoured: number
+}
+
+/** 指定した日（0 から）の帰り道に残る跡。一日目は、必ず何もない */
+export function tracesOn(day: number, misses: readonly Miss[]): Traces {
+  const nights = (id: string): number => Math.max(0, ...misses.filter((miss) => miss.id === id).map((miss) => day - miss.day))
+  return { waders: nights('ANM-50'), devoured: nights('ANM-93') }
+}
+
+/** 次に歩く帰り道に残る跡。放送が終わったら翌日の、ゲームオーバーならその日の最初の道になる */
+export function tracesAhead({ phase, day, misses, checkpoint }: Pick<GameState, 'phase' | 'day' | 'misses' | 'checkpoint'>): Traces {
+  if (phase === 'finished' || phase === 'sleeping') return tracesOn(day + 1, misses)
+  return tracesOn(day, phase === 'gameover' || phase === 'dying' ? checkpoint.misses : misses)
 }
 
 /** 弁当が、普段どおり机の上に開いているか。 */
@@ -873,6 +902,7 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
     airCrack: ageOf('airCrack'),
     needleCeiling: ageOf('needleCeiling'),
     clawWall: ageOf('clawWall'),
+    waders: ageOf('waders'),
     stormRoom: ageOf('stormRoom'),
     postcards: ageOf('postcards'),
     wallShadows: ageOf('wallShadows'),
@@ -895,6 +925,7 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
     fov: 1,
     outside: false,
     facingDoor: 0,
+    traces: tracesOn(state.day, state.misses),
     entryLight: 0,
     standing: null,
     supper: null,
@@ -1132,6 +1163,15 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
         const { yaw, pitch } = ESCALATION.clawView
         a.view = { yaw: watching * yaw, pitch: watching * pitch, freedom: 1 - watching, haste: 2 }
         a.eyeOffset = [near * 0.42 + Math.sin(time * 71) * jolt * 0.004, near * 0.16, near * -0.36]
+      } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'waders') {
+        // 止まった足音を確かめようと、窓から下の道を見下ろし、近づかれて身を引く
+        const { look, flickers, away } = TIMELINE.waders
+        const near = smooth(look, look + 0.8, t) * (1 - smooth(away, away + 0.7, t))
+        const recoil = smooth(flickers[1] + 0.12, flickers[1] + 0.4, t) * near
+        const { yaw, pitch } = ESCALATION.outsideView
+        a.view = { yaw: near * yaw, pitch: near * (pitch - 0.05), freedom: 1 - near, haste: 1.8 }
+        a.eyeOffset = [near * 0.36, near * 0.12, near * -0.7 + recoil * 0.1]
+        a.fov = 1 - (1 - ESCALATION.outsideFov) * near
       } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'stormRoom') {
         // 鳴る窓と TV の間で、身を固くする
         const { rise, show, hide, fall } = TIMELINE.stormRoom
@@ -1260,6 +1300,14 @@ export function clawStrokes(age: number): number {
 /** gnawed で、街並みに付いた食い千切られた跡の数。端数は、いま噛みついている途中。 */
 export function gnawCount(age: number | null): number {
   return age === null ? 0 : TIMELINE.gnawed.reduce((sum, at) => sum + clamp01((age - at) / 0.16), 0)
+}
+
+/** waders で、街灯が瞬いた回数（1回目で列が現れ、その後は、瞬くたびに近づく）と、最後に瞬いてからの秒数。 */
+export function wadersNear(age: number): { count: number; since: number } {
+  const { flickers, away } = TIMELINE.waders
+  const { wadersEvery, wadersLater } = ESCALATION
+  const passed = [...flickers, ...Array.from({ length: wadersLater }, (_, i) => away + 12 + i * wadersEvery)].filter((at) => age >= at)
+  return { count: passed.length, since: passed.length === 0 ? Infinity : age - passed[passed.length - 1] }
 }
 
 /** stormRoom の突風。index は何度目か（0 は初めの突風）、progress は1度の間の進み具合（0〜1）、level は強さ（0〜1）。 */

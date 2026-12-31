@@ -1,8 +1,9 @@
-import { BoxGeometry, Color, FogExp2, Group, HemisphereLight, type Material, Mesh, MeshBasicNodeMaterial, MeshStandardMaterial, type Node, PlaneGeometry, PointLight, type Scene } from 'three/webgpu'
+import { BoxGeometry, Color, FogExp2, Group, HemisphereLight, type Material, Mesh, MeshBasicNodeMaterial, MeshStandardMaterial, type Node, PlaneGeometry, PointLight, type RenderTarget, type Scene } from 'three/webgpu'
 import { atan, color, cos, float, floor as floorNode, fract, hash, max, mix, sin, smoothstep, step, texture, time as timeNode, uniform, uv, vec2, vec3 } from 'three/tsl'
-import { type Atmosphere, cardAt, cardCount, ESCALATION, isServed, stormGust, TIMELINE } from '../anomaly/escalation.ts'
+import { type Atmosphere, cardAt, cardCount, ESCALATION, isServed, stormGust, TIMELINE, wadersNear } from '../anomaly/escalation.ts'
 import { addMesh, markDynamic, mergeStatic, smooth, type Vec3 } from '../broadcast/kit.ts'
 import { createMoonPicture } from '../broadcast/models/moon.ts'
+import { createSoakedTarget, SOAKED_ASPECT, SOAKED_CELLS } from '../broadcast/models/soakedFigures.ts'
 import { bake } from '../core/profiler.ts'
 import { createBed, createEntryLamp, createFixtures, createFrontDoor, createLamp, createStand, createWindowFittings } from './furniture.ts'
 import { createRoomSurfaces, type RoomSurfaces, TILE } from './roomSurfaces.ts'
@@ -72,6 +73,8 @@ const MOOD = {
   moonIntensity: 1.5,
   /** ANM-93 の後に、窓の外の街並みへ付く、食い千切られた跡。中心（ガラスの左下が原点）と半径（m） */
   bites: [[0.42, 0.172, 0.08], [0.255, 0.18, 0.062], [0.335, 0.098, 0.052]],
+  /** ANM-50 の後に、窓の下の道へ来る人の列。段階ごとの背の高さ（ガラスの上の m）と、横の中心、それを照らす街灯の位置（ガラスの左下が原点） */
+  waders: { heights: [0.052, 0.07, 0.092, 0.122, 0.158], x: 0.415, lamp: [0.447, 0.262], color: 0xb9d2ff },
   /** ANM-98 の結末で、水に沈んだ部屋の色 */
   waterColor: 0x0a2b33,
   corridorColor: 0xa9c4d8,
@@ -86,6 +89,8 @@ export interface Room {
   bed: Group
   /** 部屋の材質。壁紙の絵は、壊れる壁と、壁の幻覚でも使う */
   surfaces: RoomSurfaces
+  /** 窓の下の道に立つ人の列の絵。ANM-50 が流れる日にだけ撮る */
+  crowd: RenderTarget
   update(atmosphere: Atmosphere): void
 }
 
@@ -112,6 +117,7 @@ export function createRoom(scene: Scene): Room {
 
   const room = new Group()
   const surfaces = createRoomSurfaces()
+  const crowd = createSoakedTarget()
   /** 壁・床・天井の板。模様が隣の板とつながるよう、部屋の座標で貼る */
   const slab = (size: Vec3, at: Vec3, material: Material, parent: Group = room, tile: number = TILE.wall, upright = false): void => {
     addMesh(parent, projectUv(new BoxGeometry(...size).translate(...at), tile, upright), material)
@@ -235,7 +241,33 @@ export function createRoom(scene: Scene): Room {
   const drift = vec2(uv().x.mul(10).add(sin(uv().y.mul(7).add(timeNode.mul(0.7))).mul(0.5)).add(timeNode.mul(0.3)), uv().y.mul(16).add(100).sub(timeNode.mul(0.8).mod(100)))
   const petal = hash(floorNode(drift.x).add(floorNode(drift.y).mul(131)))
   const blossom = smoothstep(0.3, 0.2, fract(drift).sub(0.5).mul(vec2(1, 1.5)).length()).mul(step(petal, 0.16))
-  const strewn = mix(walked, color(MOOD.petalColor).mul(petal.mul(3).add(0.35)), blossom.mul(petals))
+  // 街灯の下に並んで、こちらを見上げる、濡れた人の列。tall は背の高さ、glow は街灯の明るさ
+  const [tall, glow] = [uniform(0), uniform(0)]
+  const standing = step(0.001, tall)
+  const { waders } = MOOD
+  const post = pane.sub(vec2(...waders.lamp))
+  // 路面と、街灯の淡い輪。家々の足元に代えて描く
+  const paved = smoothstep(0.112, 0.1, pane.y)
+  const pool = smoothstep(1, 0, pane.sub(vec2(waders.lamp[0], 0.062)).div(vec2(0.17, 0.06)).length()).pow(1.5)
+  const grain = hash(floorNode(pane.mul(900)).dot(vec2(1, 173))).mul(0.25).add(0.85)
+  const beam = smoothstep(0, -0.02, post.y).mul(smoothstep(0.34, 0.1, post.x.abs().div(post.y.negate().add(0.03)))).mul(smoothstep(-0.26, 0, post.y))
+  const bulb = smoothstep(0.0065, 0.003, post.mul(vec2(0.6, 1.3)).length())
+  const halo = smoothstep(0.045, 0, post.length()).pow(2.4)
+  const lampLit = color(waders.color).mul(bulb.mul(1.1).add(halo.mul(0.28)).add(beam.mul(0.025)).add(pool.mul(0.15).mul(grain).add(0.01).mul(paved)))
+  const road = walked.mul(paved.mul(standing).oneMinus()).add(lampLit.mul(glow).mul(standing))
+  // 撮っておいた3人の絵を、立つ位置と背丈をずらして並べる
+  const slotWidth = max(tall, 0.001).mul(0.6)
+  const place = pane.x.sub(waders.x).div(slotWidth)
+  const nth = floorNode(place.add(0.5))
+  const odd = (seed: number): Node<'float'> => hash(nth.add(seed))
+  const height = max(tall, 0.001).mul(odd(11).mul(0.14).add(0.94))
+  const body = vec2(place.sub(nth).mul(slotWidth).sub(odd(23).sub(0.5).mul(0.12).mul(height)).div(height.mul(SOAKED_ASPECT)).add(0.5), pane.y.sub(float(0.195).sub(tall.mul(1.85))).sub(odd(37).mul(0.09).mul(height)).div(height))
+  const framed = step(body.x.sub(0.5).abs(), 0.49).mul(step(body.y.sub(0.5).abs(), 0.49)).mul(step(nth.abs(), 3)).mul(standing)
+  const turnOf = floorNode(odd(59).mul(SOAKED_CELLS - 0.01))
+  const figure = texture(crowd.texture, vec2(body.x.clamp(0.01, 0.99).add(turnOf).div(SOAKED_CELLS), body.y.clamp(0.01, 0.99).oneMinus()))
+  const lampReach = glow.mul(smoothstep(0.24, 0.03, pane.x.sub(waders.lamp[0]).abs())).mul(0.9).add(0.06)
+  const filed = road.mul(figure.a.mul(framed).oneMinus()).add(figure.rgb.mul(lampReach).mul(framed))
+  const strewn = mix(filed, color(MOOD.petalColor).mul(petal.mul(3).add(0.35)), blossom.mul(petals))
   // 街並みの影の後ろから昇り、窓を塞ぐほど大きい月
   const moonAt = vec2(MOOD.moonAt[0], moon.mul(MOOD.moonAt[1] + MOOD.moonRadius + 0.1).sub(MOOD.moonRadius + 0.1))
   const disc = uv().sub(moonAt).div(vec2((MOOD.moonRadius * WINDOW.height) / WINDOW.width, MOOD.moonRadius))
@@ -315,6 +347,7 @@ export function createRoom(scene: Scene): Room {
   return {
     bed: bed.object,
     surfaces,
+    crowd,
     update(atmosphere) {
       const { redness } = atmosphere
       fog.density = MOOD.fogDensity * atmosphere.fog
@@ -342,6 +375,10 @@ export function createRoom(scene: Scene): Room {
       petals.value = atmosphere.petals
       moon.value = atmosphere.moon
       gnawed.value = atmosphere.gnawed
+      const row = atmosphere.waders === null ? null : wadersNear(atmosphere.waders)
+      tall.value = row === null || row.count === 0 ? 0 : MOOD.waders.heights[row.count - 1]
+      // 瞬いて真っ暗になった間に、列が近づいている
+      glow.value = row === null ? 0 : row.since < 0.13 ? 0 : row.since < 0.2 ? 0.7 : row.since < 0.26 ? 0.1 : 1
       flown.value = atmosphere.flyingTown ?? 0
       const since = (atmosphere.flyingTown ?? 0) - TIMELINE.flyingTown
       near.value = since > 0 ? Math.min((since % ESCALATION.flightEvery) / ESCALATION.flightSeconds, 1) : 0

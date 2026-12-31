@@ -31,6 +31,8 @@ export interface WalkPlan {
   /** 初めに立つ所と、向き。pitch から、しばらくして前を向く */
   start: { x: number; z: number; yaw: number; pitch: number }
   areas: readonly Area[]
+  /** 立っている人など、途中で現れる邪魔な物があるか */
+  blocks?(x: number, z: number): boolean
   /** 歩く速さの倍率 */
   speed?: number
 }
@@ -222,7 +224,7 @@ export function createWalker(canvas: HTMLCanvasElement, first: WalkPlan, onAct: 
       vx = MathUtils.damp(vx, (side * cos - ahead * sin) * speed, WALK.damping, deltaSeconds)
       vz = MathUtils.damp(vz, (-side * sin - ahead * cos) * speed, WALK.damping, deltaSeconds)
       // 壁に当たったら、沿って滑る
-      const allowed = (px: number, pz: number): boolean => plan.areas.some((area) => inside(area, px, pz))
+      const allowed = (px: number, pz: number): boolean => plan.areas.some((area) => inside(area, px, pz)) && (!plan.blocks?.(px, pz) || plan.blocks(x, z))
       const [nx, nz] = [x + vx * deltaSeconds, z + vz * deltaSeconds]
       const [fx, fz] = [x, z]
       if (allowed(nx, z)) x = nx

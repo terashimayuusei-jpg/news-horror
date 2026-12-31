@@ -61,6 +61,7 @@ export interface WorldOutcome {
  * xrayWall: 左の壁が一瞬ずつ透け、中に立つ骨が見える / speakerDrum: 右のスピーカーの丸い所が洗濯機の窓になり、中で顔が回る
  * intercom: 玄関脇のインターホンが鳴り、画面の顔が近づく。その後も鳴り続ける / curtain: カーテンがひとりでに閉まり、裏から人の形が押す
  * clawWall: 右の壁紙が、内側から引っかかれて裂け、4本ずつの爪の跡が増え続ける
+ * waders: 川から上がった人の列が、窓の下の道に立ち、街灯が瞬くたびに近づいている
  * stormRoom: 部屋が暴風で揺れ、紙が舞い、突風が間を空けて繰り返す
  * postcards: 玄関の郵便受けから、この部屋宛てのはがきが差し込まれ、床に積もり続ける
  * wallShadows: 電気スタンドが瞬くたびに、そこにいない人の影が、壁に1人ずつ増える
@@ -94,6 +95,7 @@ export type HauntId =
   | 'airCrack'
   | 'needleCeiling'
   | 'clawWall'
+  | 'waders'
   | 'stormRoom'
   | 'postcards'
   | 'wallShadows'
@@ -942,8 +944,8 @@ export const ANOMALIES: readonly Anomaly[] = [
     fits: at('oldBridge'),
     outcome: {
       kind: 'player_erode',
-      message: 'テレビの画面に、濡れた黒い手形が付いている。……川から、上がってきた。',
-      haunt: 'handprints',
+      message: '濡れた足音が、下の道で止まった。……川から、上がってきた。',
+      haunt: 'waders',
     },
   },
   {

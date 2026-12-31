@@ -19,6 +19,7 @@ import {
 import { QUALITY } from '../broadcast/broadcastConfig.ts'
 import { addSky, baseScene, place } from '../broadcast/fieldKit.ts'
 import { addCable, addMesh, clamp01, createSpot, disposeSceneResources, markDynamic, mergeStatic, type SurfaceLibrary, type Vec3, worldBox } from '../broadcast/kit.ts'
+import type { Traces } from '../anomaly/escalation.ts'
 import { createConvenienceStore } from '../broadcast/models/convenienceStore.ts'
 import { createLettering } from '../broadcast/models/goods.ts'
 import { createApartment } from '../broadcast/models/infrastructure.ts'
@@ -26,6 +27,7 @@ import { addRoadside } from '../broadcast/models/neighborhood.ts'
 import { createBareTree } from '../broadcast/models/park.ts'
 import { OWN_ADDRESS } from '../broadcast/models/postOffice.ts'
 import { createBicycle, createNobori, createPlanter, createPostBox, createStreetClock } from '../broadcast/models/props.ts'
+import type { SoakedKit } from '../broadcast/models/soakedFigures.ts'
 import { createBlockWall, createLanterns, createLightCone, createVendingMachine } from '../broadcast/models/street.ts'
 import { clockSeconds } from '../broadcast/tvCanvas.ts'
 import { type Area, WALK, type Walker, type WalkPlan } from '../core/walker.ts'
@@ -35,6 +37,7 @@ import { createTownHouse, HOUSES } from './townHouses.ts'
 import { buildRow, createTownKit } from './townKit.ts'
 import { createTownShop, SHOP_ROWS, type ShopLook } from './townShops.ts'
 import { createSkyline } from './townSkyline.ts'
+import { createWayTraces, type TraceCue, type TraceHost, type WayTraces } from './wayTraces.ts'
 import { createPoolPicture, createStreetWorks, LAMP_HEIGHT, type Pole } from './townStreet.ts'
 
 /**
@@ -108,8 +111,12 @@ export type Footing = 'road' | 'steel' | 'slab' | 'floor'
 export interface WayHome {
   scene: Scene
   camera: PerspectiveCamera
-  /** walker の立つ所から見た姿にする。seconds は歩き始めてからの秒数、turning はドアへ向き直る割合（0〜1） */
-  update(time: number, deltaSeconds: number, walker: Pick<Walker, 'x' | 'z' | 'yaw' | 'pitch' | 'distance' | 'pace'>, turning: number): void
+  /** walker の立つ所から見た姿にする。seconds は歩き始めてからの秒数、turning はドアへ向き直る割合（0〜1）。返すのは、跡が立てる音 */
+  update(time: number, deltaSeconds: number, walker: Pick<Walker, 'x' | 'z' | 'yaw' | 'pitch' | 'distance' | 'pace'>, turning: number, traces: Traces): readonly TraceCue[]
+  /** 見逃した異変の跡を作る。返した地点を順に写すと、増えた物がすべて揃う */
+  buildTraces: WayTraces['build']
+  /** そこには、跡の人が立っているか */
+  blocks: WayTraces['blocks']
   /** 自室のドアの前に着いたか */
   isHome(walker: Pick<Walker, 'x' | 'z'>): boolean
   footing(walker: Pick<Walker, 'x' | 'z'>): Footing
@@ -187,7 +194,7 @@ function layEdge(parent: Group, library: SurfaceLibrary, kind: 'shops' | 'arcade
 }
 
 /** 建物の列と、柵の先の続きを建てる */
-function buildTown(library: SurfaceLibrary, town: Town): void {
+function buildTown(library: SurfaceLibrary, town: Town): TraceHost['clear'] {
   const addShops = (parent: Group, looks: readonly ShopLook[], line: number, from: number, facing: Facing, kind: 'shops' | 'arcade' = 'shops'): Group => {
     const row = new Group()
     buildRow(row, looks, (look) => createTownShop(library, look), { line, from, facing })
@@ -195,9 +202,10 @@ function buildTown(library: SurfaceLibrary, town: Town): void {
     parent.add(row)
     return row
   }
-  const addHouses = (parent: Group, names: readonly (keyof typeof HOUSES)[], line: number, from: number, facing: Facing, shade = 1, bare = false): Group => {
+  const addHouses = (parent: Group, names: readonly (keyof typeof HOUSES)[], line: number, from: number, facing: Facing, shade = 1, bare = false, gone: string | null = null): Group => {
     const row = new Group()
-    buildRow(row, names.map((name) => HOUSES[name]), (look, i) => createTownHouse(library, look, Math.round(line * 7 + from) + i * 13, { shade, bare }), { line, from, facing })
+    // gone の家は、敷地だけを残す
+    buildRow(row, names.map((name) => HOUSES[name]), (look, i) => names[i] === gone ? new Group() : createTownHouse(library, look, Math.round(line * 7 + from) + i * 13, { shade, bare }), { line, from, facing })
     if (!bare) layEdge(row, library, 'houses', line, [from, from + names.reduce((sum, name) => sum + HOUSES[name].wide, 0)], facing)
     parent.add(row)
     return row
@@ -233,9 +241,14 @@ function buildTown(library: SurfaceLibrary, town: Town): void {
 
   addHouses(town.laneNorth, ['terrace', 'stucco'], lane - 5.7, 10.3, 'east')
   const north = addHouses(town.laneNorth, ['boxModern', 'oldTiled', 'gableSiding', 'clinicHouse', 'farmhouse'], lane + 5.7, 8.1, 'west')
-  const south = addHouses(town.laneSouth, ['brickBase', 'tallNarrow', 'bungalow', 'darkCube', 'twoTone', 'tinShack'], lane - 5.7, 36.4, 'east')
+  // ANM-93 の後は、1軒が欠けた並びに替わる
+  const southRow = (gone?: string): Group => addHouses(town.laneSouth, ['brickBase', 'tallNarrow', 'bungalow', 'darkCube', 'twoTone', 'tinShack'], lane - 5.7, 36.4, 'east', 1, false, gone)
+  const besideRow = (gone?: string): Group => addHouses(town.deadEnd, ['twoTone', 'stucco'], end - 5.4, 52.2, 'south', 0.84, false, gone)
+  const south = southRow()
   addHouses(town.laneSouth, ['greenRoof', 'oldTiled'], lane + 5.7, 67, 'west', 0.86)
-  addHouses(town.deadEnd, ['twoTone', 'stucco'], end - 5.4, 52.2, 'south', 0.84)
+  const beside = besideRow()
+  mergeStatic(beside)
+  markDynamic(beside)
   addHouses(town.deadEnd, ['clinicHouse', 'tinShack', 'gableSiding', 'boxModern'], end + 5.4, 57, 'north', 0.88)
   // 廊下の向こうに見える、裏の通りの家並み
   addHouses(town.rear, ['farmhouse', 'bungalow', 'terrace'], 38.4, 59, 'north', 0.86, true)
@@ -251,6 +264,20 @@ function buildTown(library: SurfaceLibrary, town: Town): void {
   for (const [near, far, row, copies] of loops) {
     repeat(town[far], row, copies)
     town[near].add(row)
+  }
+
+  const rows = { lane: { whole: south, build: () => southRow('darkCube') }, beside: { whole: beside, build: () => besideRow('stucco') } }
+  const gaps: { lane?: Group; beside?: Group } = {}
+  return (house, gone) => {
+    const { whole, build } = rows[house]
+    if (gone && !gaps[house]) {
+      const gap = build()
+      mergeStatic(gap)
+      gaps[house] = markDynamic(gap)
+    }
+    whole.visible = !gone
+    const gap = gaps[house]
+    if (gap) gap.visible = gone
   }
 }
 
@@ -298,7 +325,7 @@ function buildFlats(library: SurfaceLibrary, { deadEnd, rear }: Town): void {
   place(rear, createBareTree(library, 5, 5.4), [71.2, 0, 46.2])
 }
 
-export function createWayHome(library: SurfaceLibrary, environment: Texture): WayHome {
+export function createWayHome(library: SurfaceLibrary, environment: Texture, soakedKit: () => SoakedKit): WayHome {
   const scene = baseScene(0x0c0f16, 0.019)
   scene.environment = environment
   scene.environmentIntensity = 0.5
@@ -312,7 +339,7 @@ export function createWayHome(library: SurfaceLibrary, environment: Texture): Wa
   const poolPicture = createPoolPicture()
   const works = createStreetWorks(library, poolPicture)
   layGround(scene, library)
-  buildTown(library, town)
+  const clear = buildTown(library, town)
   buildFlats(library, town)
   works.poles(town.west, POLES.west)
   works.poles(town.westFar, POLES.westFar, { from: POLES.west[0], far: true })
@@ -455,7 +482,8 @@ export function createWayHome(library: SurfaceLibrary, environment: Texture): Wa
   }
   slots.forEach((slot, i) => move(slot, i))
   // コンビニとコインランドリーは、近いほうだけに灯を置く。ランドリーは、窓に照り返しの点が出ない高さにする
-  const window = new PointLight(0xeaf2ff, 26, 15, 1.7)
+  const shine = { color: 0xeaf2ff, intensity: 26 }
+  const window = new PointLight(shine.color, shine.intensity, 15, 1.7)
   scene.add(window)
 
   const camera = new PerspectiveCamera(ROUTE.fov, 1, 0.06, 900)
@@ -475,6 +503,8 @@ export function createWayHome(library: SurfaceLibrary, environment: Texture): Wa
       .sort((a, b) => a.far - b.far)
       .slice(0, ROUTE.lights)
       .map(({ index }) => index)
+
+  const traced = createWayTraces(library, soakedKit, { arcade: town.arcade, laneSouth: town.laneSouth, deadEnd: town.deadEnd, clear })
 
   let settled = false
   let clockAt = -Infinity
@@ -498,7 +528,9 @@ export function createWayHome(library: SurfaceLibrary, environment: Texture): Wa
       { x: WAY_HOME.goal[0] - 5, z: WAY_HOME.goal[1] - 0.7, yaw: -Math.PI / 2 },
       { x: WAY_HOME.goal[0] - 3, z: WAY_HOME.goal[1] - 0.7, yaw: 0 },
     ],
-    update(time, deltaSeconds, walker, turning) {
+    buildTraces: traced.build,
+    blocks: traced.blocks,
+    update(time, deltaSeconds, walker, turning, traces) {
       const { distance, pace } = walker
       // 着いたら、ドアの正面へ寄る
       const x = MathUtils.lerp(walker.x, WAY_HOME.goal[0], turning)
@@ -530,13 +562,19 @@ export function createWayHome(library: SurfaceLibrary, environment: Texture): Wa
         slot.light.intensity = lamps[slot.lamp].intensity * slot.level
       }
       settled = true
+      const { moved, cues } = traced.update(deltaSeconds, walker, traces, Math.atan(Math.tan(MathUtils.degToRad(ROUTE.fov / 2)) * camera.aspect))
+      if (moved) for (const { light } of slots) light.shadow.needsUpdate = true
       pools.forEach(({ pool, material, section }, i) => {
         const real = slots.find(({ lamp }) => lamp === i)?.level ?? 0
         material.opacity = 1 - real
         pool.visible = real < 1 && town[section].visible
       })
       for (const { cone, section } of cones) cone.visible = town[section].visible
-      if (x < -15) window.position.set(ROUTE.store.x, 2.45, ROUTE.store.z - 1.2)
+      const bulb = traced.bulb(x)
+      window.color.set(bulb ? 0xffc47e : shine.color)
+      window.intensity = bulb?.intensity ?? shine.intensity
+      if (bulb) window.position.set(...bulb.at)
+      else if (x < -15) window.position.set(ROUTE.store.x, 2.45, ROUTE.store.z - 1.2)
       else window.position.set(2.2, 3.9, 0)
 
       // 1歩ごとに沈み、左右へ揺れる
@@ -554,6 +592,7 @@ export function createWayHome(library: SurfaceLibrary, environment: Texture): Wa
       bag.position.set(x + side * cos - ahead * sin, level + ROUTE.eye - 0.8 + bob * 1.5, z - side * sin - ahead * cos)
       bag.rotation.set(Math.sin(step) * 0.05 * weight + Math.sin(time * 1.3) * 0.01, yaw, Math.cos(step) * 0.04 * weight, 'YXZ')
       bag.visible = true
+      return cues
     },
     isHome({ x, z }) {
       return WAY_HOME.levelAt(x, z) > floor - 0.01 && Math.hypot(x - WAY_HOME.goal[0], z - WAY_HOME.goal[1]) < ROUTE.arrive

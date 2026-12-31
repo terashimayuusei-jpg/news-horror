@@ -1,17 +1,20 @@
 // 帰り道を、コンビニの前から自室まで実際に歩き、途中の写真を撮る（約1分）。使い方:
-//   node tools/verify/walk.mjs <写真を置くフォルダ> [look|draw|retry|room|wreck]
+//   node tools/verify/walk.mjs <写真を置くフォルダ> [look|draw|retry|room|wreck|traces1|traces2]
 // look を付けると歩かず、決めた所からの眺めだけを撮る。draw は、地点ごとの1枚の重さを測る。retry は、ゲームオーバーの後に、その日のコンビニの前から始まるかを確かめる。room は、帰り道を飛ばして、部屋に入ってから放送までを確かめる。wreck は、物が飛び散った後の部屋に帰ったとき。
+// traces1 と traces2 は、跡の残る異変（TRACED）を見逃してから、一夜・二夜明けた帰り道を歩く。look と draw では、環境変数 TRACES に '{"waders":1,"devoured":1}' のように書くと、跡のある道になる。
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { openGame } from './game.mjs'
 
 const [out, mode = 'walk'] = process.argv.slice(2)
 if (!out) {
-  console.error('使い方: node tools/verify/walk.mjs <写真を置くフォルダ> [look|draw|retry|room|wreck]')
+  console.error('使い方: node tools/verify/walk.mjs <写真を置くフォルダ> [look|draw|retry|room|wreck|traces1|traces2]')
   process.exit(1)
 }
 mkdirSync(out, { recursive: true })
 
+/** 帰り道に跡が残る異変 */
+const TRACED = ['ANM-50', 'ANM-93']
 // 眺めと重さだけなら、番組の準備を待たない
 const game = await openGame(undefined, mode === 'look' || mode === 'draw' ? '?way' : '')
 let failed = false
@@ -69,6 +72,7 @@ try {
   const { texture } = await game.evaluate('__gpuBytes')
   console.log(`準備が済むまで ${await game.run('readySeconds')}秒・GPU のテクスチャ 約${Math.round(texture / 1e6)}MB`)
   const plan = await game.evaluate(`import('/src/scene/wayHome.ts').then(({ WAY_HOME: { areas, path } }) => ({ areas, path }))`)
+  if (process.env.TRACES) await game.run('layTraces', JSON.parse(process.env.TRACES))
   if (mode === 'draw') for (const line of await game.run('measureWay')) console.log(line)
   else if (mode === 'room' || mode === 'wreck') {
     await game.run('enterRoom', mode === 'wreck')
@@ -94,7 +98,8 @@ try {
     const { looked, found } = await game.run('findClips', plan.areas)
     console.log(`歩ける所の端 ${looked}か所のうち、物が目の前（24cm 以内）に来る所: ${found.length}`, found.slice(0, 12).join(' / '))
   } else {
-    await game.run('beginWalk')
+    if (mode.startsWith('traces')) await game.run('wakeWithTraces', TRACED, Number(mode.slice(6)))
+    await game.run('beginWalk', ...(mode === 'walk' ? [] : ['']))
     await game.run('wait', 0.4)
     await shoot('00_bag')
     await game.run('wait', 3.2)
@@ -106,6 +111,12 @@ try {
       for (const key of Object.keys(total)) total[key] = key === 'longest' ? Math.max(total[key], leg[key]) : total[key] + leg[key]
       if (leg.phase === 'walking') await game.run('wait', 0.3)
       await shoot(`${String(i + 2).padStart(2, '0')}_${name}`)
+      // 通り過ぎてから振り返ると、人の列がこちらを向いている
+      const back = { traces1: { turn: [1.5, 20] }, traces2: { yard: [64, 64.4] } }[mode]?.[name]
+      if (back) {
+        await game.run('face', ...back, 0)
+        await shoot(`${String(i + 2).padStart(2, '0')}_${name}_back`)
+      }
     }
     const { phase, distance } = await game.run('whereabouts')
     check(`自室のドアに着く（${distance.toFixed(0)}m・急いで ${total.seconds.toFixed(0)}秒）`, phase === 'home' || phase === 'indoors')

@@ -76,6 +76,7 @@ function viewOf(base: Readonly<GameState>, slot: Slot, slotSeconds: number, anom
     program: [slot],
     slotIndex: 0,
     damage: { scars: [], haunts: [] },
+    misses: [],
     ending: null,
     ...change,
   }

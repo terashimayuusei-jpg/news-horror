@@ -58,7 +58,7 @@ const random = () => {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296
 }
 
-export async function run({ game, program, stage, camera, renderer, scene, tv, toBroadcastFrame, input }) {
+export async function run({ game, program, stage, camera, renderer, scene, tv, toBroadcastFrame, input, shootWaders }) {
   Math.random = random
   // 水面や炎の揺れは three の時計（TSL の time）で動くので、撮影の時計に合わせる
   const { nodeFrame } = renderer._nodes
@@ -86,6 +86,7 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
       program: [slot],
       slotIndex: 0,
       damage: { scars: [], haunts: [] },
+      misses: [],
       ending: null,
       ...change,
     },
@@ -158,7 +159,7 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
   const groups = {
     /** 3つ目の引数の ID のニュースの、専用の映像・映像の異変・放置した後の部屋 */
     async news() {
-      const ids = new URLSearchParams(location.search).get('only').split(',').filter((id) => !(id in TIMELINE))
+      const ids = new URLSearchParams(location.search).get('only').split(',').filter((id) => !(id in TIMELINE) && !id.startsWith('ANM-'))
       for (const id of ids) {
         const news = [...NEWS, ...LIGHT_NEWS].find((entry) => entry.id === id)
         if (!news) throw new Error(`ニュース ${id} がない`)
@@ -376,6 +377,19 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
       for (const [name, eye, yaw, pitch, fov] of ROOM_CLOSEUPS) {
         await shoot(`room/near-${name}`, view, { eye, yaw, pitch, fov })
         await shoot(`room/bright-${name}`, view, { eye, yaw, pitch, fov, bright: 5 })
+      }
+    },
+    /** 3つ目の引数の ID の異変を放置した後の部屋。起きた瞬間から順に、席からと、窓への寄り */
+    async aftermath() {
+      setCut(0)
+      const only = new URLSearchParams(location.search).get('only').split(',')
+      for (const anomaly of ANOMALIES.filter((entry) => only.includes(entry.id))) {
+        const { id, outcome } = anomaly
+        await shootWaders([newsSlot(SAMPLE, anomaly)])
+        const after = (age, change = {}) => viewOf(newsSlot(SAMPLE), 14, null, 0, { damage: outcome.kind === 'world' ? { scars: [{ outcome, age }], haunts: [] } : { scars: [], haunts: [{ outcome, age }] }, ...change })
+        for (const age of [0.6, 1.2, 1.8, 2.42, 2.8, 3.4, 4.2]) await shoot(`aftermath/${id}_${age}`, after(age, { phase: 'missed', phaseSeconds: age, lastOutcome: outcome }), {})
+        for (const age of [20, 50, 80]) await shoot(`aftermath/${id}_window_${age}`, after(age), { eye: [1.2, 1.55, -1.0], yaw: -0.12, pitch: -0.12, fov: 55 })
+        await shoot(`aftermath/${id}_seat`, after(80), {})
       }
     },
     /** 放置の被害で、自室と窓の外に起きること（1種につき2枚）と、就寝 */

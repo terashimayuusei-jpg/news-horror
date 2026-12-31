@@ -1,5 +1,5 @@
 import type { HauntId, WorldOmen } from '../anomaly/anomalies.ts'
-import { type Atmosphere, cardAt, cardCount, clawStrokes, crackPeek, type Ending, ESCALATION, eyeballCount, footprintCount, gnawCount, hasOmen, intercomCall, needleDrop, shadowCount, stormGust, TIMELINE, xrayFlash } from '../anomaly/escalation.ts'
+import { type Atmosphere, cardAt, cardCount, clawStrokes, crackPeek, type Ending, ESCALATION, eyeballCount, footprintCount, gnawCount, hasOmen, intercomCall, needleDrop, shadowCount, stormGust, TIMELINE, wadersNear, xrayFlash } from '../anomaly/escalation.ts'
 import { ANCHOR_MOTION, ANOMALY_TIMING, EFFECT_LIMIT, HEAD_START } from '../broadcast/broadcastConfig.ts'
 import { smooth } from '../broadcast/kit.ts'
 import { clingSeconds } from '../broadcast/models/forestSearch.ts'
@@ -8,6 +8,7 @@ import type { SceneId } from '../broadcast/newsFeed.ts'
 import { cardLevel, type InterludeKind } from '../broadcast/titleCards.ts'
 import { audioMeter, type BroadcastFrame, intrusionLevel, isVoiceReplaced, KNOCK_TIMES, speechLevel, type TvEffect, whisperLevel } from '../broadcast/tvCanvas.ts'
 import type { GameEvent, GameState } from '../core/gameState.ts'
+import type { TraceCue } from '../scene/wayTraces.ts'
 import type { Footing } from '../scene/wayHome.ts'
 
 /** 音量の調整値。0 でそれぞれ無音。 */
@@ -100,6 +101,8 @@ export const SOUND = {
   /** 部屋に吹き込む突風・窓の外で建物を噛む音・飛んでいく家の軋み */
   gust: 0.34,
   gnaw: 0.2,
+  /** ANM-50 の後、窓の下の道を近づいてくる、大勢の濡れた足音 */
+  waders: 0.3,
   flight: 0.22,
   /** はがきが差し込まれる音と、影が増えるときに瞬く電球の音 */
   postcard: 0.2,
@@ -183,6 +186,8 @@ export interface SoundManager {
   play(event: GameEvent, state: Readonly<GameState>): void
   /** 帰り道の、自分の足音。index は何歩目か */
   step(footing: Footing, pace: number, index: number): void
+  /** 帰り道の、見逃した異変の跡が立てる音 */
+  trace(cue: TraceCue): void
   dispose(): void
 }
 
@@ -1006,6 +1011,8 @@ interface RelayCue {
 
 /** 回を追って大きくなる音が、大きくなりきるまでの秒数 */
 const SWELL_SECONDS = 17
+/** ANM-50 の後、街灯が瞬く前に、濡れた足音が近づいてくる秒数 */
+const WADE_SECONDS = 3.4
 
 /** 等間隔に鳴らす。grown は、だんだん大きくする音に使う回数で、SWELL_SECONDS を過ぎると増えない */
 const every = (from: number, to: number, step: number, play: (graph: Graph, index: number, grown: number) => void): RelayCue[] =>
@@ -1552,6 +1559,14 @@ function playOmen(graph: Graph, omen: WorldOmen): void {
   }
 }
 
+/** 窓の下の道で、大勢の濡れた足が揃わずに歩き、seconds 秒で一斉に止まる。 */
+function wadeUp(graph: Graph, gain: number, seconds: number, seed: number, delay = 0): void {
+  for (let i = 0; i * 0.17 < seconds - 0.1; i++) {
+    const at = i * 0.17 + random01(seed + i * 3) * 0.1
+    wetStep(graph, gain * (0.45 + 0.55 * (at / seconds)) * (0.6 + random01(seed + i) * 0.4), seed + i, delay + at, 0.45 + random01(seed + i * 7) * 0.35)
+  }
+}
+
 /** 部屋に異常が居着いた瞬間に、共通の音へ重ねる音。 */
 function playHaunt(graph: Graph, haunt: HauntId): void {
   const { tone, burst } = graph
@@ -1561,6 +1576,15 @@ function playHaunt(graph: Graph, haunt: HauntId): void {
       tone({ from: 150, to: 70, seconds: 0.2, gain: 0.8, delay })
       tone({ type: 'sawtooth', from: 690, to: 480, attack: 0.3, seconds: 0.8, gain: 0.05, delay: delay + 0.3, lowpass: 2200 })
     }
+  } else if (haunt === 'waders') {
+    const { steps, halt, flickers } = TIMELINE.waders
+    wadeUp(graph, SOUND.waders * 1.5, halt - steps, 5, steps)
+    // 街灯が瞬くたびに、止まったはずの足音が一歩だけ鳴る
+    for (const [i, delay] of flickers.entries()) {
+      burst({ filter: 'highpass', from: 5200, attack: 0.001, seconds: 0.05, gain: 0.3, delay, pan: 0.5 })
+      if (delay > halt) for (let k = 0; k < 4; k++) wetStep(graph, SOUND.waders * 2.2, 40 + i * 9 + k, delay + 0.03 + k * 0.035, 0.35 + k * 0.12)
+    }
+    tone({ from: 58, to: 39, attack: 0.02, seconds: 1.4, gain: 0.75, delay: flickers[1] + 0.13 })
   } else if (haunt === 'doorVisitor') {
     // 廊下の足音が止まり、ドアが軋む
     const { creak, away } = TIMELINE.doorVisitor
@@ -2538,6 +2562,7 @@ export function createSoundManager(): SoundManager {
   let lastPeek = -1
   let lastNeedle = -1
   let lastClaw = -1
+  let lastWade = -1
   let lastFlight = -1
   let lastBite = -1
   let lastGust = -1
@@ -2882,6 +2907,13 @@ export function createSoundManager(): SoundManager {
       }
       lastNeedle = count
     }
+    const waders = haunts.find(({ outcome }) => outcome.haunt === 'waders')
+    if (waders) {
+      // 初めの2回は playHaunt が鳴らす。その後は、街灯が瞬く前に歩き、瞬くと止まる
+      const count = wadersNear(waders.age + WADE_SECONDS).count
+      if (lastWade >= TIMELINE.waders.flickers.length && count > lastWade) wadeUp(g, SOUND.waders, WADE_SECONDS, count * 31)
+      lastWade = count
+    }
     const clawed = haunts.find(({ outcome }) => outcome.haunt === 'clawWall')
     if (clawed) {
       // 初めの4回は playHaunt が鳴らす。その後は、haunting.ts で爪の跡が増えるたびに鳴る
@@ -2965,6 +2997,7 @@ export function createSoundManager(): SoundManager {
           lastPeek = -1
           lastNeedle = -1
           lastClaw = -1
+          lastWade = -1
           lastFlight = -1
           lastBite = -1
           lastGust = -1
@@ -3039,6 +3072,14 @@ export function createSoundManager(): SoundManager {
     },
     step(footing, pace, index) {
       if (graph) ownStep(graph, footing, pace, index)
+    },
+    trace({ kind, pan, level }) {
+      if (!graph) return
+      const seed = Math.random() * 90
+      if (kind === 'wetStep') {
+        wetStep(graph, SOUND.waders * 2 * level, seed, 0, pan)
+        dripOnFloor(graph, SOUND.drip * 0.3 * level, seed, 0.4)
+      } else for (let i = 0; i < 2; i++) crunch(graph, { gain: SOUND.gnaw * 2.6 * level, pitch: 76 + seed * 0.2, delay: i * 0.75, pan })
     },
     dispose() {
       removeUnlock()
