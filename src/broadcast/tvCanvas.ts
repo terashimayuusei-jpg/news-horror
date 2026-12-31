@@ -238,6 +238,9 @@ export type TvEffect =
   | 'flyingHouse'
   | 'bittenHouse'
   | 'bentCourse'
+  | 'distantUfo'
+  | 'clingingGod'
+  | 'capybaraCrowd'
 
 /** 画面右上の時刻（0時からの秒数）。中継に映る時計も同じ値を使う。 */
 export function clockSeconds(broadcastSeconds: number): number {

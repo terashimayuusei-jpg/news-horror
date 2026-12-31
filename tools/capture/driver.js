@@ -381,7 +381,7 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
       const only = new URLSearchParams(location.search).get('only').split(',').filter((id) => id in TIMELINE)
       const count = only.length > 0 ? 24 : 8
       for (const [ending, line] of Object.entries(TIMELINE)) {
-        if (!('blackout' in line) || (only.length > 0 && !only.includes(ending))) continue
+        if (typeof line === 'number' || !('blackout' in line) || (only.length > 0 && !only.includes(ending))) continue
         try {
           await reset()
           let taken = 0

@@ -438,6 +438,8 @@ export interface PedestrianModel {
   turnHead(angle: number): void
   /** 両手を顔の横へ上げ、正面のガラスに突く度合い（0〜1） */
   press(amount: number): void
+  /** 片腕を決まった形にする。side は 0 が右手（-X 側）、root は肩の回転、elbow は肘の曲げ（どちらもラジアン） */
+  raise(side: 0 | 1, root: Vec3, elbow: number): void
 }
 
 /** ANM-07 で振り向く人物。放置すると、同じ姿が自室の玄関先に立つ。 */
@@ -557,6 +559,10 @@ export function createPedestrian(library: SurfaceLibrary, options: PedestrianOpt
         arm.root.rotation.set(-0.9 * amount, 0, s * 0.07 * (1 - amount))
         arm.joint.rotation.set(-0.25 - 1.65 * amount, 0, 0)
       })
+    },
+    raise(side, root, elbow) {
+      arms[side].root.rotation.set(...root)
+      arms[side].joint.rotation.set(elbow, 0, 0)
     },
   }
 }

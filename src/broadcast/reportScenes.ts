@@ -33,11 +33,12 @@ import { addCable, addMesh, CAMERA_INDEXES, type CameraIndex, type CameraSet, cr
 import { createAirCrack, crackSpread } from './models/airCrack.ts'
 import { STANDOFF, standoffPose, type StandoffShot, standoffShot } from './models/balaclava.ts'
 import { createBakeryFront, createBakeryOven, createBreadShelf } from './models/bakeryShop.ts'
-import { createBear, createBuriedHead, createInterviewee, createStandoffMan, type IntervieweeId, type IntervieweeModel, SHELF_PALLOR } from './models/characters.ts'
+import { createBear, createBuriedHead, createInterviewee, createStandoffMan, createVisitant, type IntervieweeId, type IntervieweeModel, SHELF_PALLOR } from './models/characters.ts'
 import { createClinicDesk, createClinicRoom, createExamBed, createLightBox, createNeckStethoscope, createPartition, createStethoscope, LIGHT_BOX } from './models/clinic.ts'
 import { addTethers, BALLOON, type BalloonLook, createHotAirBalloon, createInflator } from './models/balloons.ts'
 import { createAquariumHall, createDiver, createFishes, createGlassPrints, createLightShafts, createRay, createSeabed, createTankWindow } from './models/aquarium.ts'
 import { createCity } from './models/city.ts'
+import { createChildRoom, createKeepsakes, createRandoseru, createSchoolHat, createShoulderHair } from './models/childRoom.ts'
 import { CLOCK_SHOP, createClockShop } from './models/clockShop.ts'
 import { createChairRow, createGoldScreen, createLectern, createPhotoWall, createPopulationBoard, createStageBackdrop, createStageFlowers } from './models/ceremony.ts'
 import { createConvenienceStore, createCordon, createGlassCrumbs, STORE } from './models/convenienceStore.ts'
@@ -51,6 +52,7 @@ import { createEyeballs } from './models/eyeballs.ts'
 import { createPhoneMonitor, createPillarBars, createSightingMap, MAP_HEIGHT } from './models/bearTown.ts'
 import { createCabbageField, createCabbageHead, createGreenhouse, createKeiTruck, createMountains, createReporterMic, createSingleCabbage, createTreeLine } from './models/farm.ts'
 import { createFingers } from './models/fingers.ts'
+import { clingSeconds, createForestShrine, createGrove, createSearcher, createSearchMarks, createTreeRibbon, forestLevel, SHRINE } from './models/forestSearch.ts'
 import { createFishShop } from './models/fishShop.ts'
 import { createFlock, type FlockStage } from './models/flock.ts'
 import { createFogGlass } from './models/fogWriting.ts'
@@ -136,6 +138,7 @@ import { canopyAt, createPuddles, createRainStreak, createTestStand, createUmbre
 import { createChestFilm } from './models/xray.ts'
 import { createCrab, createFishingBoat, createMarketStall } from './models/yearMarket.ts'
 import { createCapybaraYard } from './models/zoo.ts'
+import { createGrowingHerd } from './models/capybaraHerd.ts'
 import { createFacade, createPicture, createRandom } from './textures.ts'
 import { clockSeconds, speechLevel } from './tvCanvas.ts'
 
@@ -3299,7 +3302,8 @@ export function createCapybaraScene(library: SurfaceLibrary): FieldScene {
   addSun(scene, 0xffe8c4, 3.2, [6, 9, 7], [-0.2, 0, -0.6], 6)
   addMesh(scene, worldBox(60, 0.2, 60, 3.2), library.material('soil', 0xb8a688), [0, -0.1, -14]).castShadow = false
   const yard = createCapybaraYard(library)
-  scene.add(yard.object)
+  const herd = createGrowingHerd(library)
+  scene.add(yard.object, herd.object)
   // 柵の向こうの園路と、木立・ほかの獣舎・山
   addMesh(scene, worldBox(60, 0.04, 2.6, 1.5), library.material('paving', 0xa8a296), [0, 0, -4.6])
   for (const [x, z, h, seed] of [[-4.6, -3.2, 6.5, 1], [3.6, -3.4, 6, 2], [-2.2, -8.5, 8, 3], [1.6, -9.6, 9, 4], [6.6, -9, 8, 5]] as const) place(scene, createBareTree(library, seed, h), [x, 0, z])
@@ -3323,22 +3327,25 @@ export function createCapybaraScene(library: SurfaceLibrary): FieldScene {
     new FieldCamera(36, [0.95, 0.95, 2.9], [0.62, 0.62, 0.2], 0.4),
     new FieldCamera(41, [0.62, 1.42, 1.95], [0.55, 1.22, -0.95], 0.7),
   ]
+  const crowd = new Box3()
   const refreshShadows = createShadowRefresh(scene)
   const field: FieldScene = {
     scene,
     view: views[0],
     exposure: 1.2,
     saturation: 1,
-    props: { brokenCage: boundsOf(yard.cage.target) },
-    update({ time, cut, effect }) {
+    props: { brokenCage: boundsOf(yard.cage.target), capybaraCrowd: crowd },
+    update({ time, cut, effectSeconds, effect }) {
       const { camera } = cut
       field.view = views[camera]
       field.view.update(time, cut.seconds)
       yard.update(time)
       yard.cage.setCorrupted(effect === 'brokenCage')
+      const grown = herd.update(cut, effect === 'capybaraCrowd' ? effectSeconds : -1)
+      crowd.copy(herd.bounds.isEmpty() ? OUT_OF_SIGHT : herd.bounds)
       keeper.person.visible = camera === 2
       keeper.update(time, camera === 2)
-      refreshShadows(`${camera}/${effect}`)
+      refreshShadows(`${camera}/${effect}/${grown}`)
     },
     dispose() {},
   }
@@ -4992,6 +4999,150 @@ export function createIslandPort(library: SurfaceLibrary): FieldScene {
         for (const palm of palms) palm.update(time)
       }
       refreshShadows(`${camera}/${effect === 'bittenHouse'}`)
+    },
+    dispose() {},
+  }
+  return field
+}
+
+/** 祠のある森と、母親の家は、捜索の森と離して作る */
+const SEARCH = { shrine: 120, home: 240 } as const
+
+/** ANM-96: 貼りついた神の、目の位置（原点から上・前へ m）と、顔とレンズの間（m） */
+const CLING = { eye: 1.53, face: 0.27, gap: 0.31 } as const
+
+/** NRM-44・ANM-96: 行方の分からない少女を捜す森・足跡の途切れた祠・母親の話。母親は、首から下だけを映す。 */
+export function createForestSearch(library: SurfaceLibrary): FieldScene {
+  const haze = new FogExp2(0x7e8c8a, 0.034)
+  const scene = baseScene(0x7e8c8a, 0.034)
+  const ambient = new HemisphereLight(0xa4b4bc, 0x4a4434, 1.5)
+  scene.add(ambient)
+  const sun = addSun(scene, 0xe4e6dc, 1.6, [-5, 14, 6], [0, 0, -1], 9)
+  // 撮影用のライト。夕方の森と、レンズの間近に来た物を照らす
+  const torch = new PointLight(0xfff0dc, 0, 9, 1.6)
+  scene.add(torch)
+
+  // 捜索の森。隊員が、横に広がって奥へ進む
+  const woods = createGrove(library, 1103, (x, z) => z > -0.5 ? Math.abs(x) < 2.3 : Math.abs(x + 0.4) < 1.1 && z > -9, [{ x: 2.05, z: -1.6, r: 0.19 }])
+  for (const [i, [x, z, turn, scale]] of ([[-1.35, -0.4, 2.92, 1.03], [0.85, -1.9, 3.3, 0.98], [-2.9, -5.6, 3.05, 1], [2.7, -6.4, 3.28, 1.02], [-0.5, -10.5, 3.1, 1]] as const).entries()) {
+    const fire = i % 2 === 1
+    const member = createSearcher(library, { team: fire ? '消　防' : '警　察', coat: fire ? 0x8a4a24 : 0x2c3a54, vest: fire ? 0x9c8c34 : 0x4c5c74, helmet: fire ? 0xa8a8a0 : 0x2c3c5c, walk: 0.9 + i * 1.9, probe: i % 2 ? 0.8 : -0.7 })
+    member.scale.setScalar(scale)
+    place(woods, member, [x, forestLevel(x, z), z], turn)
+  }
+  place(woods, createTreeRibbon(0.205), [2.05, 1.5, -1.6])
+  mergeStatic(woods)
+  scene.add(markDynamic(woods))
+
+  // 足跡が途切れた祠
+  const hollow = createGrove(library, 1107, (x, z) => (Math.abs(x) < 1.75 && z > -6.4) || (x > 0 && x < 2.6 && z > 0) || Math.hypot(x, z + 5) < 2.1 || Math.abs(x - 1.9) < 0.95 && z > -11.4, [{ x: -2.75, z: -0.4, r: 0.17 }, { x: -1.95, z: -3.3, r: 0.15 }, { x: -2.6, z: -6, r: 0.2 }])
+  const steps = walk({ from: [0.95, 0, 0.4], to: [0.14, 0, SHRINE.gate + 0.45], normal: [0, 1, 0], stride: 0.36, spread: 0.07 }, (at) => {
+    at.y = forestLevel(at.x, at.z) + 0.014
+  })
+  const level = (x: number, z: number): Vec3 => [x, forestLevel(x, z), z]
+  place(hollow, createForestShrine(library), [0, forestLevel(0, SHRINE.gate) - 0.03, SHRINE.gate])
+  const tapeY = 0.86
+  hollow.add(createSearchMarks(
+    [[-2.75, tapeY, -0.22], [-1.93, tapeY - 0.04, -3.14], [-2.6, tapeY + 0.1, -5.8]],
+    [level(0.62, -0.1), level(0.78, -1.15), level(0.24, -1.75), level(0.44, SHRINE.gate + 0.42)],
+  ))
+  mergeStatic(hollow)
+  const sole = new MeshStandardNodeMaterial({ map: createBootSole(), transparent: true, depthWrite: false, roughness: 0.95, side: DoubleSide, color: 0x2c2018 })
+  const prints = createFootprints(sole, 0.19, steps)
+  prints.setCount(steps.length)
+  prints.mesh.receiveShadow = true
+  hollow.add(prints.mesh)
+  place(scene, markDynamic(hollow), [SEARCH.shrine, 0, 0])
+
+  // 母親の家
+  const home = createChildRoom(library)
+  place(home, createRandoseru(), [-0.86, 0.78, 0.2], 0.32)
+  place(home, createKeepsakes(), [-0.42, 0.78, 0.2], 0.2)
+  mergeStatic(home)
+  place(scene, markDynamic(home), [SEARCH.home, 0, 0])
+  const mother = addInterview(scene, library, 'mother', [SEARCH.home + 0.42, 0, 1.15], -0.22, [SEARCH.home + 0.74, 1.23, 1.62], 0x9a8672)
+  mother.person.add(createShoulderHair())
+  const hat = createSchoolHat(library)
+  hat.position.set(0, 0.01, 0.055)
+  hat.rotation.set(0.5, 0.2, 0.05)
+  mother.held.add(hat)
+
+  const god = createVisitant('ghost')
+  if (god) {
+    markDynamic(god.object)
+    god.object.traverse((part) => {
+      part.frustumCulled = false
+    })
+    scene.add(god.object)
+  }
+
+  const views: CameraSet = [
+    new FieldCamera(46, [0.15, 1.56, 4.4], [-0.1, 1.32, -4], 2.2, 0.03),
+    new FieldCamera(34, [SEARCH.home + 0.06, 1.06, 3.35], [SEARCH.home + 0.16, 0.985, 1.1], 0.4),
+    new FieldCamera(44, [SEARCH.shrine + 0.5, 1.72, 2], [SEARCH.shrine + 0.06, 0.34, -3], 0.9),
+  ]
+  const range = new Box3()
+  const [ahead, spot] = [new Vector3(), new Vector3()]
+  const refreshShadows = createShadowRefresh(scene)
+  const field: FieldScene = {
+    scene,
+    view: views[0],
+    exposure: 1.1,
+    saturation: 0.82,
+    props: { clingingGod: range },
+    update({ time, cut, effectSeconds, effect }) {
+      const { camera } = cut
+      field.view = views[camera]
+      field.view.update(time, cut.seconds)
+      const indoors = camera === 1
+      woods.visible = camera === 0
+      hollow.visible = camera === 2
+      home.visible = indoors
+      mother.person.visible = indoors
+      mother.update(time, indoors)
+      if (scene.fog instanceof FogExp2) scene.fog.density = indoors ? 0.0001 : haze.density
+      const base = [0, SEARCH.home, SEARCH.shrine][camera]
+      sun.position.set(base + (indoors ? -4.2 : -5), indoors ? 4.6 : 14, indoors ? 8 : 6)
+      sun.target.position.set(base, indoors ? 0.9 : 0, indoors ? 1 : -1)
+      sun.intensity = 1.7
+      ambient.intensity = indoors ? 3.6 : 1.7
+      field.saturation = indoors ? 0.95 : 0.82
+      const lens = field.view.camera
+      torch.position.copy(lens.position)
+      torch.position.y += 0.16
+      torch.intensity = camera === 0 ? 2.4 : 0
+
+      const haunted = effect === 'clingingGod' && !indoors && god !== null
+      range.copy(OUT_OF_SIGHT)
+      if (god) god.object.scale.setScalar(haunted ? 1 : 0)
+      if (haunted && camera === 2) {
+        // 祠の奥の木の間に、小さく立っている
+        god.object.position.set(SEARCH.shrine + 2.4, forestLevel(2.4, -10.8) - 0.12, -10.8)
+        god.object.rotation.set(0, -0.15, 0)
+        god.pose('Idle', time * 0.4, true)
+        range.set(new Vector3(-0.42, 0, -0.35), new Vector3(0.42, 2.15, 0.35)).translate(god.object.position)
+      } else if (haunted) {
+        const { brow, smile } = ANOMALY_TIMING.cling
+        const seconds = Math.max(clingSeconds(cut, effectSeconds), 0)
+        // 映像が替わった瞬間から、レンズの向きに合わせて、手ブレごと貼りついている
+        lens.getWorldDirection(ahead)
+        ahead.y = 0
+        ahead.normalize()
+        spot.copy(lens.position).addScaledVector(ahead, CLING.face + CLING.gap)
+        god.object.position.set(spot.x, lens.position.y - CLING.eye + 0.035, spot.z)
+        god.object.rotation.y = Math.atan2(-ahead.x, -ahead.z)
+        god.pose('Cling', Math.min(1.5 + seconds, 3.2), false)
+        god.setMorph('eyesWide', 1)
+        god.setMorph('browEyesOpen', smooth(brow, brow + 0.9, seconds))
+        god.setMorph('smile', 0.9 * smooth(smile, smile + 3, seconds))
+        // しがみつかれたカメラが、傾いて小さく震える
+        const shake = 0.25 + 0.75 * Math.exp(-seconds * 1.4)
+        lens.rotation.z += 0.07 + 0.02 * shake * Math.sin(seconds * 31)
+        lens.rotation.x += 0.01 * shake * Math.sin(seconds * 43)
+        torch.intensity = 0.42 + 0.1 * shake * Math.sin(seconds * 60)
+        range.set(new Vector3(-0.32, 1.18, -0.2), new Vector3(0.32, 1.95, 0.24)).translate(god.object.position)
+      }
+      refreshShadows(`${camera}`)
     },
     dispose() {},
   }

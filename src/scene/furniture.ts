@@ -466,8 +466,8 @@ function mergeFixed(object: Group): void {
  * 巾木・廻り縁・コンセント・スイッチ・ドア枠と、ドアの外の共用廊下の設備。
  * back は奥の壁と一緒に消える物、entrance は振り向いたときだけ映る物
  */
-export function createFixtures({ trim, metal, plastic, enamel }: RoomSurfaces): { back: Group; room: Group; entrance: Group } {
-  const [back, room, entrance] = [new Group(), new Group(), new Group()]
+export function createFixtures({ trim, metal, plastic, enamel }: RoomSurfaces): { back: Group; room: Group; entrance: Group; ceiling: Group } {
+  const [back, room, entrance, ceiling] = [new Group(), new Group(), new Group(), new Group()]
   const { width, height, backZ, frontZ } = ROOM
   const depth = frontZ - backZ
   const middleZ = half(frontZ + backZ)
@@ -505,7 +505,7 @@ export function createFixtures({ trim, metal, plastic, enamel }: RoomSurfaces): 
   plate(room, [-half(width), 0.62, 0.52], Math.PI / 2, 2)
   plate(entrance, [doorLeft - 0.17, 1.2, frontZ], Math.PI, 0)
   // 火災の感知器
-  addMesh(room, turned([[0, -0.034], [0.024, -0.034], [0.03, -0.02], [0.05, -0.014], [0.052, 0], [0, 0]], 24), trim, [-0.95, height, -1.35])
+  addMesh(ceiling, turned([[0, -0.034], [0.024, -0.034], [0.03, -0.02], [0.05, -0.014], [0.052, 0], [0, 0]], 24), trim, [-0.95, height, -1.35])
 
   // 廊下の天井灯・巾木・配管の扉
   const corridorZ = frontZ + 0.1 + half(DOOR.corridorDepth)
@@ -518,5 +518,5 @@ export function createFixtures({ trim, metal, plastic, enamel }: RoomSurfaces): 
   addMesh(entrance, roundedBox([0.02, 0.07, 0.02], 0.004), metal, [DOOR.x + 0.13, 0.98, farZ - 0.018])
   mergeStatic(back)
   mergeStatic(entrance)
-  return { back, room, entrance }
+  return { back, room, entrance, ceiling }
 }

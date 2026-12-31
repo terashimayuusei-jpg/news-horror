@@ -151,6 +151,10 @@ export const ANOMALY_TIMING = {
   mapApproach: { from: 0.6, every: 3 },
   /** ANM-94: 進路図の線が曲がり始める時刻と、灯ノ原市へ向ききるまでの秒数 */
   bentCourse: { from: 0.6, seconds: 9 },
+  /** ANM-95: 円盤が、遠くの空から近づいてきて止まるまでの秒数 */
+  ufoSeconds: 4,
+  /** ANM-96: 捜索の映像に替わってから（もう貼りついている）、額の目が開き始める・笑い始める・鈴が鳴る時刻（秒） */
+  cling: { brow: 1, smile: 1.9, bell: 1.3 },
   /** ANM-41: 補修したひびが、裂けて開ききるまでの秒数 */
   crackSeconds: 3.2,
   /** ANM-42: 看板を抜け出した作業員の足跡が、付き始める時刻と、1歩ごとの間隔 */

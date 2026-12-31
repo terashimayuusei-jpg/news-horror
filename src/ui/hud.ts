@@ -55,6 +55,9 @@ const ENDING_TEXT: Record<Ending, string> = {
   cupboard: '戸棚の奥には、もう一人ぶんの場所が空けてあった。',
   darkEyes: '男は、初めからあの家にはいなかった。',
   bearBurst: '今月6件目の目撃場所は、この部屋だった。',
+  capybaraFlood: '朝になっても、地球のどこにも、地面は見えなかった。',
+  spiritedAway: '翌朝の番組で、あなたの写真が映し出された。',
+  abduction: '屋根のない部屋で、テレビだけが朝まで点いていた。',
   airRaid: '最後まで、テレビを消せなかった。',
 }
 

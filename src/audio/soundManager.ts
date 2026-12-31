@@ -2,6 +2,7 @@ import type { HauntId, WorldOmen } from '../anomaly/anomalies.ts'
 import { type Atmosphere, clawStrokes, crackPeek, type Ending, ESCALATION, eyeballCount, footprintCount, gnawCount, hasOmen, intercomCall, needleDrop, stormGust, TIMELINE, xrayFlash } from '../anomaly/escalation.ts'
 import { ANCHOR_MOTION, ANOMALY_TIMING } from '../broadcast/broadcastConfig.ts'
 import { cutAt, smooth } from '../broadcast/kit.ts'
+import { clingSeconds } from '../broadcast/models/forestSearch.ts'
 import { pulseBeats } from '../broadcast/models/pulse.ts'
 import type { SceneId } from '../broadcast/newsFeed.ts'
 import { cardLevel, type InterludeKind } from '../broadcast/titleCards.ts'
@@ -153,6 +154,7 @@ const FIELD_AMBIENCE: Readonly<Record<SceneId, readonly [frequency: number, leve
   siege: [470, 0.75],
   bearTown: [880, 0.55],
   islandPort: [600, 1.1],
+  forestSearch: [430, 0.7],
   ramenFair: [820, 0.8],
 }
 
@@ -2136,6 +2138,117 @@ function playBearBurst(graph: Graph): void {
   tone({ from: 96, to: 24, attack: 0.002, seconds: 1.1, gain: 1.5, delay: blackout - 0.05 })
 }
 
+/** 天井の上の唸りが、骨に響くまで膨らむ。屋根が剥がれて飛び、風に吸われ、静まり返った船の中で、濡れた音に囲まれる。 */
+function playAbduction(graph: Graph): void {
+  const { tone, burst } = graph
+  const { look, seams, tear, lift, white, faint, wake, left, right, front, loom, blackout } = TIMELINE.abduction
+  // わずかにずれた低音が、うなりを作る
+  for (const [i, from] of [38, 39.4, 57.2, 76.9].entries()) {
+    tone({ type: i < 2 ? 'sine' : 'sawtooth', from, to: from * 1.45, attack: tear * 0.8, hold: white - 0.4, seconds: white + 0.2, gain: [0.7, 0.7, 0.2, 0.1][i], delay: 0.2, lowpass: 420 })
+  }
+  // 梁がきしみ、釘が抜けていく
+  for (const [i, at] of [look, seams + 0.3, seams + 1.1, seams + 1.7, tear - 0.6].entries()) creakDoor(graph, { gain: 0.5 + i * 0.12, pitch: 150 - i * 12, delay: at, pan: random01(i) - 0.5 }, 0.55)
+  for (let i = 0; i < 11; i++) tone({ type: 'square', from: 900 + random01(i) * 1300, to: 500 + random01(i) * 500, attack: 0.001, seconds: 0.07, gain: 0.1, delay: seams + 0.5 + (i / 11) ** 0.6 * (tear - seams - 0.6), pan: random01(i * 3) * 1.4 - 0.7, lowpass: 3600 })
+  // 屋根が、丸ごと飛ぶ
+  tone({ from: 118, to: 21, attack: 0.001, seconds: 1.7, gain: 1.6, delay: tear })
+  burst({ filter: 'lowpass', from: 5200, to: 260, attack: 0.001, seconds: 1.5, gain: 1.5, delay: tear })
+  for (let i = 0; i < 26; i++) burst({ filter: 'bandpass', from: 700 + random01(i) * 2400, q: 5, attack: 0.001, seconds: 0.09, gain: 0.55 * (1 - i / 34), delay: tear + 0.03 + i * 0.045, pan: random01(i * 5) * 1.6 - 0.8 })
+  // 上へ吸われる風と、上がり続ける音
+  burst({ filter: 'bandpass', from: 320, to: 2600, q: 0.6, attack: white - tear - 0.3, hold: white - tear, seconds: white - tear + 0.12, gain: 1.1, delay: tear + 0.2 })
+  for (const from of [147, 220.5, 311]) tone({ type: 'sawtooth', from, to: from * 3.4, attack: white - lift - 0.1, hold: white - lift, seconds: faint - lift, gain: 0.13, delay: lift, lowpass: 2600 })
+  for (let at = lift, beat = 0.6; at < white; at += beat, beat = Math.max(beat * 0.88, 0.24)) heartbeat(graph, 0.7, at)
+  // 船の中。機械の息づかいと、上から落ちる滴
+  for (const [i, from] of [62, 62.9, 93.4].entries()) tone({ type: 'triangle', from, attack: 0.8, hold: blackout - faint - 0.4, seconds: blackout - faint, gain: [0.5, 0.5, 0.18][i], delay: faint, lowpass: 380 })
+  for (const at of [faint + 0.35, wake + 0.9, left + 0.8, front - 0.2]) tone({ from: 1240, to: 610, attack: 0.002, seconds: 0.18, gain: 0.16, delay: at, pan: random01(at) - 0.5 })
+  for (let at = wake + 0.2, beat = 1; at < blackout; at += beat, beat = Math.max(beat * 0.92, 0.36)) heartbeat(graph, 0.6, at)
+  // 舌を鳴らす音が、四方で応え合う。見回すたびに、数が増える
+  const chatter = (delay: number, pan: number, count: number, gain: number): void => {
+    for (let k = 0; k < count; k++) {
+      const at = delay + k * 0.055 + random01(k + delay) * 0.02
+      burst({ filter: 'bandpass', from: 1500 + random01(k * 3 + delay) * 1700, to: 900, q: 7, attack: 0.001, seconds: 0.035, gain, delay: at, pan })
+      tone({ from: 430 + random01(k + delay * 2) * 260, to: 250, attack: 0.001, seconds: 0.04, gain: gain * 0.4, delay: at, pan })
+    }
+  }
+  chatter(wake + 0.6, 0.1, 5, 0.3)
+  for (const [i, [at, pan]] of ([[left + 0.3, -0.8], [left + 0.9, -0.3], [right + 0.2, 0.8], [right + 0.55, 0.4], [right + 0.8, -0.7], [front + 0.3, 0.7], [front + 0.7, -0.8], [front + 1.2, 0.5]] as const).entries()) chatter(at, pan, 5 + i, 0.32 + i * 0.03)
+  for (const [at, pan] of [[left + 0.25, -0.7], [right + 0.3, 0.7]] as const) for (const from of [523, 554, 831]) tone({ type: 'sawtooth', from, to: from * 1.03, attack: 0.08, seconds: 1.1, gain: 0.07, delay: at, pan, lowpass: 2000 })
+  // 正面の1体が、首の骨を鳴らしながら降りてくる
+  for (let i = 0; i < 9; i++) boneClick(graph, { gain: 0.6, pitch: 360 + random01(i * 3) * 300, delay: loom + 0.4 + i * 0.24, pan: 0.1 })
+  resinBreath(graph, { gain: 1.2, pitch: 380, delay: loom + 2.1 }, 1.7)
+  for (const from of [698, 740, 1109]) tone({ type: 'sawtooth', from, to: from * 1.12, attack: blackout - loom - 1.2, seconds: blackout - loom - 1, gain: 0.13, delay: loom + 1, lowpass: 2600 })
+  tone({ from: 90, to: 23, attack: 0.002, seconds: 1.3, gain: 1.4, delay: blackout - 0.05 })
+}
+
+/** 澄んだ小さな鈴。わずかにずれた高さが重なって、余韻が揺れる */
+function ringBell({ tone }: Graph, { gain, delay = 0, pan = 0, bus }: { gain: number; delay?: number; pan?: number; bus?: 'tv' }): void {
+  for (const [i, from] of [2093, 2101, 3322, 5012, 6870].entries()) tone({ bus, from, attack: 0.002, seconds: [2.1, 2.1, 1.2, 0.6, 0.3][i], gain: gain * [0.3, 0.3, 0.17, 0.1, 0.07][i], delay, pan })
+}
+
+/** 映像が替わり、カメラに貼りついた神が映った瞬間の音。テレビから鳴る */
+function playCling({ tone, burst }: Graph): void {
+  tone({ bus: 'tv', from: 128, to: 27, attack: 0.001, seconds: 0.9, gain: 1.5 })
+  burst({ bus: 'tv', filter: 'lowpass', from: 6400, to: 500, attack: 0.001, seconds: 0.5, gain: 1.3 })
+  for (const [i, from] of [587, 622, 880, 932, 1480].entries()) tone({ bus: 'tv', type: 'sawtooth', from, to: from * (i % 2 ? 1.09 : 0.94), attack: 0.004, seconds: 1.9, gain: 0.26, lowpass: 4200 })
+  for (let i = 0; i < 6; i++) burst({ bus: 'tv', filter: 'bandpass', from: 900 + random01(i) * 2600, q: 5, attack: 0.001, seconds: 0.05, gain: 0.5, delay: 0.03 + i * 0.05 })
+  // レンズのすぐ前の、濡れた息
+  for (let i = 0; i < 3; i++) burst({ bus: 'tv', filter: 'bandpass', from: 480, to: 900, q: 1.6, attack: 0.5, seconds: 1.2, gain: 0.34, delay: 1.3 + i * 1.5 })
+}
+
+/** 背後の鈴に振り向くと、誰もいない。3度目は、テレビのほうから鳴る。向き直った瞬間に、音が弾ける。 */
+function playSpiritedAway(graph: Graph): void {
+  const { tone, burst } = graph
+  const { bells, turn, back, loom, face, blackout } = TIMELINE.spiritedAway
+  ringBell(graph, { gain: 0.5, delay: bells[0], pan: 0.35 })
+  ringBell(graph, { gain: 0.85, delay: bells[1], pan: -0.2 })
+  ringBell(graph, { gain: 0.95, delay: bells[2] })
+  creakDoor(graph, { gain: 0.24, pitch: 210, delay: turn + 1.6, pan: 0.5 }, 0.4)
+  breatheBehind(graph, 0.34, turn + 2.3)
+  for (let at = turn, beat = 1; at < back; at += beat, beat = Math.max(beat * 0.93, 0.5)) heartbeat(graph, 0.5, at)
+  const jolt = back + 0.45
+  tone({ from: 104, to: 25, attack: 0.001, seconds: 1.4, gain: 1.5, delay: jolt })
+  burst({ filter: 'bandpass', from: 3200, to: 700, q: 0.7, attack: 0.001, seconds: 0.7, gain: 1.1, delay: jolt })
+  for (const [i, from] of [523, 554, 784, 831, 1319].entries()) tone({ type: 'sawtooth', from, to: from * (i % 2 ? 1.06 : 0.95), attack: 0.005, seconds: 2, gain: 0.2, delay: jolt, lowpass: 3600 })
+  // 首の骨を鳴らしながら、顔が下りてくる
+  for (let i = 0; i < 6; i++) boneClick(graph, { gain: 0.65, pitch: 330 + random01(i * 5) * 260, delay: loom + 0.15 + i * 0.17 })
+  resinBreath(graph, { gain: 1.1, pitch: 460, delay: face + 0.2 }, 1.2)
+  resinBreath(graph, { gain: 1.2, pitch: 390, delay: face + 1.5 }, 1.1)
+  for (const from of [92, 97.7]) tone({ type: 'sawtooth', from, to: from * 1.3, attack: blackout - face, seconds: blackout - face + 0.1, gain: 0.3, delay: face, lowpass: 600 })
+  ringBell(graph, { gain: 1.1, delay: blackout - 0.03 })
+}
+
+/** カピバラの、鼻に抜ける高い声 */
+function chirp({ tone }: Graph, { gain, pitch, delay, pan }: { gain: number; pitch: number; delay: number; pan: number }): void {
+  tone({ type: 'triangle', from: pitch, to: pitch * 1.5, attack: 0.02, seconds: 0.13, gain, delay, pan })
+  tone({ type: 'triangle', from: pitch * 1.45, to: pitch * 0.85, attack: 0.01, seconds: 0.2, gain: gain * 0.8, delay: delay + 0.12, pan })
+}
+
+/** 明かりの途切れるたびに、柔らかい物の落ちる音と鳴き声が増える。番組の声は、毛の壁の向こうへ埋もれていく。 */
+function playCapybaraFlood(graph: Graph): void {
+  const { tone, burst } = graph
+  const { near, flicker, rise, blackout } = TIMELINE.capybaraFlood
+  chirp(graph, { gain: 0.3, pitch: 1180, delay: near[0] + 0.5, pan: 0.4 })
+  for (const [i, at] of near.entries()) {
+    if (i === 0) continue
+    click(graph, at - flicker, 0.6)
+    click(graph, at, 0.5)
+    // 暗い間に、いくつもの体が一斉に落ちてくる
+    for (let k = 0; k < 2 + i * 2; k++) {
+      const [delay, pan] = [at - flicker + (k / (2 + i * 2)) * flicker * 1.2, random01(i * 7 + k) * 1.6 - 0.8]
+      tone({ from: 96 + random01(k + i) * 40, to: 42, attack: 0.003, seconds: 0.16, gain: 0.4 + i * 0.05, delay, pan })
+      burst({ filter: 'lowpass', from: 900, to: 240, attack: 0.004, seconds: 0.14, gain: 0.4, delay, pan })
+    }
+    for (let k = 0; k < i; k++) chirp(graph, { gain: 0.16 + i * 0.015, pitch: 940 + random01(i * 3 + k * 5) * 560, delay: at + 0.2 + random01(k + i * 9) * 0.7, pan: random01(k * 11 + i) * 1.8 - 0.9 })
+    tone({ from: 62 - i * 3, to: 27, attack: 0.003, seconds: 0.9, gain: 0.4 + i * 0.12, delay: at })
+  }
+  for (let at = near[2], beat = 0.85; at < blackout; at += beat, beat = Math.max(beat * 0.93, 0.36)) heartbeat(graph, 0.6, at)
+  // 床と壁が、重みに耐えきれずに軋む
+  for (const [i, at] of [near[4], near[6], rise + 0.5, rise + 1.3].entries()) creakDoor(graph, { gain: 0.5 + i * 0.14, pitch: 150 - i * 16, delay: at, pan: i % 2 ? 0.5 : -0.5 }, 0.6)
+  // 毛が耳まで塞ぎ、低い寝息だけになる
+  burst({ filter: 'lowpass', from: 1400, to: 170, attack: 1.2, hold: blackout - rise, seconds: blackout - rise + 0.4, gain: 1, delay: rise })
+  for (const [i, from] of [58, 61.5, 87].entries()) tone({ type: 'triangle', from, to: from * 0.8, attack: blackout - rise - 0.3, seconds: blackout - rise + 0.5, gain: 0.7 - i * 0.15, delay: rise, lowpass: 300 })
+  tone({ from: 84, to: 23, attack: 0.002, seconds: 1.3, gain: 1.3, delay: blackout - 0.05 })
+}
+
 function playAirRaid(graph: Graph): void {
   const { tone, burst } = graph
   const { siren, impacts, booms, incoming, burst: strike, blackout } = TIMELINE.airRaid
@@ -2214,6 +2327,9 @@ const ENDING_SOUNDS: Readonly<Record<Ending, (graph: Graph) => void>> = {
   cupboard: playCupboard,
   darkEyes: playDarkEyes,
   bearBurst: playBearBurst,
+  abduction: playAbduction,
+  spiritedAway: playSpiritedAway,
+  capybaraFlood: playCapybaraFlood,
   airRaid: playAirRaid,
   erosion: playErosionEnd,
   mistakes: playMistakesEnd,
@@ -2260,6 +2376,8 @@ export function createSoundManager(): SoundManager {
   let lastBedBreath = -1
   let cueEffects = ''
   let cueSeconds = 0
+  /** ANM-96: 前のフレームでの、貼りついた神が映ってからの秒数 */
+  let clingBefore = 0
   /** 緊急速報の知らせを鳴らし終えたか */
   let alerted = false
 
@@ -2315,6 +2433,13 @@ export function createSoundManager(): SoundManager {
       glide(g, g.field.gain, 0, 0.05)
       return
     }
+    // 貼りつく音は、捜索の映像に替わるたびに鳴る。異変の経過ではなく、カットの経過に合わせる
+    const cut = cutAt(frame.news, frame.slotSeconds, frame.presented, frame.pageSeconds)
+    const cling = onAir && effects.video === 'clingingGod' && cut.camera === 0 && cut.insert === null ? clingSeconds(cut, effectSeconds) : -9
+    const { bell } = ANOMALY_TIMING.cling
+    if (airing && cling >= 0 && cling < 0.5 && clingBefore < 0) playCling(g)
+    if (airing && cling >= bell && clingBefore < bell && clingBefore >= 0) ringBell(g, { gain: 0.5, bus: 'tv' })
+    clingBefore = cling
     const [frequency, level] = FIELD_AMBIENCE[frame.news.scene]
     const { riverDelay, riverSeconds, crowdFreeze } = ANOMALY_TIMING
     let presence = onAir ? level : 0

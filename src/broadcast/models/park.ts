@@ -209,8 +209,9 @@ export function growFur(source: BufferGeometry, count: number, length: number, f
   return blades.build()
 }
 
-/** 同じ形のカピバラを count 頭。原点は足元、正面は +Z。体長は約 1.1m で、子は縮尺を下げて使う。 */
-export function createCapybaras(library: SurfaceLibrary, count: number): Capybara[] {
+/** 同じ形のカピバラを count 頭。原点は足元、正面は +Z。体長は約 1.1m で、子は縮尺を下げて使う。furry は毛の本数の割合で、減らした分だけ太くする。 */
+export function createCapybaras(library: SurfaceLibrary, count: number, furry = 1): Capybara[] {
+  const thick = 0.0026 / Math.sqrt(furry)
   const random = createRandom(29)
   const fur = library.material('fur', 0x7a5530)
   const dark = new MeshStandardNodeMaterial({ color: 0x0d0907, roughness: 0.16 })
@@ -222,7 +223,7 @@ export function createCapybaras(library: SurfaceLibrary, count: number): Capybar
   const trunk = loft([slab(-0.525, 0.35, 0.006, 0.008), slab(-0.512, 0.353, 0.075, 0.085), slab(-0.468, 0.359, 0.128, 0.143), slab(-0.38, 0.366, 0.178, 0.191), slab(-0.22, 0.372, 0.205, 0.212), slab(0, 0.362, 0.208, 0.216), slab(0.17, 0.37, 0.192, 0.206), slab(0.3, 0.41, 0.164, 0.19), slab(0.4, 0.458, 0.138, 0.17), slab(0.48, 0.492, 0.115, 0.142), slab(0.55, 0.508, 0.095, 0.112), slab(0.6, 0.51, 0.04, 0.05)], 0.5, 0.003, 32)
   addMesh(body, trunk, fur)
   const back = (at: Vector3): Vector3 => new Vector3(at.x * 0.6, -0.35, -1)
-  addMesh(body, growFur(trunk, 3200, 0.034, back, random), fur)
+  addMesh(body, growFur(trunk, 3200 * furry, 0.034, back, random, thick), fur)
   const down = (): Vector3 => new Vector3(0, -1, -0.25)
   const foot = (x: number, z: number, toes: number): void => {
     addMesh(body, new SphereGeometry(1, 14, 10), skin, [x, 0.024, z]).scale.set(0.036, 0.024, 0.052)
@@ -238,7 +239,7 @@ export function createCapybaras(library: SurfaceLibrary, count: number): Capybar
     const fore = loft([post(s * 0.08, 0.46, 0.24, 0.045, 0.07), post(s * 0.093, 0.35, 0.25, 0.068, 0.11), post(s * 0.12, 0.23, 0.22, 0.053, 0.074), post(s * 0.124, 0.13, 0.225, 0.037, 0.043), post(s * 0.124, 0.06, 0.235, 0.032, 0.034), post(s * 0.124, 0.02, 0.245, 0.034, 0.04)], 0.4, 0, 20)
     for (const leg of [hind, fore]) {
       addMesh(body, leg, fur)
-      addMesh(body, growFur(leg, 260, 0.026, down, random), fur)
+      addMesh(body, growFur(leg, 260 * furry, 0.026, down, random, thick), fur)
     }
     foot(s * 0.14, -0.285, 3)
     foot(s * 0.124, 0.26, 4)
@@ -251,12 +252,12 @@ export function createCapybaras(library: SurfaceLibrary, count: number): Capybar
   const rings = [slab(-0.09, -0.02, 0.07, 0.085), slab(-0.04, 0.005, 0.104, 0.126), slab(0.05, 0.028, 0.105, 0.124), slab(0.13, 0.026, 0.094, 0.112), slab(0.21, 0.01, 0.083, 0.103), slab(0.29, -0.004, 0.08, 0.098), slab(0.342, -0.01, 0.072, 0.088), slab(0.366, -0.012, 0.045, 0.056), slab(0.372, -0.012, 0.004, 0.006)]
   const skull = squareOff(loft(rings, 0.4, 0, 28), rings, 28, 2.7)
   addMesh(head, skull, fur)
-  addMesh(head, growFur(skull, 1300, 0.016, (at) => new Vector3(at.x, -0.2, -1), random), fur)
+  addMesh(head, growFur(skull, 1300 * furry, 0.016, (at) => new Vector3(at.x, -0.2, -1), random, thick), fur)
   // 鼻: 上寄りの黒い肌と、離れた2つの穴。その下に割れた唇
   addMesh(head, new SphereGeometry(1, 20, 14), skin, [0, 0.036, 0.352]).scale.set(0.052, 0.032, 0.02)
   addMesh(head, worldBox(0.006, 0.05, 0.012), skin, [0, -0.012, 0.366])
   for (const s of [-1, 1]) {
-    addMesh(head, new SphereGeometry(1, 12, 8), dark, [s * 0.03, 0.044, 0.366], [0, s * 0.5, s * 0.5]).scale.set(0.012, 0.008, 0.007)
+    addMesh(head, new SphereGeometry(1, 12, 8), skin, [s * 0.03, 0.044, 0.366], [0, s * 0.5, s * 0.5]).scale.set(0.012, 0.008, 0.007)
     addMesh(head, new TorusGeometry(0.05, 0.004, 6, 16, Math.PI * 0.55), skin, [s * 0.04, -0.082, 0.33], [0, s * 0.75, s > 0 ? 0.35 : Math.PI * 0.45 - 0.35])
     // 目は高く、後ろ寄り。上まぶたがかぶさる
     addMesh(head, new SphereGeometry(0.019, 18, 14), dark, [s * 0.09, 0.088, 0.108])

@@ -1,5 +1,6 @@
 import type { CommentaryContent } from '../broadcast/commentary.ts'
 import type { BulletinLines } from '../broadcast/interruptions.ts'
+import type { CameraIndex } from '../broadcast/kit.ts'
 import type { NewsContent, SceneId } from '../broadcast/newsFeed.ts'
 import type { ActiveEffects, RegionId, TvEffect } from '../broadcast/tvCanvas.ts'
 
@@ -117,6 +118,9 @@ export interface ErodeOutcome {
  * cupboard: 体が音を立てて畳まれ、気づくと戸棚の中にいる。隣で畳まれている人が、手を伸ばして戸を閉める
  * darkEyes: 明かりが落ち、部屋の隅で、窓にいなかった男の目が開く。瞬くたびに場所を変え、テレビが点くと、目の前に立っている
  * bearBurst: 玄関の外で鼻息がし、ドアを引っかく音が体当たりに変わり、ドアを破って、熊ではない何かが頭から突っ込んでくる
+ * abduction: 天井の継ぎ目から光が漏れ、屋根ごと吹き飛んで、空の船へ吸い上げられる。気がつくと船の中で、大勢に囲まれている
+ * spiritedAway: 背後で鈴が鳴り、振り向いても誰もいない。向き直ると、目の前に神がいて、顔を覗き込まれる
+ * capybaraFlood: 部屋にいる1頭のカピバラが、明かりの瞬くたびに増え、窓の外まで埋まって、目の前まで積み上がる
  * airRaid: 窓の外へ光が次々に落ち、最後の1つがこの部屋へ来る（異変ではなく、三日目の最後の緊急ニュースの結末）
  *
  * 異変1つに結末1つ。同じ結末を、別の異変で使い回さない。
@@ -131,7 +135,7 @@ export type FatalEnding =
   | StagedEnding
 
 /** 専用の見せ場を fatalScenes.ts が描く結末 */
-export type StagedEnding = 'wallEyes' | 'signWorker' | 'lastTrain' | 'ceilingShade' | 'roomFire' | 'sealedFace' | 'drainHair' | 'mannequins' | 'flatline' | 'skyEye' | 'resuscitation' | 'cupboard' | 'darkEyes' | 'bearBurst' | 'airRaid'
+export type StagedEnding = 'wallEyes' | 'signWorker' | 'lastTrain' | 'ceilingShade' | 'roomFire' | 'sealedFace' | 'drainHair' | 'mannequins' | 'flatline' | 'skyEye' | 'resuscitation' | 'cupboard' | 'darkEyes' | 'bearBurst' | 'abduction' | 'spiritedAway' | 'capybaraFlood' | 'airRaid'
 
 export interface FatalOutcome {
   kind: 'player_fatal'
@@ -151,6 +155,8 @@ export interface Anomaly {
   prop?: true
   /** 途中で現れず、現場が初めて映る時から枠の終わりまで続く異変。同じ枠では、必ず最初の異変になる */
   wholeSlot?: true
+  /** 途中では現れず、映像がこのカメラに切り替わった瞬間に現れる異変（cuts のあるニュースだけ） */
+  onCut?: CameraIndex
   /** 専用の描画と音。文面だけで成立する異変は null。 */
   effect: TvEffect | null
   /** このニュースや解説に重ねても成立するか。映像の異変は、対応する現場でしか描けない。 */
@@ -180,6 +186,7 @@ const inCommentary: Fits = (content) => 'chart' in content
 const at = (scene: SceneId): Fits => (content) => 'scene' in content && content.scene === scene
 /** 変な緊急速報。ニュースではなく速報に現れるため、進行表へは gameState.ts が別に組み込む */
 const inBulletin: Fits = () => false
+const anyOf = (...scenes: readonly SceneId[]): Fits => (content) => 'scene' in content && scenes.includes(content.scene)
 const only = (...ids: readonly string[]): Fits => ({ id }) => ids.includes(id)
 
 export const ANOMALIES: readonly Anomaly[] = [
@@ -1572,6 +1579,49 @@ export const ANOMALIES: readonly Anomaly[] = [
       kind: 'player_erode',
       message: '窓が鳴り、部屋が軋み始めた。……中心が、ここへ来る。',
       haunt: 'stormRoom',
+    },
+  },
+  {
+    id: 'ANM-95',
+    name: '空の円盤',
+    difficulty: 'hard',
+    target: 'video',
+    prop: true,
+    effect: 'distantUfo',
+    fits: anyOf('waterside', 'snowPass', 'cabbageField', 'yearMarket'),
+    outcome: {
+      kind: 'player_fatal',
+      message: '天井が、低く唸っている。……継ぎ目から、白い光が漏れてきた。',
+      ending: 'abduction',
+    },
+  },
+  {
+    id: 'ANM-96',
+    name: '森の神',
+    difficulty: 'easy',
+    target: 'video',
+    prop: true,
+    onCut: 0,
+    effect: 'clingingGod',
+    fits: at('forestSearch'),
+    outcome: {
+      kind: 'player_fatal',
+      message: 'すぐ後ろで、鈴が鳴った。……この部屋に、鈴はない。',
+      ending: 'spiritedAway',
+    },
+  },
+  {
+    id: 'ANM-97',
+    name: '増えるカピバラ',
+    difficulty: 'hard',
+    target: 'video',
+    prop: true,
+    effect: 'capybaraCrowd',
+    fits: at('capybaraYard'),
+    outcome: {
+      kind: 'player_fatal',
+      message: 'テレビの脇に、カピバラが1頭、座っている。……さっきまで、いなかった。',
+      ending: 'capybaraFlood',
     },
   },
 ]

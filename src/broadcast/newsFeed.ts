@@ -55,6 +55,7 @@ export type SceneId =
   | 'siege'
   | 'bearTown'
   | 'islandPort'
+  | 'forestSearch'
 
 /**
  * 中継の合間に挟む、題材だけを見せる映像（insertScenes.ts）。中継現場は映らない。
@@ -135,6 +136,7 @@ export type InsertId =
   | 'loudhailer'
   | 'bearGoods'
   | 'stormKit'
+  | 'missingGirl'
   | 'zooGate'
   | 'roadBoard'
   | 'flowers'
@@ -1035,6 +1037,25 @@ export const NEWS: readonly NewsContent[] = [
     // 停電の備え → 高台のリポーター → 壊れた家 → 昨夜の測候所の窓 → 高台 → 壊れた家
     cuts: ['insert', 0, 1, 2, 0, 1],
     speaker: { camera: 0, role: '潮見島から リポーター', name: '瀬名 亮' },
+  },
+  {
+    id: 'NRM-44',
+    headline: '小学1年の女の子が行方不明 捜索5日目',
+    body: [
+      '今月26日から、小学1年生の白瀬こはるさんの行方が分かっていません。',
+      '母親は「みんなで待っています。早く帰ってきて」と呼びかけました。',
+      '警察と消防は、およそ60人の態勢で、北山の森の捜索を続けています。',
+      '小さな長靴の足跡は、森の中の古いほこらの前で途切れていました。',
+      '母親は「この帽子をいつも大切にしていた」と話しています。',
+      '警察は、赤い長靴の女の子を見かけたら連絡するよう求めています。',
+    ],
+    scene: 'forestSearch',
+    caption: { kind: 'report', place: '北山の森（きょう夕方）' },
+    clip: { camera: 1, kind: 'report', place: '市内の自宅' },
+    inserts: ['missingGirl'],
+    // 少女の写真 → 母親の話 → 森の捜索 → 足跡の途切れたほこら → 母親の話 → 森の捜索
+    cuts: ['insert', 1, 0, 2, 1, 0],
+    speaker: { camera: 1, role: 'こはるさんの母親', name: '白瀬 美和さん' },
   },
 ]
 

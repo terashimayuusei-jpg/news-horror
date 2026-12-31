@@ -105,7 +105,10 @@ export function createRoom(scene: Scene): Room {
   const midZ = (ROOM.frontZ + ROOM.backZ) / 2
   const t = 0.1
   slab([ROOM.width, t, depth], [0, -t / 2, midZ], floor, room, TILE.floor, true)
-  slab([ROOM.width, t, depth], [0, ROOM.height + t / 2, midZ], wall)
+  // 天井は、ANM-95 の結末で吹き飛ぶ
+  const ceiling = markDynamic(new Group())
+  slab([ROOM.width, t, depth], [0, ROOM.height + t / 2, midZ], wall, ceiling)
+  room.add(ceiling)
   // 奥の壁: 窓の左右と上下。壁際の家具とともに、ANM-46 の結末で突き破られる
   const backZ = ROOM.backZ - t / 2
   const wallEdge = ROOM.width / 2
@@ -144,6 +147,7 @@ export function createRoom(scene: Scene): Room {
   }
   const door = createFrontDoor(surfaces)
   const fixtures = createFixtures(surfaces)
+  ceiling.add(fixtures.ceiling)
 
   const shadeLight = uniform(new Color(MOOD.lampColor))
   const bed = createBed(surfaces)
@@ -299,8 +303,10 @@ export function createRoom(scene: Scene): Room {
       ambient.groundColor.copy(ambientGround).lerp(erosionTint, redness * 0.3)
       lampLight.intensity = MOOD.lampIntensity * atmosphere.lamp
       shadeLight.value.copy(shadeColor).multiplyScalar((atmosphere.staged?.ending === 'darkEyes' ? 0.002 : 0.03) + 0.97 * atmosphere.lamp)
-      const opened = atmosphere.breakIn !== null || atmosphere.peeper !== null || atmosphere.paleFace !== null || atmosphere.staged?.ending === 'airRaid' || atmosphere.staged?.ending === 'skyEye'
+      const opened = atmosphere.breakIn !== null || atmosphere.peeper !== null || atmosphere.paleFace !== null || atmosphere.staged?.ending === 'airRaid' || atmosphere.staged?.ending === 'skyEye' || (atmosphere.staged?.ending === 'capybaraFlood' && atmosphere.staged.seconds >= TIMELINE.capybaraFlood.near[3])
       backWall.visible = atmosphere.crash === null
+      const { staged } = atmosphere
+      ceiling.visible = staged?.ending !== 'abduction' || staged.seconds < TIMELINE.abduction.seams
       glass.visible = !opened && atmosphere.crash === null
       outside.visible = opened
       fire.value = atmosphere.fire

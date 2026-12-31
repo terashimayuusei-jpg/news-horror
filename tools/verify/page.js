@@ -294,6 +294,14 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
     async present(id) {
       playing = ANOMALIES.find((anomaly) => anomaly.id === id)
       if (!playing) throw new Error(`異変 ${id} がない`)
+      // 映像を作る間に、出番の短い異変が過ぎてしまわないよう、先に準備しておく
+      const news = NEWS.find(playing.fits)
+      if (news) {
+        await renderer.setAnimationLoop(null)
+        await gather([newsSlot(news, playing)])
+        await renderer.setAnimationLoop(loop)
+        for (let i = 0; i < 3; i++) await nextFrame()
+      }
       game.debugPresent(playing.target === 'anchor')
       game.debugPlay(id)
       game.state.mistakes = 0

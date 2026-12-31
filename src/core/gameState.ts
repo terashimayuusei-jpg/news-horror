@@ -1,7 +1,7 @@
 import { ANOMALIES, type Anomaly, FINALE_OUTCOME, type Outcome } from '../anomaly/anomalies.ts'
 import { ageDamage, applyOutcome, type Damage, type Ending, hasOmen, TIMELINE } from '../anomaly/escalation.ts'
 import { INTERLUDE } from '../broadcast/broadcastConfig.ts'
-import { cutAt, leadSecondsOf, relaySecondsOf } from '../broadcast/kit.ts'
+import { type CameraIndex, cutAt, leadSecondsOf, relaySecondsOf } from '../broadcast/kit.ts'
 import { COMMENTARIES, type CommentaryContent } from '../broadcast/commentary.ts'
 import { BLUE_SCREENS, type BlueScreen, BULLETINS, type BulletinLines, FINALE, RETRACTION } from '../broadcast/interruptions.ts'
 import { type InsertId, LIGHT_NEWS, NEWS, type NewsContent, pageCount } from '../broadcast/newsFeed.ts'
@@ -537,6 +537,10 @@ export function createGame({ onEvent, onFound, log, isReady }: GameOptions): Gam
     return pages.map((index) => index * pageSeconds)
   }
 
+  /** 決まったカメラに切り替わった瞬間にだけ現れる異変の、現れられる時刻。 */
+  const cutAppearances = ({ content, pageSeconds }: ScriptSlot, camera: CameraIndex): number[] =>
+    'cuts' in content && content.cuts ? content.cuts.flatMap((shot, index) => (shot === camera ? [index * pageSeconds] : [])) : []
+
   const enter = (phase: Phase): void => {
     state.phase = phase
     state.phaseSeconds = 0
@@ -548,6 +552,7 @@ export function createGame({ onEvent, onFound, log, isReady }: GameOptions): Gam
     if (!first) return Infinity
     if (slot.kind === 'news' && slot.bulletin) return slot.bulletin.at
     if (isBodyAnomaly(first)) return shuffle(bodyAppearances(slot, first))[0]
+    if (first.onCut !== undefined) return shuffle(cutAppearances(slot, first.onCut))[0] ?? Infinity
     const start = needsRelay(first) ? relayStartOf(slot) : 0
     if (first.wholeSlot) return start
     const latest = seconds - GAME.anomalyMinSeconds
@@ -563,6 +568,7 @@ export function createGame({ onEvent, onFound, log, isReady }: GameOptions): Gam
     const soonest = state.slotSeconds + randomIn(GAME.reappearSeconds)
     const at = needsRelay(next) ? Math.max(soonest, relayStartOf(slot)) : soonest
     if (isBodyAnomaly(next)) return bodyAppearances(slot, next).find((start) => start >= at) ?? Infinity
+    if (next.onCut !== undefined) return cutAppearances(slot, next.onCut).find((start) => start >= at) ?? Infinity
     return at + GAME.anomalyMinSeconds <= seconds ? at : Infinity
   }
 

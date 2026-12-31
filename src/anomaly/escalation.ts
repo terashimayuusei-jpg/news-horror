@@ -366,6 +366,56 @@ export const TIMELINE = {
     blackout: 9.2,
     end: 10.7,
   },
+  abduction: {
+    message: 0.7,
+    messageEnd: 4.1,
+    /** 唸りに気づいて、天井を見上げる。継ぎ目が開いて、光が漏れる */
+    look: 1.7,
+    seams: 2,
+    /** 屋根が剥がれて吹き飛び、体が浮き、光に飲まれる */
+    tear: 4.7,
+    lift: 6.1,
+    white: 8.6,
+    /** 気を失い、船の中で目を開ける */
+    faint: 9.1,
+    wake: 10.2,
+    /** 顔を下ろして左、右と見回し、正面へ戻る */
+    left: 12,
+    right: 13.4,
+    front: 14.7,
+    /** 正面の1体が、屈み込んでくる */
+    loom: 14.5,
+    blackout: 18.4,
+    end: 20,
+  },
+  spiritedAway: {
+    message: 0.8,
+    messageEnd: 4,
+    /** 鈴の鳴る時刻。2度目で振り向き、3度目は、さっきまで見ていたほうから鳴る */
+    bells: [0.3, 1.5, 5.6],
+    turn: 1.9,
+    /** 誰もいない部屋から、テレビへ向き直る */
+    back: 6.2,
+    /** 目の前に立っていた神が、屈んで覗き込んでくる */
+    loom: 6.75,
+    face: 7.9,
+    blackout: 10.6,
+    end: 12.1,
+  },
+  capybaraFlood: {
+    message: 0.7,
+    messageEnd: 4.6,
+    /** 明かりが途切れるたびに、増えている。初めは1頭で、間は短くなっていく */
+    near: [0.4, 2.7, 4.1, 5.2, 6, 6.6, 7.1, 7.5],
+    flicker: 0.2,
+    /** 窓の外を見て、テレビへ向き直る */
+    glance: 4.3,
+    back: 6.3,
+    /** 隙間がなくなり、山が目の高さを越えて盛り上がる */
+    rise: 7.7,
+    blackout: 10,
+    end: 11.6,
+  },
   airRaid: {
     message: 1,
     messageEnd: 4.2,
@@ -533,12 +583,15 @@ export const ESCALATION = {
   /** airRaid で、窓を見上げる倒れた目線（左右・上下・傾き、ラジアン）と、爆風の後の煙の濃さ */
   fallenView: { yaw: -0.5, pitch: 0.34, roll: 0.5 },
   blastDust: 1.6,
+  /** abduction で、破れた天井と、空の船を見上げる角度（ラジアン）。船の中での目の位置のずれ（m） */
+  skyward: [0.95, 1.3],
+  shipAt: [0, 40, 0],
   /** 停電したときに残る部屋の明るさ（0〜1） */
   outageDark: 0.03,
   /** roomFire の煙の濃さ（霧の倍率に足す） */
   smoke: 3.2,
   /** ゆっくり暗転する結末。ほかは断ち切るように暗転する */
-  slowBlackouts: ['mistakes', 'erosion', 'roomFire', 'sealedFace', 'drainHair', 'flatline', 'skyEye', 'resuscitation', 'cupboard', 'airRaid'] as readonly Ending[],
+  slowBlackouts: ['capybaraFlood', 'mistakes', 'erosion', 'roomFire', 'sealedFace', 'drainHair', 'flatline', 'skyEye', 'resuscitation', 'cupboard', 'airRaid'] as readonly Ending[],
 } as const
 
 interface Aged<T> {
@@ -1220,6 +1273,8 @@ function applySleep(a: Atmosphere, t: number): void {
 
 function applyEnding(a: Atmosphere, ending: Ending, t: number, time: number): void {
   const { blackout } = TIMELINE[ending]
+  /** 結末の途中で、目を閉じている度合い */
+  let closed = 0
   switch (ending) {
     case 'windowIntruder': {
       const line = TIMELINE.windowIntruder
@@ -1654,6 +1709,95 @@ function applyEnding(a: Atmosphere, ending: Ending, t: number, time: number): vo
       if (t > line.scratches[0]) a.lamp *= 0.3 + 0.7 * blink(time, 5, 0.72)
       break
     }
+    case 'abduction': {
+      const line = TIMELINE.abduction
+      const { skyward, shipAt } = ESCALATION
+      a.staged = { ending, seconds: t }
+      if (t < line.faint) {
+        const look = smooth(line.look, line.look + 1.1, t)
+        const torn = t >= line.tear ? Math.exp((line.tear - t) * 1.6) : 0
+        // 引き寄せる力が勝つまでは、少しだけ浮いて留まる
+        const rise = 0.12 * smooth(line.tear + 0.5, line.lift, t) + 10.4 * Math.max(0, (t - line.lift) / (line.white - line.lift)) ** 2.6
+        const shake = 0.004 * look + 0.004 * smooth(line.seams, line.tear, t) + 0.03 * torn
+        a.view = { yaw: 0.12 * Math.sin(time * 0.9) * look, pitch: skyward[0] * look + (skyward[1] - skyward[0]) * smooth(line.lift - 0.4, line.lift + 0.8, t), freedom: 1 - look, haste: 2.2 }
+        a.eyeOffset = [Math.sin(time * 67) * shake, rise + Math.sin(time * 79) * shake, Math.sin(time * 53) * shake]
+        a.roll = 0.5 * smooth(line.lift, line.white, t) ** 2
+        a.fov = 1 + 0.5 * look
+        a.interference = Math.max(a.interference, 0.5 * smooth(0.4, line.seams, t))
+        if (t > line.seams) a.lamp *= blink(time, 8, 0.45)
+        if (t > line.tear) {
+          a.lamp = 0
+          a.signal = 'lost'
+        }
+        a.tvHidden = look > 0.95
+        break
+      }
+      // 船の中。まぶたが一度落ちかけてから、開ききる
+      const down = smooth(line.left - 0.8, line.left + 0.1, t)
+      const [left, right, front] = [line.left, line.right, line.front].map((from) => smooth(from, from + 0.7, t))
+      const near = smooth(line.loom + 1.2, line.blackout, t)
+      a.view = {
+        yaw: 0.95 * left - 1.95 * right + front + 0.02 * Math.sin(time * 1.7),
+        pitch: skyward[1] + (0.13 - skyward[1]) * down - 0.13 * near,
+        freedom: 0,
+        haste: t < line.wake ? 30 : 2.4,
+      }
+      a.eyeOffset = [shipAt[0], shipAt[1] + Math.sin(time * 1.6) * 0.004, shipAt[2]]
+      a.roll = 0.1 * (1 - down) + 0.02 * Math.sin(time * 0.7)
+      a.fov = 1.5 - 0.2 * front
+      a.tvHidden = true
+      a.lamp = 0
+      a.signal = 'off'
+      closed = 1 - 0.75 * smooth(line.wake, line.wake + 0.5, t) + 0.6 * smooth(line.wake + 0.55, line.wake + 0.8, t) - 0.85 * smooth(line.wake + 0.85, line.wake + 1.5, t)
+      break
+    }
+    case 'spiritedAway': {
+      const line = TIMELINE.spiritedAway
+      a.staged = { ending, seconds: t }
+      const turn = smooth(line.turn, line.turn + 1.1, t)
+      const back = smooth(line.back, line.back + 0.75, t)
+      const caught = t >= line.back + 0.45 ? Math.exp((line.back + 0.45 - t) * 2.4) : 0
+      const drawn = smooth(line.face, line.blackout, t)
+      // 誰もいない部屋を、右から左へ確かめる
+      const search = 0.32 * Math.sin((t - line.turn - 1) * 1.7) * smooth(line.turn + 1, line.turn + 1.6, t) * (1 - back)
+      a.view = {
+        yaw: (ESCALATION.behindYaw + search) * turn * (1 - back) + 0.02 * Math.sin(time * 1.3),
+        pitch: 0.02 * turn - 0.02 * back + 0.05 * drawn,
+        freedom: 1 - turn,
+        haste: t < line.back ? 2 : 4,
+      }
+      a.eyeOffset = [Math.sin(time * 63) * caught * 0.006, Math.sin(time * 2.1) * 0.004 + Math.sin(time * 79) * caught * 0.006, 0.09 * caught - 0.03 * drawn]
+      a.fov = 1 - 0.1 * drawn
+      // 向き直る間に、番組の音が遠のく。画面は、点いたまま動かない
+      a.muffle = smooth(line.turn, line.back, t) * 0.9
+      if (t > line.bells[1]) a.lamp *= 1 - 0.75 * smooth(line.bells[1], line.back, t)
+      a.ambient *= 1 - 0.35 * back
+      break
+    }
+    case 'capybaraFlood': {
+      const line = TIMELINE.capybaraFlood
+      const { windowView } = ESCALATION
+      a.staged = { ending, seconds: t }
+      const window = smooth(line.glance, line.glance + 0.6, t) * (1 - smooth(line.back, line.back + 0.6, t))
+      const buried = smooth(line.rise, line.blackout, t)
+      a.view = {
+        yaw: windowView.yaw * window + 0.015 * Math.sin(time * 1.4),
+        pitch: windowView.pitch * window - 0.06 * smooth(line.near[1], line.near[1] + 0.6, t) * (1 - window) + 0.1 * buried,
+        freedom: 1 - smooth(line.near[1], line.glance, t),
+        haste: 2.2,
+      }
+      // 四方から押されて、体が浮く
+      const press = smooth(line.near[6], line.blackout, t)
+      a.eyeOffset = [Math.sin(time * 2.3) * 0.012 * press, 0.04 * press + Math.sin(time * 3.1) * 0.006 * press, 0.05 * press]
+      a.roll = Math.sin(time * 1.7) * 0.03 * press
+      a.muffle = 0.9 * smooth(line.near[3], line.blackout, t)
+      if (line.near.some((at) => t > at - line.flicker && t < at)) {
+        a.lamp = 0
+        a.ambient *= ESCALATION.outageDark
+        a.signal = 'off'
+      }
+      break
+    }
     case 'airRaid': {
       const line = TIMELINE.airRaid
       const { windowView, fallenView, blastDust } = ESCALATION
@@ -1710,7 +1854,7 @@ function applyEnding(a: Atmosphere, ending: Ending, t: number, time: number): vo
   }
   // 襲来と停電は断ち切るように、それ以外はゆっくり暗転する
   const sudden = !ESCALATION.slowBlackouts.includes(ending)
-  a.blackout = smooth(sudden ? blackout - 0.08 : blackout - 1, blackout, t)
+  a.blackout = Math.max(closed, smooth(sudden ? blackout - 0.08 : blackout - 1, blackout, t))
   // 暗転した後まで番組の声や砂嵐を残さない
   if (t >= blackout) a.signal = 'off'
 }

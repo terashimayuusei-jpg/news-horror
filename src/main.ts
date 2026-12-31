@@ -292,6 +292,13 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     { of: 'darkEyes', yaw: ESCALATION.lurkYaw[0], scene: { staged: { ending: 'darkEyes', seconds: TIMELINE.darkEyes.glance } } },
     { of: 'darkEyes', yaw: ESCALATION.loomView.yaw, pitch: ESCALATION.loomView.pitch, scene: { staged: { ending: 'darkEyes', seconds: TIMELINE.darkEyes.stare } } },
     { of: 'bearBurst', yaw: ESCALATION.doorYaw, scene: { door: -1, eyeOffset: [-0.05, 0, -0.75], staged: { ending: 'bearBurst', seconds: TIMELINE.bearBurst.burst + 1 } } },
+    { of: 'abduction', yaw: 0, pitch: ESCALATION.skyward[0], scene: { fov: 1.5, staged: { ending: 'abduction', seconds: TIMELINE.abduction.tear - 0.3 } } },
+    { of: 'abduction', yaw: 0, pitch: ESCALATION.skyward[1], scene: { fov: 1.5, staged: { ending: 'abduction', seconds: TIMELINE.abduction.lift } } },
+    { of: 'abduction', yaw: 0, pitch: 0.24, scene: { eyeOffset: [...ESCALATION.shipAt], fov: 1.5, staged: { ending: 'abduction', seconds: TIMELINE.abduction.front } } },
+    { of: 'spiritedAway', yaw: ESCALATION.behindYaw, scene: { staged: { ending: 'spiritedAway', seconds: TIMELINE.spiritedAway.turn + 1.5 } } },
+    { of: 'spiritedAway', yaw: 0, scene: { staged: { ending: 'spiritedAway', seconds: TIMELINE.spiritedAway.face + 1 } } },
+    { of: 'capybaraFlood', yaw: 0, scene: { staged: { ending: 'capybaraFlood', seconds: TIMELINE.capybaraFlood.near[1] + 0.3 } } },
+    { of: 'capybaraFlood', yaw: ESCALATION.windowView.yaw, pitch: ESCALATION.windowView.pitch, scene: { staged: { ending: 'capybaraFlood', seconds: TIMELINE.capybaraFlood.rise } } },
   ]
   let previewing = false
   /**

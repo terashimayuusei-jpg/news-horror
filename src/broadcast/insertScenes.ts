@@ -26,6 +26,7 @@ import {
   TorusGeometry,
   Vector3,
 } from 'three/webgpu'
+import { createChildPicture } from './models/childRoom.ts'
 import { addMesh, createSpot, type Cut, FieldCamera, freezeShadows, glow, loft, markDynamic, mergeStatic, type Ring, smooth, type SurfaceLibrary, type Vec3, worldBox } from './kit.ts'
 import { createHotAirBalloon } from './models/balloons.ts'
 import { createOldTownPhoto } from './models/ceremony.ts'
@@ -5424,6 +5425,73 @@ function createBearGoods(library: SurfaceLibrary): InsertSet {
   }
 }
 
+/** NRM-44: 警察が公開した、少女の写真と特徴の画面。 */
+function createMissingGirl(): InsertSet {
+  const object = new Group()
+  const panel = (map: Texture): MeshStandardNodeMaterial => screen(map, 0.62)
+  // 斜めの縞の入った、明るい灰色の地
+  const stripe = (ctx: CanvasRenderingContext2D, w: number, h: number, tones: readonly [string, string], pitch: number): void => {
+    ctx.fillStyle = tones[0]
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = tones[1]
+    for (let x = -h; x < w + pitch; x += pitch) {
+      ctx.beginPath()
+      ctx.moveTo(x, h)
+      ctx.lineTo(x + pitch / 2, h)
+      ctx.lineTo(x + pitch / 2 + h, 0)
+      ctx.lineTo(x + h, 0)
+      ctx.fill()
+    }
+  }
+  addMesh(object, new PlaneGeometry(6, 3.75), panel(createPicture(1024, 640, 1151, (ctx, w, h) => stripe(ctx, w, h, ['#8e9391', '#868b89'], 26))), [0, 0, -0.02])
+  // 左: 「行方不明」の見出しと写真、その下に名前
+  addMesh(object, new PlaneGeometry(0.6, 0.67), panel(createPicture(900, 1005, 1153, (ctx, w, h) => {
+    ctx.fillStyle = '#1e2224'
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = '#e0e1dd'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.font = `900 98px ${JP_FONT}`
+    for (const [i, letter] of [...'行方不明'].entries()) ctx.fillText(letter, w / 2 + (i - 1.5) * 142, 74)
+    ctx.textAlign = 'left'
+    ctx.font = `700 54px ${JP_FONT}`
+    ctx.fillText('市内北区', 40, 836)
+    ctx.fillText('小学1年生', 40, 932)
+    ctx.font = `900 84px ${JP_FONT}`
+    ctx.fillText('白瀬 こはるさん', 40 + 260, 926, 470)
+    ctx.font = `700 50px ${JP_FONT}`
+    ctx.fillText('(7)', 788, 932)
+  })), [-0.5, -0.005, 0])
+  // 写真は、顔の大きく見える正方形に切り抜く
+  const picture = createChildPicture()
+  picture.repeat.set(1, 0.8)
+  picture.offset.set(0, 0.19)
+  addMesh(object, new PlaneGeometry(0.4, 0.4), panel(picture), [-0.5, 0.03, 0.002])
+  // 右: いなくなるまでの足取り。最後の1行だけ赤い
+  addMesh(object, new PlaneGeometry(0.99, 0.67), panel(createPicture(1484, 1005, 1152, (ctx, w, h) => {
+    stripe(ctx, w, h, ['#c6c9c6', '#bfc2bf'], 60)
+    ctx.textBaseline = 'middle'
+    ctx.textAlign = 'left'
+    for (const [i, [time, event]] of ([['12月26日 午前8時ごろ', '母親と一緒に朝食を食べる'], ['午後1時ごろ', '「友だちの家へ行く」と外出'], ['午後3時ごろ', '北山の森の入り口で目撃される'], ['午後5時ごろ', '母親が捜しに行くと姿がなかった']] as const).entries()) {
+      const y = 62 + i * 243
+      ctx.font = `700 56px ${JP_FONT}`
+      ctx.fillStyle = '#3c4446'
+      ctx.fillRect(48, y - 38, ctx.measureText(time).width + 44, 78)
+      ctx.fillStyle = '#e2e4e0'
+      ctx.fillText(time, 70, y + 4)
+      ctx.font = `900 84px ${JP_FONT}`
+      ctx.fillStyle = i === 3 ? '#a01c14' : '#181c1e'
+      ctx.fillText(event, 52, y + 104, 1390)
+    }
+  })), [0.32, -0.005, 0])
+  return {
+    place: '警察が公開した写真',
+    object,
+    views: [new FieldCamera(42, [0, 0, 2], [0, 0, 0], 0, 0.05), new FieldCamera(27, [-0.34, -0.02, 2], [-0.34, -0.02, 0], 0, 0.06)],
+    lighting: { key: { at: [0, 1, 2], to: [0, 0, 0], intensity: 0.4 }, fill: { at: [0, 0, 2], intensity: 0 }, sky: 0.1, backdrop: 0x1a2a30 },
+  }
+}
+
 const FACTORIES: Readonly<Record<InsertId, (library: SurfaceLibrary) => InsertSet>> = {
   goods: createGoods,
   sale: createSale,
@@ -5470,6 +5538,7 @@ const FACTORIES: Readonly<Record<InsertId, (library: SurfaceLibrary) => InsertSe
   loudhailer: createLoudhailer,
   bearGoods: createBearGoods,
   stormKit: createStormKit,
+  missingGirl: createMissingGirl,
   observatory: createObservatory,
   ledTubes: createLedTubes,
   waterMeter: createWaterMeter,

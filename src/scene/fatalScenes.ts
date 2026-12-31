@@ -22,9 +22,10 @@ import { color, mix, mx_fractal_noise_float, mx_noise_float, positionLocal, scre
 import type { StagedEnding } from '../anomaly/anomalies.ts'
 import { type Atmosphere, compressionAt, TIMELINE } from '../anomaly/escalation.ts'
 import { ANOMALY_TIMING } from '../broadcast/broadcastConfig.ts'
-import { addMesh, clamp01, mergeStatic, smooth, type SurfaceLibrary } from '../broadcast/kit.ts'
-import { createBear, createSignWorker, createStandoffMan, type SignWorkerModel } from '../broadcast/models/characters.ts'
+import { addMesh, clamp01, mergeStatic, smooth, type SurfaceLibrary, type Vec3 } from '../broadcast/kit.ts'
+import { createBear, createSignWorker, createStandoffMan, createVisitant, type SignWorkerModel } from '../broadcast/models/characters.ts'
 import { distanceToLine, pulseBeats, pulseWave } from '../broadcast/models/pulse.ts'
+import { createCapybaraHerd } from '../broadcast/models/capybaraHerd.ts'
 import { createExcavatorArm } from '../broadcast/models/excavator.ts'
 import { createFoldedMan } from '../broadcast/models/foldedMan.ts'
 import { createMannequin, type Mannequin } from '../broadcast/models/mannequin.ts'
@@ -34,6 +35,7 @@ import { createShade } from '../broadcast/models/props.ts'
 import { createSkyEye } from '../broadcast/models/skyEye.ts'
 import { createGhostTrain, TRAIN } from '../broadcast/models/train.ts'
 import { createTrainingDummy } from '../broadcast/models/trainingDummy.ts'
+import { createAbduction } from './abduction.ts'
 import { createAirRaid } from './airRaid.ts'
 import { createFire, type Flame } from './fire.ts'
 import { createHallucination } from './hallucination.ts'
@@ -178,6 +180,23 @@ const STAGE = {
     lamp: [-0.35, 1, 0.5],
     color: 0xb8c8e0,
     light: 0.8,
+  },
+  spiritedAway: {
+    /** 目の位置から見た、神の立つ所（X, Y, Z）。屈みきった顔が、鼻先に来る */
+    at: [0, -0.05, -0.64],
+    lamp: [0.2, 0.16, -0.05],
+    color: 0xd4dce0,
+    light: 0.34,
+  },
+  capybaraFlood: {
+    /** 明かりが戻るたびの頭数 */
+    counts: [1, 3, 8, 16, 26, 36, 46, 54],
+    /** 目の位置から見た、灯の場所。詰め寄る顔を、正面から照らす */
+    lamp: [0.24, 0.4, 0.16],
+    color: 0xb4c4dc,
+    light: 2.8,
+    /** 窓の外を見る間は、窓の内側を照らす */
+    window: [1.2, 1.95, -1.5],
   },
   bearBurst: {
     /** Burst の動きを、ドアが破れる何秒前から始めるかと、動きの速さ（倍率） */
@@ -892,6 +911,83 @@ export interface FatalScenes {
   update(atmosphere: Atmosphere, elapsedSeconds: number, camera: Camera): void
 }
 
+/** ANM-96: 振り向いた隙に、目の前へ来ている神。立ったまま、顔を同じ高さまで下ろしてくる。 */
+function createSpiritedAway(glare: PointLight): FatalScene {
+  const line = TIMELINE.spiritedAway
+  const { at, lamp, color: tint, light } = STAGE.spiritedAway
+  const object = new Group()
+  const god = createVisitant('ghost')
+  if (god) {
+    object.add(god.object)
+    god.object.position.set(at[0], at[1], EYE_Z + at[2])
+    god.object.traverse((part) => {
+      part.renderOrder = -1
+    })
+  }
+  return {
+    object,
+    update(t) {
+      if (!god) return
+      // 向き直る途中までは、いない
+      god.object.visible = t >= line.back
+      const seconds = t - line.loom
+      god.pose('Loom', Math.min(0.75 + Math.max(seconds, 0) * (2.05 / (line.face - line.loom)), 2.8), false)
+      const held = Math.max(t - line.face, 0)
+      god.setMorph('eyesWide', smooth(0, 0.8, held))
+      god.setMorph('browEyesOpen', smooth(0.7, 1.4, held))
+      god.setMorph('smile', smooth(1.2, 2.6, held))
+      glare.color.set(tint)
+      glare.intensity = light * smooth(line.back, line.back + 0.3, t)
+      glare.position.set(lamp[0], EYE + lamp[1], EYE_Z + lamp[2])
+    },
+  }
+}
+
+/** ANM-97 の、カピバラの居場所（X, Y, Z）。増える順。窓の外の6頭は、4度目に増えるときに現れる */
+const HERD: readonly Vec3[] = [
+  [0.86, 0, -1.55],
+  [-0.62, 0, -1.3], [0.3, 0, -1.72],
+  [1.35, 0, -1.15], [-1.35, 0.42, -0.9], [0.5, 0, -1.05], [-0.15, 0, -1.6], [1.5, 0, -0.35],
+  [1.6, 0.98, -2.84], [1.86, 1.05, -2.98], [1.7, 1.42, -2.92], [1.46, 1.48, -3], [1.92, 1.58, -3.06], [-1.05, 0.42, -1.6], [-0.4, 0, -0.85], [0.95, 0, -0.6],
+  [-1.5, 0.42, -1.75], [1.05, 0.5, -1.65], [0.1, 0, -0.75], [-0.7, 0.45, -1.55], [1.5, 0.52, -1], [1.35, 0, 0.15], [-0.95, 0.42, -0.35], [0.45, 0.5, -1.5], [-0.12, 0.5, -1.3], [1.66, 1.82, -3],
+  [0.78, 0.5, -1.02], [-1.42, 0.92, -1.3], [-0.5, 0.52, -1], [0.2, 0.52, -0.92], [1.22, 1, -1.5], [0.72, 0.98, -1.62], [-0.95, 0.92, -1.72], [0.12, 1, -1.62], [-0.45, 0.98, -1.5], [1.2, 0.5, -0.45],
+  [-1.25, 0.9, -0.62], [1.55, 1.05, -0.8], [0.5, 0.98, -1.12], [-0.08, 0.98, -1.05], [0.95, 1.42, -1.72], [-1.3, 1.4, -1.6], [0.4, 1.45, -1.68], [-0.25, 1.46, -1.62], [-0.75, 0.95, -0.95], [0.92, 0.98, -0.8],
+  [-0.62, 0.5, -0.42], [0.62, 0.5, -0.42], [0.02, 0.48, -0.36], [-0.75, 1.42, -1.25], [0.75, 1.45, -1.2], [0.1, 1.48, -1.18], [-0.4, 0.98, -0.62], [0.42, 1, -0.6],
+]
+
+/** ANM-97: 部屋を埋めるカピバラ。どれも、こちらを見たまま動かない。明かりの途切れた間にだけ増える。 */
+function createCapybaraFlood(library: SurfaceLibrary, glare: PointLight): FatalScene {
+  const line = TIMELINE.capybaraFlood
+  const { counts, lamp, color: tint, light, window: pane } = STAGE.capybaraFlood
+  const herd = createCapybaraHerd(library, HERD.length, 0.22)
+  return {
+    object: herd.object,
+    update(t, time, { position: eye }) {
+      const step = line.near.filter((at) => t >= at).length
+      const count = step === 0 ? 0 : counts[step - 1]
+      const swell = smooth(line.rise, line.blackout, t)
+      for (const [i, [x, y, z]] of HERD.entries()) {
+        const size = i < count ? 0.9 + 0.17 * Math.sin(i * 5.1) : 0
+        // 満ちた後も、奥から押されて、顔が目の前まで詰まってくる
+        const near = z > -2.2 ? 1 : 0
+        const at: Vec3 = [x * (1 - 0.12 * swell * near), y + 0.1 * swell * near + 0.004 * Math.sin(time * 1.9 + i), z - 0.1 + 0.13 * swell * near]
+        const [dx, dz] = [eye.x - at[0], eye.z - at[2]]
+        // 高い所の物は、うつむいてこちらを見下ろす
+        const over = Math.max(at[1] + 0.55 - eye.y, -0.3)
+        // 目は顔の横にある。近い物ほど横を向き、片目でこちらを見る
+        const aside = (i % 2 === 0 ? 0.95 : -0.95) * smooth(1.7, 1.1, Math.hypot(dx, dz)) * near
+        herd.put(i, at, Math.atan2(dx, dz) + aside + 0.12 * Math.sin(i * 3.7), size, Math.atan2(over, Math.hypot(dx, dz)) * 0.7)
+      }
+      herd.commit()
+      glare.color.set(tint)
+      const outside = t > line.glance && t < line.back
+      glare.intensity = line.near.some((at) => t > at - line.flicker && t < at) ? 0 : light * (outside ? 0.8 * smooth(line.near[3], line.near[3] + 0.1, t) : smooth(line.near[4], line.near[6], t))
+      if (outside) glare.position.set(...pane)
+      else glare.position.set(eye.x + lamp[0], eye.y + lamp[1], eye.z + lamp[2])
+    },
+  }
+}
+
 /** 専用の見せ場がある結末を、まとめて受け持つ。glare は haunting.ts と共有する照明（灯を増やすと全体が重くなるため）、windowBreak も haunting.ts と共有する窓ガラス。 */
 export function createFatalScenes(scene: Scene, library: SurfaceLibrary, glare: PointLight, { wallpaper, town }: RoomSurfaces, windowBreak: WindowBreak, screen: Mesh<PlaneGeometry>): FatalScenes {
   const noiseAt = createNoiseVolume()
@@ -910,6 +1006,9 @@ export function createFatalScenes(scene: Scene, library: SurfaceLibrary, glare: 
     cupboard: createCupboard(library, glare),
     darkEyes: createDarkEyes(library, glare),
     bearBurst: createBearBurst(glare),
+    abduction: createAbduction(glare, wallpaper),
+    spiritedAway: createSpiritedAway(glare),
+    capybaraFlood: createCapybaraFlood(library, glare),
     airRaid: createAirRaid(glare, noiseAt, town, windowBreak),
   }
   const entries = Object.entries(scenes)

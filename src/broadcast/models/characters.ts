@@ -17,6 +17,7 @@ import {
   MeshStandardNodeMaterial,
   type Object3D,
   type PointLight,
+  Float32BufferAttribute,
   Quaternion,
   type Skeleton,
   SkinnedMesh,
@@ -28,6 +29,7 @@ import {
 } from 'three/webgpu'
 import { attribute, color, float, lights, luminance, mix, normalMap, texture, vec2, vec3, vec4, vertexColor } from 'three/tsl'
 import { type GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import { bake } from '../../core/profiler.ts'
 import { ANOMALY_TIMING } from '../broadcastConfig.ts'
@@ -48,6 +50,8 @@ const FILES = {
   hangingShade: 'models/hanging_shade.glb',
   bear: 'models/bear.glb',
   bearThing: 'models/bear_thing.glb',
+  ghost: 'models/ghost.glb',
+  alien: 'models/alien.glb',
 } as const
 type CharacterId = keyof typeof FILES
 
@@ -626,6 +630,8 @@ export function createLoadedTurningMan(): PedestrianModel | null {
     press(amount) {
       character.pose('PressWindow', amount * 0.65, false)
     },
+    // 腕は、動きのデータの中でだけ動く
+    raise() {},
   }
 }
 
@@ -829,6 +835,39 @@ function coarsen(source: BufferGeometry, cell: number): BufferGeometry {
   for (const [name, attribute] of Object.entries(source.attributes)) coarse.setAttribute(name, attribute)
   coarse.boundingBox = source.boundingBox
   return coarse.setIndex(corners)
+}
+
+/** 奥にいくつも並べるための、宇宙人の動かない形。cell（m）の細かさまで粗くし、目だけを黒く塗ってある。読み込めなければ null。 */
+export function bakeVisitant(seconds: number, cell: number): BufferGeometry | null {
+  const character = createCharacter('alien')
+  if (!character) return null
+  character.pose('Loom', seconds, false)
+  character.root.updateMatrixWorld(true)
+  const at = new Vector3()
+  const parts = character.meshes.flatMap((mesh) => {
+    const [{ name }] = [mesh.material].flat()
+    if (name === 'tooth') return []
+    const coarse = coarsen(mesh.geometry, name === 'eye' ? cell * 0.4 : cell)
+    const index = coarse.getIndex()
+    if (!index) return []
+    const kept = new Map<number, number>()
+    const position: number[] = []
+    const corners = Array.from(index.array, (corner) => {
+      const known = kept.get(corner)
+      if (known !== undefined) return known
+      mesh.getVertexPosition(corner, at).applyMatrix4(mesh.matrixWorld)
+      position.push(at.x, at.y, at.z)
+      kept.set(corner, kept.size)
+      return kept.size - 1
+    })
+    const part = new BufferGeometry()
+    part.setAttribute('position', new Float32BufferAttribute(position, 3))
+    part.setAttribute('color', new Float32BufferAttribute(position.map(() => (name === 'eye' ? 0.02 : 1)), 3))
+    part.setIndex(corners)
+    part.computeVertexNormals()
+    return [part]
+  })
+  return mergeGeometries(parts)
 }
 
 /** ANM-51 の、逆さに立つ黒い影。light を渡すと、画面いっぱいに映せるよう、その灯だけで照らす。読み込めなければ null。 */
@@ -1234,6 +1273,20 @@ const INTERVIEWEES = {
     vest: 0xb4a02c,
     glasses: 0x24262a,
     hands: [{ at: [0.13, 1.02, 0.2], aim: [0.05, 1.03, 0.34] }, { at: [-0.13, 1.03, 0.2], aim: [-0.05, 1.04, 0.34] }],
+  },
+  mother: {
+    coat: { tint: 0x9c8a78, gain: 9, even: 0.82 },
+    trousers: { tint: 0x40424c, gain: 6 },
+    hair: { tint: 0x33241c, gain: 3 },
+    tie: null,
+    brow: 0x33261e,
+    skin: 0xf8dccb,
+    headScale: [0.94, 1, 0.97],
+    face: { jaw: -0.16, nose: -0.14 },
+    hat: null,
+    scarf: 0x7c8088,
+    glasses: null,
+    hands: [{ at: [0.105, 1.03, 0.2], aim: [0.05, 1.035, 0.33] }, { at: [-0.105, 1.03, 0.2], aim: [-0.05, 1.035, 0.33] }],
   },
   catOwner: {
     coat: { tint: 0x7a6a86, gain: 10 },
@@ -1701,4 +1754,21 @@ export function createStandoffMan(library: SurfaceLibrary, skin: number = STANDO
     },
     setGlow: man.setGlow,
   }
+}
+
+/** 神隠しの神（ANM-96 の映像と結末）と、船の中で待つ宇宙人（ANM-95 の結末）。原点は足元、正面は +Z */
+export interface Visitant {
+  object: Group
+  /** 1つの動きの、指定した秒数の姿勢にする。loop が false なら最後の姿勢で止まる */
+  pose(clip: string, seconds: number, loop: boolean): void
+  setMorph(name: string, value: number): void
+}
+
+/** 読み込めなければ null。 */
+export function createVisitant(id: 'ghost' | 'alien'): Visitant | null {
+  const character = createCharacter(id)
+  if (!character) return null
+  const object = new Group()
+  object.add(character.root)
+  return { object, pose: character.pose, setMorph: character.setMorph }
 }
