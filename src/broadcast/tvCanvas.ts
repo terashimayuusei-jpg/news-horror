@@ -1,6 +1,6 @@
-import { ANCHOR_MOTION, ANOMALY_TIMING } from './broadcastConfig.ts'
+import { ANCHOR_MOTION, ANOMALY_TIMING, EFFECT_LIMIT } from './broadcastConfig.ts'
 import type { CommentaryContent } from './commentary.ts'
-import { type CameraIndex, type Cut, clamp01, FOOTAGE_FRAME, smooth } from './kit.ts'
+import { type CameraIndex, type Cut, FOOTAGE_FRAME, smooth } from './kit.ts'
 import type { BlueScreen, BulletinLines } from './interruptions.ts'
 import type { Forecast, NewsContent, NewsPhoto, NewsSpeaker, VideoCaption } from './newsFeed.ts'
 import type { PetPhotos } from './petPhoto.ts'
@@ -306,9 +306,7 @@ interface FrameBase {
 /** 原稿のあるパートの状態。 */
 interface ScriptFrame extends FrameBase {
   interlude: null
-  /** 異変が書き換える前の見出し */
-  formerHeadline: string
-  /** 枠が始まってからの秒数 */
+  /** 枠が始まってからの、映像の秒数 */
   slotSeconds: number
   /** 流れている文の番号。news.body を過ぎたら予想表 */
   page: number
@@ -323,8 +321,8 @@ export interface NewsFrame extends ScriptFrame {
   urgent: boolean
   /** 異変の文面を重ねた、画面に出す内容 */
   news: NewsContent
-  /** 1文を出しておく秒数 */
-  pageSeconds: number
+  /** いま放送に出ているカット */
+  cut: Cut
 }
 
 export interface CommentaryFrame extends ScriptFrame {
@@ -380,8 +378,8 @@ export function speechLevel(time: number): number {
   return hash(Math.floor(syllable)) * Math.sin((syllable % 1) * Math.PI) ** 0.6
 }
 
-/** ANM-27 で扉が鳴る時刻（枠が始まってからの秒数）。 */
-export const KNOCK_TIMES: readonly number[] = ANOMALY_TIMING.knockAt.flatMap((at) => [0, 1, 2].map((i) => at + i * ANOMALY_TIMING.knockGap))
+/** ANM-27 で扉が鳴る時刻（異変が現れてからの秒数）。 */
+export const KNOCK_TIMES: readonly number[] = Array.from({ length: Math.ceil(EFFECT_LIMIT / ANOMALY_TIMING.knockEvery) }, (_, k) => [0, 1, 2].map((i) => ANOMALY_TIMING.knockFrom + k * ANOMALY_TIMING.knockEvery + i * ANOMALY_TIMING.knockGap)).flat()
 
 /** 囁き1回分の強さ（0〜1）。seconds は囁き始めてからの秒数。TV と、放置後の耳元の両方で使う。 */
 export function whisperLevel(seconds: number): number {
@@ -400,21 +398,20 @@ export function isVoiceReplaced(effect: TvEffect | null, slotSeconds: number): b
 
 /** 音声の異変（ANM-27〜30）が、その時点で声の代わりに、または声に重ねて鳴る強さ（0〜1）。 */
 export function intrusionLevel(effect: TvEffect | null, time: number, slotSeconds: number): number {
-  const { alarmDelay, cheerDelay, whisperDelay, whisperSeconds, audioEnd } = ANOMALY_TIMING
-  const fade = 1 - smooth(audioEnd, audioEnd + 0.4, slotSeconds)
+  const { alarmDelay, cheerDelay, whisperDelay, whisperSeconds } = ANOMALY_TIMING
   switch (effect) {
     case 'doorKnock':
       return Math.max(0, ...KNOCK_TIMES.map((at) => (slotSeconds >= at ? Math.exp((at - slotSeconds) * 9) : 0)))
     case 'emergencyAlarm':
-      return smooth(alarmDelay, alarmDelay + 0.15, slotSeconds) * fade
+      return smooth(alarmDelay, alarmDelay + 0.15, slotSeconds)
     case 'cheerfulMourning':
-      return smooth(cheerDelay, cheerDelay + 0.5, slotSeconds) * fade
+      return smooth(cheerDelay, cheerDelay + 0.5, slotSeconds)
     case 'whisper': {
       if (slotSeconds < whisperDelay) return 0
       // 声が途切れる息継ぎの間を中心に、前後の声へ少し重ねる
       const { phraseSeconds, pauseSeconds } = ANCHOR_MOTION
       const lead = (whisperSeconds - pauseSeconds) / 2
-      return whisperLevel((time + pauseSeconds + lead) % phraseSeconds) * fade
+      return whisperLevel((time + pauseSeconds + lead) % phraseSeconds)
     }
     default:
       return 0
@@ -450,17 +447,6 @@ export function audioMeter(time: number, effect: TvEffect | null, slotSeconds: n
   return Array.from({ length: SCREEN.waveBars }, (_, i) =>
     Math.min(Math.max(level * (0.8 + 0.9 * Math.abs(Math.sin(time * 6 + i * 1.3))), intrusion * intrusionBar(effect, time, i)), 1),
   )
-}
-
-/** 放送中に書き換わる見出しの、その時点の文面。 */
-function headlineAt(formerHeadline: string, headline: string, seconds: number): string {
-  const { headlineDelay, headlineSeconds } = ANOMALY_TIMING
-  const progress = clamp01((seconds - headlineDelay) / headlineSeconds)
-  const before = [...formerHeadline]
-  const after = [...headline]
-  return Array.from({ length: Math.max(before.length, after.length) }, (_, i) =>
-    (hash(i * 5.7) < progress ? after[i] : before[i]) ?? '',
-  ).join('')
 }
 
 /** 3D 映像の上に重ねる番組 UI。何も描かない部分は透明のまま残す。 */
@@ -521,7 +507,7 @@ export class TvCanvas {
   }
 
   private drawNewsUi(frame: NewsFrame, elapsedSeconds: number): void {
-    const { news, formerHeadline, effects, page, effectSeconds, broadcastSeconds, ticker } = frame
+    const { news, effects, page, effectSeconds, broadcastSeconds, ticker } = frame
     this.drawTopShade()
     if (this.layout === 'relay') {
       this.drawWipeFrame()
@@ -532,8 +518,7 @@ export class TvCanvas {
     this.drawAudioIcon(elapsedSeconds, effects.audio ?? null, effectSeconds)
     if (news.photo && this.layout !== 'studio') this.drawPhoto(news.photo, effects.photo === 'humanPhoto' ? effectSeconds : null)
     if (news.speaker) this.drawSpeaker(news.speaker, this.layout === 'footage' ? 574 : 434)
-    const rewritten = effects.headline === 'namedWarning' || effects.headline === 'poltergeistNews'
-    const headline = rewritten ? headlineAt(formerHeadline, news.headline, effectSeconds) : news.headline
+    const { headline } = news
     const corruptSeconds = effects.body === 'corruptedBody' ? effectSeconds : null
     const forecast = page >= news.body.length ? news.forecast : undefined
     if (this.layout === 'footage') {
@@ -550,11 +535,11 @@ export class TvCanvas {
   }
 
   /** 解説は、スタジオの映像を広く見せ、題名・肩書き・話している言葉の字幕だけを重ねる。 */
-  private drawCommentary({ commentary, formerHeadline, effects, page, effectSeconds, broadcastSeconds }: CommentaryFrame, elapsedSeconds: number): void {
+  private drawCommentary({ commentary, effects, page, effectSeconds, broadcastSeconds }: CommentaryFrame, elapsedSeconds: number): void {
     const { headline, body, corruptedTail } = commentary
     const r = COMMENTARY_REGIONS.body
     this.drawTopShade()
-    this.drawTopic(effects.headline === 'namedWarning' ? headlineAt(formerHeadline, headline, effectSeconds) : headline)
+    this.drawTopic(headline)
     this.drawRole('解説委員')
     this.drawClock(broadcastSeconds - clockLag(effects.clock ?? null, effectSeconds))
     this.drawAudioIcon(elapsedSeconds, effects.audio ?? null, effectSeconds, COMMENTARY_COLOR.shade)
@@ -991,7 +976,6 @@ export class TvCanvas {
 
     const chars = [...sentence]
     const tail = corruptSeconds === null ? [] : [...(corruptedTail ?? '')]
-    const progress = clamp01(((corruptSeconds ?? 0) - ANOMALY_TIMING.bodyDelay) / ANOMALY_TIMING.bodySeconds)
     const start = chars.length - tail.length
     const flickerStep = Math.floor((corruptSeconds ?? 0) * 12)
 
@@ -1000,15 +984,10 @@ export class TvCanvas {
     let line = 0
     let widest = 0
     chars.forEach((original, index) => {
-      // 文末に近い文字ほど早く崩れ、前へ向かって広がる
-      const rank = index < start ? 2 : ((chars.length - 1 - index) / tail.length) * 0.8 + hash(index * 3) * 0.2
-      const broken = rank < progress
-      const settling = broken && progress - rank < 0.12
-      const char = settling
-        ? tail[Math.floor(hash(flickerStep * 17 + index) * tail.length)]
-        : broken
-          ? tail[index - start]
-          : original
+      // 崩れた文字は、ときどき別の字に化ける
+      const broken = index >= start
+      const flips = broken && hash(flickerStep * 7 + index * 3) < 0.03
+      const char = flips ? tail[Math.floor(hash(flickerStep * 17 + index) * tail.length)] : broken ? tail[index - start] : original
       const width = ctx.measureText(char).width
       // 句読点は行頭に送らず、行末に詰める
       if (x + width > maxWidth && !'、。'.includes(char)) {

@@ -16,7 +16,7 @@ import { createServer } from 'vite'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(HERE, '../..')
-const GROUPS = ['relay', 'footage', 'insert', 'anomaly', 'studio', 'text', 'interrupt', 'room', 'damage', 'ending', 'news']
+const GROUPS = ['relay', 'footage', 'insert', 'anomaly', 'studio', 'text', 'interrupt', 'room', 'damage', 'ending', 'news', 'first']
 const PORT = 5199
 /** これだけ何の知らせもなければ、止まったとみなす（秒）。準備と結末が、それぞれ1分ほどかかる。 */
 const SILENCE_SECONDS = 240
@@ -90,7 +90,7 @@ const capture = {
         )
       }
       if (id.endsWith('/src/broadcast/program.ts')) {
-        return patch(code, 'const cut = cutAt(news, slotSeconds, presented, pageSeconds)', 'const cut = globalThis.__captureCut ?? cutAt(news, slotSeconds, presented, pageSeconds)')
+        return patch(code, 'if (camera === null) return cut', 'if (camera === null) return globalThis.__captureCut ?? cut')
       }
       // three の内部の ID は乱数で作られる。撮影の固定した乱数で作ると、別の絵の ID と重なり、絵が入れ替わったり、シェーダーが壊れたりする。
       // 絵が変わらないよう、固定した乱数も同じ数だけ進めておく

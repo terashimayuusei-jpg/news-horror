@@ -1,7 +1,7 @@
 import type { HauntId, WorldOmen } from '../anomaly/anomalies.ts'
 import { type Atmosphere, cardAt, cardCount, clawStrokes, crackPeek, type Ending, ESCALATION, eyeballCount, footprintCount, gnawCount, hasOmen, intercomCall, needleDrop, shadowCount, stormGust, TIMELINE, xrayFlash } from '../anomaly/escalation.ts'
-import { ANCHOR_MOTION, ANOMALY_TIMING } from '../broadcast/broadcastConfig.ts'
-import { cutAt, smooth } from '../broadcast/kit.ts'
+import { ANCHOR_MOTION, ANOMALY_TIMING, EFFECT_LIMIT, HEAD_START } from '../broadcast/broadcastConfig.ts'
+import { smooth } from '../broadcast/kit.ts'
 import { clingSeconds } from '../broadcast/models/forestSearch.ts'
 import { pulseBeats } from '../broadcast/models/pulse.ts'
 import type { SceneId } from '../broadcast/newsFeed.ts'
@@ -901,8 +901,15 @@ interface RelayCue {
   play(graph: Graph): void
 }
 
-const every = (from: number, to: number, step: number, play: (graph: Graph, index: number) => void): RelayCue[] =>
-  Array.from({ length: Math.max(Math.ceil((to - from) / step), 0) }, (_, i) => ({ at: from + i * step, play: (graph) => play(graph, i) }))
+/** 回を追って大きくなる音が、大きくなりきるまでの秒数 */
+const SWELL_SECONDS = 17
+
+/** 等間隔に鳴らす。grown は、だんだん大きくする音に使う回数で、SWELL_SECONDS を過ぎると増えない */
+const every = (from: number, to: number, step: number, play: (graph: Graph, index: number, grown: number) => void): RelayCue[] =>
+  Array.from({ length: Math.max(Math.ceil((to - from) / step), 0) }, (_, i) => ({
+    at: from + i * step,
+    play: (graph) => play(graph, i, Math.min(i, Math.max(Math.floor((SWELL_SECONDS - from) / step), 0))),
+  }))
 
 /** ANM-19 で流れる、眠りを誘う調子外れのオルゴール（Hz） */
 const LULLABY = [659, 523, 587, 392, 440, 523, 494, 392] as const
@@ -927,20 +934,24 @@ const JINGLES: Readonly<Record<InterludeKind, readonly RelayCue[]>> = {
     [0.1, 294, 0.7], [0.4, 440, 0.7], [0.7, 392, 0.7], [1, 587, 1.4], [1.6, 523, 0.7], [1.9, 440, 0.7], [2.2, 494, 0.8],
     [2.6, 370, 2.4], [2.6, 587, 2.4], [2.6, 440, 2.4],
   ], 0.4),
+  link: melody([[0.05, 440, 0.6], [0.2, 587, 0.9]], 0.2),
   eyecatch: melody([[0.1, 440, 0.8], [0.35, 587, 0.8], [0.6, 494, 0.8], [0.95, 370, 2], [0.95, 587, 2]], 0.36),
   ending: melody([[0.2, 587, 1.4], [1.1, 494, 1.4], [2, 440, 1.4], [2.9, 392, 1.6], [4, 294, 3.2], [4, 370, 3.2], [4, 440, 3.2]], 0.22),
 }
 
+/** 異変が初めて映ってすぐの時刻（演出の秒数） */
+const startOf = (effect: TvEffect): number => (HEAD_START[effect] ?? 0) + 0.1
+
 const RELAY_CUES: Partial<Record<TvEffect, readonly RelayCue[]>> = {
   // 予想表が出ると空気が焼け、鉛の粒が屋上を打つ
   heatForecast: [
-    ...every(0.6, 16, 2.4, ({ burst }, i) =>
-      burst({ bus: 'tv', filter: 'highpass', from: 2600, to: 3600, attack: 1.1, seconds: 2.3, gain: 0.07 + i * 0.015 }),
+    ...every(0.6, EFFECT_LIMIT, 2.4, ({ burst }, _, grown) =>
+      burst({ bus: 'tv', filter: 'highpass', from: 2600, to: 3600, attack: 1.1, seconds: 2.3, gain: 0.07 + grown * 0.015 }),
     ),
-    ...every(2, 17, 0.46, ({ tone, burst }, i) => {
+    ...every(2, EFFECT_LIMIT, 0.46, ({ tone, burst }, i, grown) => {
       const delay = random01(i * 3) * 0.4
       const from = 520 + random01(i) * 380
-      tone({ bus: 'tv', type: 'triangle', from, to: from * 0.8, attack: 0.001, seconds: 0.14, gain: 0.12 + i * 0.006, delay })
+      tone({ bus: 'tv', type: 'triangle', from, to: from * 0.8, attack: 0.001, seconds: 0.14, gain: 0.12 + grown * 0.006, delay })
       burst({ bus: 'tv', filter: 'bandpass', from: 1900, q: 3, attack: 0.001, seconds: 0.03, gain: 0.25, delay })
     }),
   ],
@@ -961,34 +972,34 @@ const RELAY_CUES: Partial<Record<TvEffect, readonly RelayCue[]>> = {
       },
     },
     { at: 4, play: ({ tone }) => tone({ bus: 'tv', type: 'sawtooth', from: 190, to: 262, attack: 0.15, seconds: 0.5, gain: 0.12, lowpass: 1300 }) },
-    ...every(4.8, 17, 2.6, ({ burst }, i) => {
-      burst({ bus: 'tv', filter: 'bandpass', from: 600, to: 940, q: 1.4, attack: 0.6, seconds: 0.9, gain: 0.15 + i * 0.07 })
-      burst({ bus: 'tv', filter: 'bandpass', from: 880, to: 470, q: 1.4, attack: 0.25, seconds: 1.2, gain: 0.18 + i * 0.07, delay: 1 })
+    ...every(4.8, EFFECT_LIMIT, 2.6, ({ burst }, _, grown) => {
+      burst({ bus: 'tv', filter: 'bandpass', from: 600, to: 940, q: 1.4, attack: 0.6, seconds: 0.9, gain: 0.15 + grown * 0.07 })
+      burst({ bus: 'tv', filter: 'bandpass', from: 880, to: 470, q: 1.4, attack: 0.25, seconds: 1.2, gain: 0.18 + grown * 0.07, delay: 1 })
     }),
   ],
   // 呼び込みの鐘の向こうで、火が爆ぜ、内側から扉が叩かれる
   burntBuilding: [
-    ...every(1.6, 16, 4.6, ({ tone }) => {
+    ...every(1.6, EFFECT_LIMIT, 4.6, ({ tone }) => {
       for (let k = 0; k < 9; k++) for (const from of [1567, 2637]) tone({ bus: 'tv', type: 'triangle', from, attack: 0.002, seconds: 0.3, gain: 0.06, delay: k * 0.11 })
     }),
-    ...every(3, 17, 0.6, ({ burst }, i) => {
+    ...every(3, EFFECT_LIMIT, 0.6, ({ burst }, i) => {
       for (let k = 0; k < 2; k++) burst({ bus: 'tv', filter: 'bandpass', from: 1400 + random01(i * 5 + k) * 2400, q: 3, attack: 0.001, seconds: 0.025, gain: 0.35, delay: random01(i * 9 + k) * 0.6 })
     }),
-    ...every(3, 17, 1.15, ({ tone }, i) => {
-      for (let k = 0; k < 4; k++) tone({ bus: 'tv', from: 220 + random01(i + k) * 40, to: 172, attack: 0.003, seconds: 0.12, gain: 0.16 + i * 0.025, delay: random01(i * 7 + k) * 1.1 })
+    ...every(3, EFFECT_LIMIT, 1.15, ({ tone }, i, grown) => {
+      for (let k = 0; k < 4; k++) tone({ bus: 'tv', from: 220 + random01(i + k) * 40, to: 172, attack: 0.003, seconds: 0.12, gain: 0.16 + grown * 0.025, delay: random01(i * 7 + k) * 1.1 })
     }),
   ],
   // 川の中継に、寄せる波・蝉・ウグイスが同時に入る
   brokenSeason: [
-    ...every(1, 15, 4.2, ({ burst }) => burst({ bus: 'tv', filter: 'bandpass', from: 420, to: 1500, q: 0.5, attack: 2, seconds: 4, gain: 0.3 })),
-    ...every(2, 17, 1.5, ({ burst }) => {
+    ...every(1, EFFECT_LIMIT, 4.2, ({ burst }) => burst({ bus: 'tv', filter: 'bandpass', from: 420, to: 1500, q: 0.5, attack: 2, seconds: 4, gain: 0.3 })),
+    ...every(2, EFFECT_LIMIT, 1.5, ({ burst }) => {
       for (let k = 0; k < 14; k++) burst({ bus: 'tv', filter: 'bandpass', from: 4400, q: 9, attack: 0.03, seconds: 0.085, gain: 0.2, delay: k * 0.1 })
     }),
-    ...every(3, 17, 4.4, (graph) => warble(graph, 0.13, 0, 'tv')),
+    ...every(3, EFFECT_LIMIT, 4.4, (graph) => warble(graph, 0.13, 0, 'tv')),
   ],
   // 住人の足音に、少し遅れてもう1人分が重なる。立ち止まっても、片方だけ歩き続ける
   secondTenant: [
-    ...every(0.8, 17, 0.62, ({ tone, burst }, i) => {
+    ...every(0.8, EFFECT_LIMIT, 0.62, ({ tone, burst }, i) => {
       const step = (gain: number, from: number, delay: number): void => {
         tone({ bus: 'tv', from, to: 172, attack: 0.004, seconds: 0.11, gain, delay })
         burst({ bus: 'tv', filter: 'bandpass', from: 700, to: 420, attack: 0.004, seconds: 0.07, gain: gain * 0.5, delay })
@@ -996,7 +1007,7 @@ const RELAY_CUES: Partial<Record<TvEffect, readonly RelayCue[]>> = {
       if (i % 9 < 6) step(0.35, 250, 0)
       if (i > 2) step(0.26, 208, 0.21)
     }),
-    ...every(3.6, 17, 3.2, ({ burst }) => {
+    ...every(3.6, EFFECT_LIMIT, 3.2, ({ burst }) => {
       burst({ bus: 'tv', filter: 'bandpass', from: 560, to: 900, q: 1.4, attack: 0.7, seconds: 1, gain: 0.22 })
       burst({ bus: 'tv', filter: 'bandpass', from: 820, to: 440, q: 1.4, attack: 0.3, seconds: 1.4, gain: 0.25, delay: 1.2 })
     }),
@@ -1004,15 +1015,15 @@ const RELAY_CUES: Partial<Record<TvEffect, readonly RelayCue[]>> = {
   doorKnock: KNOCK_TIMES.map((at) => ({ at, play: (graph) => knockDoor(graph, SOUND.knock, 0, 'tv') })),
   // 拍手・笑い声・行進曲。原稿の声は聞こえない
   cheerfulMourning: [
-    ...every(ANOMALY_TIMING.cheerDelay, ANOMALY_TIMING.audioEnd, 0.5, ({ burst }, i) => {
+    ...every(ANOMALY_TIMING.cheerDelay, EFFECT_LIMIT, 0.5, ({ burst }, i) => {
       for (let k = 0; k < 9; k++) {
         burst({ bus: 'tv', filter: 'bandpass', from: 1000 + random01(i * 11 + k) * 1500, q: 1.6, attack: 0.001, seconds: 0.035, gain: 0.32 * SOUND.cheer, delay: random01(i * 13 + k * 3) * 0.5 })
       }
     }),
-    ...every(ANOMALY_TIMING.cheerDelay + 0.6, ANOMALY_TIMING.audioEnd - 0.8, 0.85, (graph, i) =>
+    ...every(ANOMALY_TIMING.cheerDelay + 0.6, EFFECT_LIMIT, 0.85, (graph, i) =>
       laugh(graph, { bus: 'tv', gain: 0.3 * SOUND.cheer, pitch: 190 + random01(i * 3) * 190, delay: random01(i * 5) * 0.4 }),
     ),
-    ...every(ANOMALY_TIMING.cheerDelay, ANOMALY_TIMING.audioEnd, 0.21, ({ tone }, i) => {
+    ...every(ANOMALY_TIMING.cheerDelay, EFFECT_LIMIT, 0.21, ({ tone }, i) => {
       const from = MARCH[i % MARCH.length]
       if (from > 0) tone({ bus: 'tv', type: 'square', from, attack: 0.005, seconds: 0.17, gain: 0.055 * SOUND.cheer, lowpass: 2600 })
       if (i % 2 === 0) tone({ bus: 'tv', type: 'triangle', from: i % 4 === 0 ? 262 : 196, attack: 0.004, seconds: 0.15, gain: 0.14 * SOUND.cheer })
@@ -1028,87 +1039,81 @@ const RELAY_CUES: Partial<Record<TvEffect, readonly RelayCue[]>> = {
         burst({ bus: 'tv', filter: 'bandpass', from: 2400, q: 2, attack: 0.001, seconds: 0.06, gain: 0.7, delay: 0.43 })
       },
     })),
-    ...every(ANOMALY_TIMING.ghostTouch + 1, 17, 3.1, ({ burst }) =>
+    ...every(ANOMALY_TIMING.ghostTouch + 1, EFFECT_LIMIT, 3.1, ({ burst }) =>
       burst({ bus: 'tv', filter: 'bandpass', from: 950, to: 460, q: 1.3, attack: 0.5, seconds: 1.8, gain: 0.4 }),
     ),
   ],
   // うなりを伴う高い耳鳴りが、視線とともに強まる
-  stareAnchor: every(ANOMALY_TIMING.stareDelay, 17, 2, ({ tone }, i) => {
-    for (const from of [1180, 1187]) tone({ bus: 'tv', from, attack: 1.1, seconds: 2.4, gain: Math.min(0.02 + i * 0.012, 0.08) })
+  stareAnchor: every(ANOMALY_TIMING.stareDelay, EFFECT_LIMIT, 2, ({ tone }, _, grown) => {
+    for (const from of [1180, 1187]) tone({ bus: 'tv', from, attack: 1.1, seconds: 2.4, gain: Math.min(0.02 + grown * 0.012, 0.08) })
   }),
   // 机に滴る水
-  soakedAnchor: every(0.8, 17.6, 0.72, ({ tone }, i) => {
+  soakedAnchor: every(0.8, EFFECT_LIMIT, 0.72, ({ tone }, i) => {
     const from = 760 + random01(i * 3) * 420
     tone({ bus: 'tv', from, to: from * 1.9, attack: 0.003, seconds: 0.07, gain: 0.2 + random01(i) * 0.15, delay: random01(i * 7) * 0.5 })
   }),
   // 声に被さる、ごく弱い信号音。放送は何事もなく続く
-  censoredAnchor: every(1.5, 17, 4.2, ({ tone }) => tone({ bus: 'tv', from: 1000, attack: 0.02, seconds: 0.5, gain: 0.05 })),
-  // 見出しが書き換わる音と、どこかの玄関の錠が回る音
+  censoredAnchor: every(1.5, EFFECT_LIMIT, 4.2, ({ tone }) => tone({ bus: 'tv', from: 1000, attack: 0.02, seconds: 0.5, gain: 0.05 })),
+  // どこかの玄関の錠が回る音
   namedWarning: [
-    ...every(ANOMALY_TIMING.headlineDelay, ANOMALY_TIMING.headlineDelay + ANOMALY_TIMING.headlineSeconds, 0.07, ({ burst }, i) =>
-      burst({ bus: 'tv', filter: 'bandpass', from: 1700 + random01(i) * 2200, q: 5, attack: 0.001, seconds: 0.04, gain: 0.6 }),
-    ),
-    ...every(6, 17, 3.6, ({ tone, burst }) => {
+    ...every(6, EFFECT_LIMIT, 3.6, ({ tone, burst }) => {
       for (const delay of [0, 0.16]) {
         burst({ bus: 'tv', filter: 'bandpass', from: 2500, q: 3, attack: 0.001, seconds: 0.04, gain: 0.8, delay })
         tone({ bus: 'tv', type: 'triangle', from: 380, to: 230, seconds: 0.07, gain: 0.4, delay })
       }
     }),
   ],
-  // 見出しが書き換わる音と、どこかの家で物が動く音
+  // どこかの家で物が動く音
   poltergeistNews: [
-    ...every(ANOMALY_TIMING.headlineDelay, ANOMALY_TIMING.headlineDelay + ANOMALY_TIMING.headlineSeconds, 0.07, ({ burst }, i) =>
-      burst({ bus: 'tv', filter: 'bandpass', from: 1700 + random01(i) * 2200, q: 5, attack: 0.001, seconds: 0.04, gain: 0.45 }),
-    ),
-    ...every(5, 17, 2.6, ({ tone, burst }, i) => {
-      for (let k = 0; k < 6; k++) burst({ bus: 'tv', filter: 'bandpass', from: 1500 + random01(i * 7 + k) * 1900, q: 7, attack: 0.001, seconds: 0.045, gain: 0.14 + i * 0.03, delay: k * 0.09 })
-      tone({ bus: 'tv', from: 230, to: 172, attack: 0.003, seconds: 0.14, gain: 0.25 + i * 0.05, delay: 0.62 })
+    ...every(5, EFFECT_LIMIT, 2.6, ({ tone, burst }, i, grown) => {
+      for (let k = 0; k < 6; k++) burst({ bus: 'tv', filter: 'bandpass', from: 1500 + random01(i * 7 + k) * 1900, q: 7, attack: 0.001, seconds: 0.045, gain: 0.14 + grown * 0.03, delay: k * 0.09 })
+      tone({ bus: 'tv', from: 230, to: 172, attack: 0.003, seconds: 0.14, gain: 0.25 + grown * 0.05, delay: 0.62 })
     }),
   ],
   // 本が擦れる音に、押し殺した息が混じり、やがて口だけの囁きになる
   shelfFace: [
-    ...every(1.4, 17, 3.7, (graph, i) => shuffleBooks(graph, { bus: 'tv', gain: 0.26 + i * 0.03, pitch: 1500 + random01(i) * 400 })),
-    ...every(ANOMALY_TIMING.peekSpeak, 17, 0.34, ({ burst }, i) => {
+    ...every(1.4, EFFECT_LIMIT, 3.7, (graph, i, grown) => shuffleBooks(graph, { bus: 'tv', gain: 0.26 + grown * 0.03, pitch: 1500 + random01(i) * 400 })),
+    ...every(ANOMALY_TIMING.peekSpeak, EFFECT_LIMIT, 0.34, ({ burst }, i) => {
       const [low, high] = VOWELS[Math.floor(random01(i * 7) * VOWELS.length)]
       burst({ bus: 'tv', filter: 'bandpass', from: low * 1.5, to: high, q: 4, attack: 0.06, seconds: 0.26, gain: 0.2 })
     }),
   ],
   // 裸足が、雪を踏み抜いて近づいてくる
-  snowFootprints: every(0, 17.4, ANOMALY_TIMING.footstepSeconds, ({ burst }, i) => {
-    const gain = 0.16 + i * 0.009
+  snowFootprints: every(0, EFFECT_LIMIT, ANOMALY_TIMING.footstepSeconds, ({ burst }, i, grown) => {
+    const gain = 0.16 + grown * 0.009
     burst({ bus: 'tv', filter: 'bandpass', from: 1300 + random01(i) * 500, to: 620, q: 0.9, attack: 0.02, seconds: 0.17, gain })
     burst({ bus: 'tv', filter: 'highpass', from: 3400, attack: 0.05, seconds: 0.12, gain: gain * 0.5, delay: 0.07 })
   }),
   // 蛇口の奥で水が詰まり、濡れた束がずるりと出てくる
   drainHair: [
-    ...every(0.8, 17, 1.15, ({ tone }, i) => {
+    ...every(0.8, EFFECT_LIMIT, 1.15, ({ tone }, i) => {
       const from = 540 + random01(i) * 220
       tone({ bus: 'tv', from, to: from * 2, attack: 0.004, seconds: 0.09, gain: 0.2 })
     }),
-    ...every(1.8, 17, 2.7, ({ tone, burst }, i) => {
-      burst({ bus: 'tv', filter: 'bandpass', from: 520, to: 1250, q: 2.4, attack: 0.4, seconds: 0.95, gain: 0.3 + i * 0.04 })
-      for (let k = 0; k < 5; k++) tone({ bus: 'tv', from: 150 + random01(i * 5 + k) * 90, to: 330, attack: 0.01, seconds: 0.08, gain: 0.14 + i * 0.02, delay: 0.2 + k * 0.15 })
+    ...every(1.8, EFFECT_LIMIT, 2.7, ({ tone, burst }, i, grown) => {
+      burst({ bus: 'tv', filter: 'bandpass', from: 520, to: 1250, q: 2.4, attack: 0.4, seconds: 0.95, gain: 0.3 + grown * 0.04 })
+      for (let k = 0; k < 5; k++) tone({ bus: 'tv', from: 150 + random01(i * 5 + k) * 90, to: 330, attack: 0.01, seconds: 0.08, gain: 0.14 + grown * 0.02, delay: 0.2 + k * 0.15 })
     }),
   ],
   // 樹脂が押されて軋み、中で灯油が揺れる
   tankHands: [
-    ...every(0.5, 17, 1.7, (graph, i) => strainResin(graph, { bus: 'tv', gain: 0.24 + i * 0.025, pitch: 250 + random01(i) * 70 })),
-    ...every(1.2, 17, 2.3, ({ tone, burst }, i) => {
+    ...every(0.5, EFFECT_LIMIT, 1.7, (graph, i, grown) => strainResin(graph, { bus: 'tv', gain: 0.24 + grown * 0.025, pitch: 250 + random01(i) * 70 })),
+    ...every(1.2, EFFECT_LIMIT, 2.3, ({ tone, burst }, i) => {
       burst({ bus: 'tv', filter: 'bandpass', from: 420, to: 760, q: 2, attack: 0.12, seconds: 0.5, gain: 0.26 })
       tone({ bus: 'tv', from: 118 + random01(i) * 20, to: 74, attack: 0.003, seconds: 0.16, gain: 0.34, delay: 0.55 })
     }),
   ],
   // 硬い踵が1歩ずつ、床を打つ。歩数は reportScenes.ts の動きと揃う
-  mannequin: every(ANOMALY_TIMING.mannequinStepEvery * 0.62, 17.4, ANOMALY_TIMING.mannequinStepEvery, (graph, i) => hardStep(graph, { bus: 'tv', gain: 0.4 + i * 0.045, pitch: 300 + random01(i) * 40 })),
+  mannequin: every(ANOMALY_TIMING.mannequinStepEvery * 0.62, ANOMALY_TIMING.mannequinStepEvery * 14, ANOMALY_TIMING.mannequinStepEvery, (graph, i, grown) => hardStep(graph, { bus: 'tv', gain: 0.4 + grown * 0.045, pitch: 300 + random01(i) * 40 })),
   // 木の胴がひとりでに回って中の玉が鳴り、1つずつ受け皿へ落ちる
-  lotteryEyes: every(0, 17.4, ANOMALY_TIMING.drawSeconds, (graph, i) => {
+  lotteryEyes: every(0, EFFECT_LIMIT, ANOMALY_TIMING.drawSeconds, (graph, i) => {
     for (let k = 0; k < 7; k++) graph.burst({ bus: 'tv', filter: 'bandpass', from: 1100 + random01(i * 9 + k) * 900, q: 3.5, attack: 0.004, seconds: 0.05, gain: 0.26, delay: k * 0.075 })
     rollBall(graph, { bus: 'tv', gain: 0.32, pitch: 460 + random01(i) * 90, delay: ANOMALY_TIMING.drawSeconds * 0.85 })
   }),
   // 郵便受けの蓋が次々に鳴り、爪が金属を引っかく
   slotArms: [
-    ...every(0.1, 1.6, 0.42, (graph, i) => clackSlot(graph, { bus: 'tv', gain: 0.5 - i * 0.06, pitch: 640 + random01(i) * 150 })),
-    ...every(1.4, 17, 1.9, ({ burst }, i) => {
+    ...every(0.1, 1.6, 0.42, (graph, i, grown) => clackSlot(graph, { bus: 'tv', gain: 0.5 - grown * 0.06, pitch: 640 + random01(i) * 150 })),
+    ...every(1.4, EFFECT_LIMIT, 1.9, ({ burst }, i) => {
       burst({ bus: 'tv', filter: 'bandpass', from: 1500, to: 800, q: 0.8, attack: 0.3, seconds: 0.8, gain: 0.3 })
       for (let k = 0; k < 4; k++) burst({ bus: 'tv', filter: 'bandpass', from: 2700 + random01(i * 4 + k) * 700, to: 1900, q: 4, attack: 0.01, seconds: 0.08, gain: 0.2, delay: 0.7 + k * 0.09 })
     }),
@@ -1122,7 +1127,7 @@ const RELAY_CUES: Partial<Record<TvEffect, readonly RelayCue[]>> = {
   skyEye: [
     { at: ANOMALY_TIMING.skyEye.open, play: (graph) => peelLid(graph, { bus: 'tv', gain: 0.6, pitch: 82 }) },
     { at: ANOMALY_TIMING.skyEye.wide - 0.5, play: (graph) => peelLid(graph, { bus: 'tv', gain: 0.75, pitch: 104 }) },
-    ...every(1, 17, 3.2, ({ tone }) => {
+    ...every(1, EFFECT_LIMIT, 3.2, ({ tone }) => {
       for (const from of [41, 43.5, 62]) tone({ bus: 'tv', type: 'sawtooth', from, to: from * 0.94, attack: 1.3, seconds: 3.4, gain: 0.22, lowpass: 300 })
     }),
     ...every(ANOMALY_TIMING.skyEye.wide + 0.4, ANOMALY_TIMING.skyEye.find, 1.11, ({ burst }, i) => burst({ bus: 'tv', filter: 'bandpass', from: 900 + random01(i) * 500, to: 2100, q: 3, attack: 0.02, seconds: 0.11, gain: 0.34 })),
@@ -1132,32 +1137,32 @@ const RELAY_CUES: Partial<Record<TvEffect, readonly RelayCue[]>> = {
   ],
   // 脂が爆ぜ、爪が鉄の縁を叩く。やがて、叩く音が揃う
   fingerSkewers: [
-    ...every(0, 17.4, 0.19, ({ burst }, i) => burst({ bus: 'tv', filter: 'bandpass', from: 3000 + random01(i) * 3200, q: 3, attack: 0.001, seconds: 0.03, gain: 0.1 + random01(i * 7) * 0.24 })),
+    ...every(0, EFFECT_LIMIT, 0.19, ({ burst }, i) => burst({ bus: 'tv', filter: 'bandpass', from: 3000 + random01(i) * 3200, q: 3, attack: 0.001, seconds: 0.03, gain: 0.1 + random01(i * 7) * 0.24 })),
     ...every(0.5, ANOMALY_TIMING.fingerBeckon, 0.9, (graph, i) => drumFingers(graph, { bus: 'tv', gain: 0.26, pitch: 520 + random01(i) * 260 })),
-    ...every(ANOMALY_TIMING.fingerBeckon + 0.6, 17.4, (Math.PI * 2) / 5.2, (graph, i) => drumFingers(graph, { bus: 'tv', gain: 0.36 + Math.min(i, 6) * 0.02, pitch: 610 })),
+    ...every(ANOMALY_TIMING.fingerBeckon + 0.6, EFFECT_LIMIT, (Math.PI * 2) / 5.2, (graph, i) => drumFingers(graph, { bus: 'tv', gain: 0.36 + Math.min(i, 6) * 0.02, pitch: 610 })),
   ],
   // 指の腹が、濡れたガラスを擦って字を書いていく
   fogWriting: [
     ...every(ANOMALY_TIMING.fogWriting.start, ANOMALY_TIMING.fogWriting.end * 0.74, 0.44, (graph, i) => rubGlass(graph, { bus: 'tv', gain: 0.12, pitch: 780 + random01(i) * 420 }, 0.2 + random01(i * 3) * 0.16)),
-    ...every(ANOMALY_TIMING.fogWriting.end * 0.8, 17, 3.4, ({ burst }) => burst({ bus: 'tv', filter: 'bandpass', from: 520, to: 340, q: 1.4, attack: 0.5, seconds: 1.3, gain: 0.3 })),
+    ...every(ANOMALY_TIMING.fogWriting.end * 0.8, EFFECT_LIMIT, 3.4, ({ burst }) => burst({ bus: 'tv', filter: 'bandpass', from: 520, to: 340, q: 1.4, attack: 0.5, seconds: 1.3, gain: 0.3 })),
   ],
   // 骨の指が当たって鳴り、掴まれた肋骨が軋む。顎が開くと、胸の奥で息が鳴る
   chestFilm: [
     ...every(ANOMALY_TIMING.chestFilm.hands + 0.5, ANOMALY_TIMING.chestFilm.grab, 0.27, (graph, i) => boneClick(graph, { bus: 'tv', gain: 0.32, pitch: 760 + random01(i) * 380 })),
-    ...every(ANOMALY_TIMING.chestFilm.grab + 0.2, 17.4, 1 / 1.15, (graph, i) => {
+    ...every(ANOMALY_TIMING.chestFilm.grab + 0.2, EFFECT_LIMIT, 1 / 1.15, (graph, i) => {
       graph.tone({ bus: 'tv', type: 'sawtooth', from: 88, to: 138, attack: 0.05, seconds: 0.26, gain: 0.3, lowpass: 900 })
       boneClick(graph, { bus: 'tv', gain: 0.34, pitch: 520 + random01(i) * 160, delay: 0.1 })
     }),
-    ...every(ANOMALY_TIMING.chestFilm.gape, 17, 2.7, (graph) => resinBreath(graph, { bus: 'tv', gain: 0.5, pitch: 330 }, 2.4)),
+    ...every(ANOMALY_TIMING.chestFilm.gape, EFFECT_LIMIT, 2.7, (graph) => resinBreath(graph, { bus: 'tv', gain: 0.5, pitch: 330 }, 2.4)),
   ],
   // 笛のような息が始まり、首の継ぎ目が軋んで、こちらを向く
   breathingDummy: [
-    ...every(ANOMALY_TIMING.breathingDummy.breath, 17, (Math.PI * 2) / 2.35, (graph, i) => resinBreath(graph, { bus: 'tv', gain: 0.4 + Math.min(i, 4) * 0.06, pitch: 760 }, 2.5)),
+    ...every(ANOMALY_TIMING.breathingDummy.breath, EFFECT_LIMIT, (Math.PI * 2) / 2.35, (graph, i) => resinBreath(graph, { bus: 'tv', gain: 0.4 + Math.min(i, 4) * 0.06, pitch: 760 }, 2.5)),
     { at: ANOMALY_TIMING.breathingDummy.eyes, play: ({ burst }) => burst({ bus: 'tv', filter: 'bandpass', from: 2100, q: 6, attack: 0.001, seconds: 0.05, gain: 0.6 }) },
     { at: ANOMALY_TIMING.breathingDummy.turn, play: (graph) => {
       for (let i = 0; i < 4; i++) strainResin(graph, { bus: 'tv', gain: 0.24, pitch: 300 + i * 30, delay: i * 0.38 })
     } },
-    ...every(ANOMALY_TIMING.breathingDummy.reach, 17, 1.3, (graph, i) => strainResin(graph, { bus: 'tv', gain: 0.3, pitch: 380 + random01(i) * 120 })),
+    ...every(ANOMALY_TIMING.breathingDummy.reach, EFFECT_LIMIT, 1.3, (graph, i) => strainResin(graph, { bus: 'tv', gain: 0.3, pitch: 380 + random01(i) * 120 })),
   ],
   // 水と一緒に、重い物が落ち続ける。止まると、水の中で声が泡になる
   drumFace: [
@@ -1166,7 +1171,7 @@ const RELAY_CUES: Partial<Record<TvEffect, readonly RelayCue[]>> = {
       tone({ bus: 'tv', from: 130, to: 62, attack: 0.003, seconds: 0.26, gain: 0.8 })
       burst({ bus: 'tv', filter: 'bandpass', from: 1300, to: 900, q: 3, attack: 0.05, seconds: 0.4, gain: 0.3 })
     } },
-    ...every(ANOMALY_TIMING.drumFace.speak, 17.2, 0.92, ({ tone, burst }, i) => {
+    ...every(ANOMALY_TIMING.drumFace.speak, EFFECT_LIMIT, 0.92, ({ tone, burst }, i) => {
       const [low] = VOWELS[Math.floor(random01(i * 3) * VOWELS.length)]
       burst({ bus: 'tv', filter: 'bandpass', from: low * 0.8, to: low * 0.62, q: 6, attack: 0.08, seconds: 0.46, gain: 0.62 })
       for (let k = 0; k < 5; k++) tone({ bus: 'tv', from: 300 + random01(i + k) * 260, to: 720 + random01(i * 5 + k) * 420, attack: 0.008, seconds: 0.06, gain: 0.17, delay: 0.1 + k * 0.075 })
@@ -1180,8 +1185,8 @@ const RELAY_CUES: Partial<Record<TvEffect, readonly RelayCue[]>> = {
     } },
     ...every(ANOMALY_TIMING.foldedMan.open + 0.8, ANOMALY_TIMING.foldedMan.raise, 1.15, (graph, i) => boneClick(graph, { bus: 'tv', gain: 0.32, pitch: 540 + random01(i) * 260 })),
     ...every(ANOMALY_TIMING.foldedMan.raise, ANOMALY_TIMING.foldedMan.raise + 1.6, 0.16, (graph, i) => boneClick(graph, { bus: 'tv', gain: 0.45, pitch: 460 + random01(i * 3) * 420 })),
-    ...every(ANOMALY_TIMING.foldedMan.raise + 1.2, 17, 2.95, (graph) => resinBreath(graph, { bus: 'tv', gain: 0.5, pitch: 420 }, 2.2)),
-    ...every(ANOMALY_TIMING.foldedMan.reach + 1.7, 17.2, 2.4, (graph, i) => drumFingers(graph, { bus: 'tv', gain: 0.34, pitch: 420 + random01(i) * 120 })),
+    ...every(ANOMALY_TIMING.foldedMan.raise + 1.2, EFFECT_LIMIT, 2.95, (graph) => resinBreath(graph, { bus: 'tv', gain: 0.5, pitch: 420 }, 2.2)),
+    ...every(ANOMALY_TIMING.foldedMan.reach + 1.7, EFFECT_LIMIT, 2.4, (graph, i) => drumFingers(graph, { bus: 'tv', gain: 0.34, pitch: 420 + random01(i) * 120 })),
   ],
   // 呼び鈴が鳴り、映像が乱れるたびに、息が近くなる
   intercomFace: [
@@ -1190,89 +1195,84 @@ const RELAY_CUES: Partial<Record<TvEffect, readonly RelayCue[]>> = {
       lineNoise(graph, { bus: 'tv', gain: 0.5 + i * 0.1, pitch: 2300 }, 0.32)
       graph.tone({ bus: 'tv', type: 'square', from: 118, to: 96, attack: 0.002, seconds: 0.26, gain: 0.2, lowpass: 900 })
     } })),
-    ...every(ANOMALY_TIMING.intercomFace.steps[2], 17, 2.3, (graph, i) => resinBreath(graph, { bus: 'tv', gain: 0.36 + Math.min(i, 4) * 0.08, pitch: 900 }, 1.8)),
+    ...every(ANOMALY_TIMING.intercomFace.steps[2], EFFECT_LIMIT, 2.3, (graph, i) => resinBreath(graph, { bus: 'tv', gain: 0.36 + Math.min(i, 4) * 0.08, pitch: 900 }, 1.8)),
     { at: 11, play: (graph) => ringDoorbell(graph, { bus: 'tv', gain: 0.24 }) },
   ],
   // はためきが止み、布が張って、息が布を吸い込む
   sheetFigure: [
     ...every(0.2, ANOMALY_TIMING.sheetFigure.press, 0.55, (graph, i) => pullCloth(graph, { bus: 'tv', gain: 0.3, pitch: 420 + random01(i) * 200 }, 0.4)),
     { at: ANOMALY_TIMING.sheetFigure.press, play: (graph) => pullCloth(graph, { bus: 'tv', gain: 0.8, pitch: 620 }, 1.4) },
-    ...every(ANOMALY_TIMING.sheetFigure.open, 17, 2.6, (graph) => resinBreath(graph, { bus: 'tv', gain: 0.55, pitch: 380 }, 2.1)),
+    ...every(ANOMALY_TIMING.sheetFigure.open, EFFECT_LIMIT, 2.6, (graph) => resinBreath(graph, { bus: 'tv', gain: 0.55, pitch: 380 }, 2.1)),
   ],
   // ひびが走るたびに乾いた音がし、破片が落ちた後、奥で何かが湿った音を立てる
   airCrack: [
     ...ANOMALY_TIMING.airCrack.cracks.map((at, i) => ({ at, play: (graph: Graph) => splitAir(graph, { bus: 'tv', gain: 0.5 + i * 0.12, pitch: 1900 - i * 260 }) })),
     ...every(ANOMALY_TIMING.airCrack.fall, ANOMALY_TIMING.airCrack.fall + ANOMALY_TIMING.airCrack.span + 0.4, 0.11, (graph, i) => tinkNeedle(graph, { bus: 'tv', gain: 0.12, pitch: 2100 + random01(i) * 2300 })),
     { at: ANOMALY_TIMING.airCrack.eye, play: (graph) => openEye(graph, 0.5, 0, 0, 87, 'tv') },
-    ...every(ANOMALY_TIMING.airCrack.eye + 1, 17, 2.7, (graph) => resinBreath(graph, { bus: 'tv', gain: 0.42, pitch: 260 }, 2.3)),
+    ...every(ANOMALY_TIMING.airCrack.eye + 1, EFFECT_LIMIT, 2.7, (graph) => resinBreath(graph, { bus: 'tv', gain: 0.42, pitch: 260 }, 2.3)),
   ],
   // 雨の音が途切れ、細い金属の音に変わる
-  needleRain: every(0.1, 17.4, 0.075, (graph, i) => {
+  needleRain: every(0.1, EFFECT_LIMIT, 0.075, (graph, i) => {
     tinkNeedle(graph, { bus: 'tv', gain: 0.05 + random01(i) * 0.09, pitch: 2500 + random01(i * 3) * 3300 })
     if (i % 7 === 3) splitAir(graph, { bus: 'tv', gain: 0.07, pitch: 1300 })
   }),
   // 誰もいないはずの部屋の奥で、ときどき床が小さく鳴る
-  emptyWindow: every(4, 46, 6.3, (graph, i) => creakDoor(graph, { bus: 'tv', gain: 0.16 + 0.05 * random01(i), pitch: 150 + random01(i * 3) * 60 }, 0.5)),
+  emptyWindow: every(4, EFFECT_LIMIT, 6.3, (graph, i) => creakDoor(graph, { bus: 'tv', gain: 0.16 + 0.05 * random01(i), pitch: 150 + random01(i * 3) * 60 }, 0.5)),
   // 7-8 以降の異変は、映像だけで気づかせる（音で知らせない）
   // 無数の羽音が集まってうねり、口が開くと、低い声のように揃う
   flockFace: [
-    ...every(0, 17.4, 0.13, ({ burst }, i) => burst({ bus: 'tv', filter: 'bandpass', from: 900 + random01(i) * 1500, q: 1.6, attack: 0.012, seconds: 0.07, gain: Math.min(0.05 + i * 0.0025, 0.26) })),
-    ...every(ANOMALY_TIMING.flockOpen, 17, 3.1, ({ tone, burst }) => {
+    ...every(0, EFFECT_LIMIT, 0.13, ({ burst }, i, grown) => burst({ bus: 'tv', filter: 'bandpass', from: 900 + random01(i) * 1500, q: 1.6, attack: 0.012, seconds: 0.07, gain: Math.min(0.05 + grown * 0.0025, 0.26) })),
+    ...every(ANOMALY_TIMING.flockOpen, EFFECT_LIMIT, 3.1, ({ tone, burst }) => {
       for (const from of [58, 61.5, 87]) tone({ bus: 'tv', type: 'sawtooth', from, to: from * 1.12, attack: 1.2, seconds: 3.2, gain: 0.16, lowpass: 420 })
       burst({ bus: 'tv', filter: 'bandpass', from: 300, to: 520, q: 2.4, attack: 1.3, seconds: 3, gain: 0.34 })
     }),
   ],
   // 葉が内側から押されて擦れ、奥で息が漏れる
   cabbageHead: [
-    ...every(2.6, 17, 2.9, (graph, i) => rustle(graph, { bus: 'tv', gain: 0.34 + i * 0.05, pitch: 820 + random01(i) * 160 })),
-    ...every(7.6, 17, 3.1, ({ burst }) => burst({ bus: 'tv', filter: 'bandpass', from: 640, to: 420, q: 1.4, attack: 0.5, seconds: 1.4, gain: 0.3 })),
+    ...every(2.6, EFFECT_LIMIT, 2.9, (graph, i, grown) => rustle(graph, { bus: 'tv', gain: 0.34 + grown * 0.05, pitch: 820 + random01(i) * 160 })),
+    ...every(7.6, EFFECT_LIMIT, 3.1, ({ burst }) => burst({ bus: 'tv', filter: 'bandpass', from: 640, to: 420, q: 1.4, attack: 0.5, seconds: 1.4, gain: 0.3 })),
   ],
   // 写真の人物が、小さく鳴く
-  humanPhoto: every(3.4, 17, 4.6, (graph, i) => mew(graph, { bus: 'tv', gain: 0.07 + i * 0.03, pitch: 176 })),
+  humanPhoto: every(3.4, EFFECT_LIMIT, 4.6, (graph, _, grown) => mew(graph, { bus: 'tv', gain: 0.07 + grown * 0.03, pitch: 176 })),
   // 地鳴りが先に届き、揺れる物が鳴る
-  futureDisaster: every(3, 17, 3.4, ({ tone, burst }, i) => {
-    tone({ bus: 'tv', type: 'sawtooth', from: 176, to: 190, attack: 1.4, seconds: 3, gain: 0.1 + i * 0.03, lowpass: 420 })
+  futureDisaster: every(3, EFFECT_LIMIT, 3.4, ({ tone, burst }, i, grown) => {
+    tone({ bus: 'tv', type: 'sawtooth', from: 176, to: 190, attack: 1.4, seconds: 3, gain: 0.1 + grown * 0.03, lowpass: 420 })
     for (let k = 0; k < 7; k++) {
-      burst({ bus: 'tv', filter: 'bandpass', from: 2300 + random01(i * 9 + k) * 1500, q: 9, attack: 0.001, seconds: 0.04, gain: 0.12 + i * 0.05, delay: 1 + k * 0.13 })
+      burst({ bus: 'tv', filter: 'bandpass', from: 2300 + random01(i * 9 + k) * 1500, q: 9, attack: 0.001, seconds: 0.04, gain: 0.12 + grown * 0.05, delay: 1 + k * 0.13 })
     }
   }),
   // 誰もいない通りに、人の声だけが増えていく
-  impossibleStat: every(1, 17, 0.42, ({ burst }, i) => {
-    const voices = 1 + Math.floor(i / 9)
+  impossibleStat: every(1, EFFECT_LIMIT, 0.42, ({ burst }, i, grown) => {
+    const voices = 1 + Math.floor(grown / 9)
     for (let k = 0; k < voices; k++) {
       const [low] = VOWELS[Math.floor(random01(i * 5 + k) * VOWELS.length)]
       burst({ bus: 'tv', filter: 'bandpass', from: low, to: low * 0.86, q: 7, attack: 0.08, seconds: 0.3, gain: 0.28, delay: random01(i + k * 3) * 0.3 })
     }
   }),
-  endlessBroadcast: every(1.6, 17, 0.95, ({ tone }, i) => {
-    const from = LULLABY[i % LULLABY.length] * (1 - i * 0.006)
+  endlessBroadcast: every(1.6, EFFECT_LIMIT, 0.95, ({ tone }, i, grown) => {
+    const from = LULLABY[i % LULLABY.length] * (1 - grown * 0.006)
     tone({ bus: 'tv', type: 'triangle', from, seconds: 1.5, gain: 0.09 })
     tone({ bus: 'tv', from: from * 3.01, seconds: 0.5, gain: 0.025 })
   }),
-  // 閃光の後、遅れて届く爆風と長い轟き
+  // 立ち上る雲の下から、長い轟きが届き続ける
   mushroomCloud: [
-    { at: ANOMALY_TIMING.blastDelay, play: ({ tone }) => tone({ bus: 'tv', from: 3100, to: 2700, seconds: 1.4, gain: 0.12 }) },
-    {
-      at: ANOMALY_TIMING.blastDelay + 1.1,
-      play({ tone, burst }) {
-        burst({ bus: 'tv', filter: 'lowpass', from: 3200, to: 260, attack: 0.02, seconds: 4, gain: 1 })
-        burst({ bus: 'tv', filter: 'bandpass', from: 340, to: 210, q: 0.6, attack: 1.2, seconds: 12, gain: 0.9 })
-        tone({ bus: 'tv', type: 'sawtooth', from: 210, to: 172, attack: 0.03, seconds: 3, gain: 0.4, lowpass: 600 })
-      },
-    },
+    { at: startOf('mushroomCloud'), play: ({ burst }) => burst({ bus: 'tv', filter: 'lowpass', from: 1400, to: 260, attack: 0.3, seconds: 4, gain: 0.8 }) },
+    ...every(startOf('mushroomCloud'), EFFECT_LIMIT, 7, ({ tone, burst }) => {
+      burst({ bus: 'tv', filter: 'bandpass', from: 340, to: 210, q: 0.6, attack: 1.2, seconds: 9, gain: 0.8 })
+      tone({ bus: 'tv', type: 'sawtooth', from: 190, to: 172, attack: 1, seconds: 7, gain: 0.25, lowpass: 600 })
+    }),
   ],
   // 落ちるほど低く、大きくなる唸り
   meteor: [
     {
-      at: 0.4,
+      at: startOf('meteor'),
       play({ tone, burst }) {
-        const seconds = ANOMALY_TIMING.meteorSeconds - 0.4
+        const seconds = ANOMALY_TIMING.meteorSeconds - startOf('meteor')
         burst({ bus: 'tv', filter: 'bandpass', from: 700, to: 260, q: 0.6, attack: seconds * 0.96, seconds, gain: 1 })
         tone({ bus: 'tv', from: 1500, to: 240, attack: seconds * 0.8, seconds, gain: 0.12 })
         tone({ bus: 'tv', type: 'sawtooth', from: 176, to: 214, attack: seconds * 0.95, seconds, gain: 0.22, lowpass: 500 })
       },
     },
-    { at: ANOMALY_TIMING.meteorSeconds, play: ({ burst }) => burst({ bus: 'tv', filter: 'lowpass', from: 4200, to: 200, attack: 0.01, seconds: 3, gain: 1 }) },
   ],
   // 水の中から窓を叩く鈍い音。やがて、濡れた掌がレンズを打ち、滑る
   handprints: [
@@ -1292,7 +1292,7 @@ const RELAY_CUES: Partial<Record<TvEffect, readonly RelayCue[]>> = {
         tone({ bus: 'tv', type: 'sawtooth', from: 720, to: 540, attack: 0.3, seconds: 0.9, gain: 0.08, delay: 0.5, lowpass: 2400 })
       },
     })),
-    ...every(6, 17, 1.9, ({ tone }, i) => tone({ bus: 'tv', from: 900 + random01(i) * 500, to: 520, seconds: 0.07, gain: 0.25 })),
+    ...every(6, EFFECT_LIMIT, 1.9, ({ tone }, i) => tone({ bus: 'tv', from: 900 + random01(i) * 500, to: 520, seconds: 0.07, gain: 0.25 })),
   ],
   // 撮影者の足音と息。自室の TV の音まで拾ってハウリングする
   ownRoom: [
@@ -1300,17 +1300,17 @@ const RELAY_CUES: Partial<Record<TvEffect, readonly RelayCue[]>> = {
       burst({ bus: 'tv', filter: 'bandpass', from: 1500 + (i % 2) * 300, to: 700, seconds: 0.13, gain: 0.5 })
       tone({ bus: 'tv', from: 230, to: 175, seconds: 0.1, gain: 0.35 })
     }),
-    ...every(6.4, 17, 2.7, ({ burst }) => {
+    ...every(6.4, EFFECT_LIMIT, 2.7, ({ burst }) => {
       burst({ bus: 'tv', filter: 'bandpass', from: 620, to: 980, q: 1.4, attack: 0.7, seconds: 1, gain: 0.4 })
       burst({ bus: 'tv', filter: 'bandpass', from: 900, to: 480, q: 1.4, attack: 0.3, seconds: 1.3, gain: 0.45, delay: 1.15 })
     }),
-    ...every(5, 17, 4.6, ({ tone }) => tone({ bus: 'tv', from: 1130, to: 1160, attack: 1.6, seconds: 2.2, gain: 0.09 })),
+    ...every(5, EFFECT_LIMIT, 4.6, ({ tone }) => tone({ bus: 'tv', from: 1130, to: 1160, attack: 1.6, seconds: 2.2, gain: 0.09 })),
   ],
   // 水音の底から、泡立つ低い声が混ざる
-  redRiver: every(ANOMALY_TIMING.riverDelay, 17, 1.3, ({ tone, burst }, i) => {
-    tone({ bus: 'tv', type: 'sawtooth', from: 176 + random01(i) * 40, to: 236, attack: 0.9, seconds: 1.2, gain: 0.05 + i * 0.012, lowpass: 520 })
+  redRiver: every(ANOMALY_TIMING.riverDelay, EFFECT_LIMIT, 1.3, ({ tone, burst }, i, grown) => {
+    tone({ bus: 'tv', type: 'sawtooth', from: 176 + random01(i) * 40, to: 236, attack: 0.9, seconds: 1.2, gain: 0.05 + grown * 0.012, lowpass: 520 })
     for (let k = 0; k < 4; k++) tone({ bus: 'tv', from: 240 + random01(i * 9 + k) * 260, to: 620, seconds: 0.09, gain: 0.2, delay: random01(i * 5 + k) * 1.1 })
-    burst({ bus: 'tv', filter: 'bandpass', from: 380, to: 820, attack: 1, seconds: 1.25, gain: 0.08 + i * 0.035 })
+    burst({ bus: 'tv', filter: 'bandpass', from: 380, to: 820, attack: 1, seconds: 1.25, gain: 0.08 + grown * 0.035 })
   }),
   // 雑踏のざわめきと足音。止まった瞬間に、現場の音もすべて消える
   frozenCrowd: [
@@ -1325,7 +1325,7 @@ const RELAY_CUES: Partial<Record<TvEffect, readonly RelayCue[]>> = {
     ),
   ],
   // 真冬の深夜に、蝉が鳴いている
-  midnightSun: every(0.6, 17.8, 1.5, ({ burst }, i) => {
+  midnightSun: every(0.6, EFFECT_LIMIT, 1.5, ({ burst }, i) => {
     for (let k = 0; k < 15; k++) {
       burst({ bus: 'tv', filter: 'bandpass', from: 4300 + (i % 3) * 160, q: 9, attack: 0.03, seconds: 0.085, gain: 0.5 * (0.5 + 0.5 * Math.sin((k / 15) * Math.PI)), delay: k * 0.1 })
     }
@@ -2503,12 +2503,12 @@ export function createSoundManager(): SoundManager {
     if (airing) alerted = alert !== null
 
     // スタジオだけが映っている間は、現場の空気の音を切る
-    if (frame.interlude || frame.commentary || cutAt(frame.news, frame.slotSeconds, frame.presented, frame.pageSeconds).studio) {
+    if (frame.interlude || frame.commentary || frame.cut.studio) {
       glide(g, g.field.gain, 0, 0.05)
       return
     }
     // 貼りつく音は、捜索の映像に替わるたびに鳴る。異変の経過ではなく、カットの経過に合わせる
-    const cut = cutAt(frame.news, frame.slotSeconds, frame.presented, frame.pageSeconds)
+    const { cut } = frame
     const cling = onAir && effects.video === 'clingingGod' && cut.camera === 0 && cut.insert === null ? clingSeconds(cut, effectSeconds) : -9
     const { bell } = ANOMALY_TIMING.cling
     if (airing && cling >= 0 && cling < 0.5 && clingBefore < 0) playCling(g)
@@ -2830,7 +2830,7 @@ export function createSoundManager(): SoundManager {
     update(elapsedSeconds, state, atmosphere, frame) {
       if (!graph || graph.context.state !== 'running') return
       const time = Math.max(elapsedSeconds, 0)
-      updateRelay(graph, frame, state.phase === 'airing' || state.phase === 'resolved')
+      updateRelay(graph, frame, state.phase === 'airing' || state.phase === 'checking' || state.phase === 'resolved')
       updateTv(graph, time, atmosphere, frame)
       updateIntrusion(graph, time, state, frame)
       const urgentSeconds = !frame.interlude && !frame.commentary && frame.urgent && frame.signal === 'on' ? frame.slotSeconds : 0
@@ -2877,6 +2877,10 @@ export function createSoundManager(): SoundManager {
           // 遠い鐘のような一打ち
           tone({ from: 65, to: 49, seconds: 2.6, gain: 0.5 })
           tone({ type: 'triangle', from: 196, to: 194, attack: 0.02, seconds: 2.2, gain: 0.09, lowpass: 700 })
+          break
+        case 'checking':
+          // 合っていても間違っていても同じ音。答えを先に知らせない
+          for (const delay of [0, 0.16]) tone({ type: 'triangle', from: 660, attack: 0.004, seconds: 0.12, gain: 0.12, delay })
           break
         case 'correct':
           burst({ filter: 'bandpass', from: 3800, to: 500, seconds: 0.35, gain: 0.3 })

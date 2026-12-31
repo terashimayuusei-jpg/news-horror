@@ -158,9 +158,9 @@ export interface Anomaly {
   target: RegionId
   /** 小物の異変。領域全体ではなく、その小物の上をクリックしたときだけ正解にする（範囲は fieldScenes.ts の props） */
   prop?: true
-  /** 途中で現れず、現場が初めて映る時から枠の終わりまで続く異変。同じ枠では、必ず最初の異変になる */
-  wholeSlot?: true
-  /** 途中では現れず、映像がこのカメラに切り替わった瞬間に現れる異変（cuts のあるニュースだけ） */
+  /** 同じ枠では、必ず最初の異変にする。どのカメラから見ても、初めから起きていないと成り立たない異変 */
+  leadOnly?: true
+  /** 現場が初めて映る時からではなく、映像がこのカメラに切り替わった瞬間に現れる異変（cuts のあるニュースだけ） */
   onCut?: CameraIndex
   /** 専用の描画と音。文面だけで成立する異変は null。 */
   effect: TvEffect | null
@@ -1501,7 +1501,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     difficulty: 'medium',
     target: 'video',
     prop: true,
-    wholeSlot: true,
+    leadOnly: true,
     effect: 'emptyWindow',
     fits: at('siege'),
     outcome: {

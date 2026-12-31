@@ -1,5 +1,6 @@
 // 異変を実際にクリックし、放置もして、判定・図鑑の記録・エラーを確かめる。使い方:
 //   node tools/verify/click.mjs ANM-69,ANM-70
+//   node tools/verify/click.mjs ANM-69,ANM-70 only   … 放置は流さず、クリックだけを確かめる
 import { openGame } from './game.mjs'
 
 const ids = process.argv[2]?.split(',') ?? []
@@ -27,16 +28,16 @@ try {
     const { on, share } = await game.run('aim')
     const before = await game.run('tally')
     await game.click(...on)
-    await game.run('wait', 1.6)
     let after = await game.run('tally', id)
+    const { checking } = after
     // 写真の変換は別のスレッドで進み、まれに数秒かかる
     for (let i = 0; i < 9 && !after.photo; i++) {
       await game.run('wait', 0.4)
       after = await game.run('tally', id)
     }
-    console.log(id, `範囲 ${(share * 100).toFixed(1)}%`, miss ? check('外は誤指摘', miss.mistakes === 1) : '外の点なし', check('上は正解', after.corrects === before.corrects + 1), check('図鑑の写真', after.photo))
+    console.log(id, `範囲 ${(share * 100).toFixed(1)}%`, miss ? check('外は誤指摘', miss.mistakes === 1) : '外の点なし', check('確認中', checking && (miss?.checking ?? true)), check('上は正解', after.corrects === before.corrects + 1), check('図鑑の写真', after.photo))
   }
-  for (const id of ids) console.log(id, '放置 →', await game.run('leave', id))
+  if (process.argv[3] !== 'only') for (const id of ids) console.log(id, '放置 →', await game.run('leave', id))
   console.log(check('エラーなし', game.errors() === 0))
 } finally {
   await game.close()

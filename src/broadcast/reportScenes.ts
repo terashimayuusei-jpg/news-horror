@@ -1277,7 +1277,8 @@ export function createSkewerBar(library: SurfaceLibrary): FieldScene {
       fingerBounds.copy(cut.camera === 1 ? close : wide)
 
       const changed = effect === 'fingerSkewers'
-      const turned = changed ? Math.min(1 + Math.floor(effectSeconds / ANOMALY_TIMING.fingerEvery), batches.length) : 0
+      // 目の前では替わらない。いまの映像に切り替わった時までに替わった分だけを見せる
+      const turned = changed ? Math.min(1 + Math.floor(Math.max(effectSeconds - cut.seconds, 0) / ANOMALY_TIMING.fingerEvery), batches.length) : 0
       for (const [i, batch] of batches.entries()) batch.visible = i >= turned
       fingers.object.visible = changed
       refreshShadows(`${interview}/${turned}`)
@@ -2375,7 +2376,7 @@ export function createOldTunnelScene(library: SurfaceLibrary): FieldScene {
       refreshShadows(`${cut.camera}`)
       const warned = effect === 'stopSign'
       sign.setCorrupted(warned)
-      sign.setWatched(warned && effectSeconds > ANOMALY_TIMING.signWatched)
+      sign.setWatched(warned && effectSeconds - cut.seconds > ANOMALY_TIMING.signWatched)
       // 立ち止まっては、また近づく
       const walked = Math.min(effectSeconds / ANOMALY_TIMING.strangerSeconds, 1)
       mirror.setCorrupted(effect === 'mirrorStranger')

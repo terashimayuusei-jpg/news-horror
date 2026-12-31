@@ -229,7 +229,7 @@ function createResidential(library: SurfaceLibrary, createZombie: ZombieFactory)
       near.setLevel(0.94 + 0.06 * flicker(time, 4))
       // 描画の準備を済ませておくため、いない間も消さずに地面の下へ置く
       const t = clamp01(effectSeconds / ANOMALY_TIMING.zombieApproachSeconds)
-      const walk = effectSeconds * 1.5
+      const walk = effectSeconds * 0.9
       const lurch = Math.sin(walk * 2) * 0.05
       zombie.object.position.set(-3.38 + t * 2.05, visible ? 0 : -50, -5.3 + t * 3.1 + lurch)
       zombie.object.rotation.y = 0.42

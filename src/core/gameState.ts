@@ -1,7 +1,7 @@
 import { ANOMALIES, type Anomaly, FINALE_OUTCOME, type Outcome } from '../anomaly/anomalies.ts'
 import { ageDamage, applyOutcome, type Damage, type Ending, hasOmen, TIMELINE } from '../anomaly/escalation.ts'
-import { INTERLUDE } from '../broadcast/broadcastConfig.ts'
-import { type CameraIndex, cutAt, leadSecondsOf, relaySecondsOf } from '../broadcast/kit.ts'
+import { HEAD_START, INTERLUDE } from '../broadcast/broadcastConfig.ts'
+import { type CameraIndex, type Cut, cutAt, leadSecondsOf, relaySecondsOf } from '../broadcast/kit.ts'
 import { COMMENTARIES, type CommentaryContent } from '../broadcast/commentary.ts'
 import { BLUE_SCREENS, type BlueScreen, BULLETINS, type BulletinLines, FINALE, RETRACTION } from '../broadcast/interruptions.ts'
 import { type InsertId, LIGHT_NEWS, NEWS, type NewsContent, pageCount } from '../broadcast/newsFeed.ts'
@@ -32,20 +32,11 @@ export const GAME = {
   normalSlots: [1, 2],
   /**
    * 異変のある枠で、異変が最大1回・2回・3回現れる比率。同時には出さず、指摘された後に次が現れる。
-   * 残り時間が足りなければ、次は現れないまま終わる
+   * 2つ目からは、まだ正常な姿を見せていない文か映像にだけ現れる。残っていなければ、現れないまま終わる
    */
   anomalyCountWeights: [5, 3, 2],
-  /**
-   * 異変が枠の始まりから出ている確率。それ以外は放送の途中で現れる。
-   * 映像の異変は、スタジオと専用の絵から中継へ切り替わった時点を始まりとする。本文の異変は、どの文にも均等に現れる
-   */
-  appearAtStartChance: 0.25,
   /** 指摘してから次の異変が現れるまで（最短・最長） */
   reappearSeconds: [2.5, 8],
-  /** 異変が現れてから枠が終わるまでに、最低限残す秒数。本文の異変には使わない（1文が流れる間だけ現れる） */
-  anomalyMinSeconds: 10,
-  /** 異変を指摘できる最長の秒数。過ぎると枠の途中でも放置になる（ANOMALY_TIMING はこの長さに合わせてある） */
-  anomalyMaxSeconds: 18,
   /** 1日の中の順番。1に近いほど難易度順に並び、大きいほど入り混じる */
   difficultySpread: 1.6,
   /** 日ごとの選び方。小さいほど、一日目は易しいもの、三日目は難しいものだけになる */
@@ -64,6 +55,8 @@ export const GAME = {
   blueScreenMargin: 4,
   /** 三日目の最後の緊急ニュースで、1文を出しておく秒数。終わり際に差し込み映像が挟まらない長さにする */
   finalePageSeconds: 7.7,
+  /** 指摘してから、正誤が分かるまで。合っていても間違っていても同じ長さで、その間は枠の進行も放置の判定も止まる */
+  checkingSeconds: 4.6,
   /** 正解後、ノイズが収まって正しいニュースに戻るまで */
   resolvedSeconds: 1.2,
   /** 枠の終わり際に指摘しても、正しいニュースを見せておく最低限の秒数（正解の瞬間から） */
@@ -80,8 +73,6 @@ export const GAME = {
   insertGraceSeconds: 0.5,
   /** スタジオの全画面から中継へ切り替わった直後、直前まで大きく映っていたキャスターの位置の指摘も認める秒数 */
   leadGraceSeconds: 0.5,
-  /** 連打による二重カウントを防ぐ間隔 */
-  mistakeCooldownSeconds: 0.5,
   /** true にすると TV 以外（壁や家具）のクリックも誤指摘に数える */
   countOutsideClicks: false,
 } as const
@@ -131,7 +122,8 @@ export type Slot = ScriptSlot | InterludeSlot
 export const isScripted = (slot: Slot): slot is ScriptSlot => slot.kind === 'news' || slot.kind === 'commentary'
 
 /**
- * title: 開始前 / airing: 放送中 / resolved: 正解直後（収まると同じ枠の airing に戻る） / missed: 異変の放置直後
+ * title: 開始前 / airing: 放送中 / checking: 指摘した直後の「確認中」。正誤はまだ分からない
+ * resolved: 正解直後（収まると同じ枠の airing に戻る） / missed: 異変の放置直後
  * blue: 突然の青い画面。指摘はできず、時間が経つと同じ枠の airing に戻る
  * daybreak: 「○日目」の表示。放送はまだ始まらない / finished: 1日の全枠を生存し就寝待ち
  * sleeping: 就寝演出。終わると翌日の daybreak か、最後の日なら cleared / cleared: クリア結果
@@ -141,6 +133,7 @@ export type Phase =
   | 'title'
   | 'daybreak'
   | 'airing'
+  | 'checking'
   | 'resolved'
   | 'missed'
   | 'blue'
@@ -154,6 +147,7 @@ export type Phase =
 export type GameEvent =
   | 'reset'
   | 'daybreak'
+  | 'checking'
   | 'correct'
   | 'mistake'
   | 'world'
@@ -188,6 +182,12 @@ export interface GameState {
   solvedAt: number
   /** 次の異変が現れる時点の slotSeconds。もう現れないときは Infinity */
   appearAt: number
+  /** いまの異変の演出を進める秒数。HEAD_START から始まり、「確認中」の間も進む。異変がなければ 0 */
+  effectSeconds: number
+  /** 現在の枠で「確認中」に入った時点の slotSeconds と、止まっていた秒数 */
+  holds: readonly { at: number; seconds: number }[]
+  /** 「確認中」の指摘。押した時点で決まっていて、確認が終わるまで画面には出さない。found が null なら誤指摘 */
+  pending: { found: Anomaly | null; inPicture: boolean } | null
   /** 現在の枠の青い画面を、もう映したか */
   blueShown: boolean
   /** その日の番組が始まってからの秒数 */
@@ -268,8 +268,17 @@ function shuffle<T>(items: readonly T[]): T[] {
 
 const DIFFICULTY_RANK: Readonly<Record<Anomaly['difficulty'], number>> = { easy: 0, medium: 1, hard: 2 }
 
-/** 映像と写真の異変。中継に切り替わるまで現れない */
-const needsRelay = ({ target }: Anomaly): boolean => target === 'video' || target === 'photo'
+/** 指定した時点（slotSeconds）から後に、「確認中」で止まっていた秒数。止まっている間も、映像は動き続ける */
+const heldSince = ({ holds }: Readonly<GameState>, from: number): number => holds.reduce((sum, { at, seconds }) => sum + (at >= from ? seconds : 0), 0)
+
+/** いま流れている枠の始まりからの、映像の秒数。枠の進行と違い、「確認中」の間も進む */
+export const footageSeconds = (state: Readonly<GameState>): number => state.slotSeconds + heldSince(state, 0)
+
+/** いま放送に出ているカット。経過秒には「確認中」の間も入るので、カメラも、その中の動きも止まらない */
+export function currentCut(state: Readonly<GameState>, { content, presented, pageSeconds }: Pick<NewsSlot, 'content' | 'presented' | 'pageSeconds'>): Cut {
+  const cut = cutAt(content, state.slotSeconds, presented, pageSeconds)
+  return { ...cut, seconds: cut.seconds + heldSince(state, state.slotSeconds - cut.seconds) }
+}
 
 const isBodyAnomaly = (anomaly: Anomaly | null | undefined): boolean => anomaly?.target === 'body'
 
@@ -295,6 +304,7 @@ function pickWeighted(weights: readonly number[]): number {
 
 /**
  * leads の先頭に近い異変を主役に、contents の先頭に近いものから合うニュースや解説を選び、fillers から後に続く異変を足して1枠を組む。
+ * 後に続くのは、本文と映像の異変だけ。見出しやキャスターは、正常な姿がもう画面に出ているため
  * presented が false（キャスターの出ないニュース）なら、キャスターの異変は選ばない。
  * 同じ枠では、対象の領域が同じ異変と、2つ目の致命的な異変は選ばない。合う異変が足りなければ count より少なくなる。
  */
@@ -315,7 +325,7 @@ function pickAnomalySlot(
       const clash = anomalies.some(
         ({ target, outcome }) => target === next.target || (outcome.kind === 'player_fatal' && next.outcome.kind === 'player_fatal'),
       )
-      if (!clash && !next.wholeSlot && next.fits(content)) anomalies.push(next)
+      if (!clash && (next.target === 'body' || next.target === 'video') && !next.leadOnly && next.fits(content)) anomalies.push(next)
     }
     return createSlot(content, anomalies, presented)
   }
@@ -442,12 +452,13 @@ const createFinale = (): NewsSlot => {
   return { kind: 'news', content: FINALE, presented: false, seconds: pageCount(FINALE) * pageSeconds, pageSeconds, anomalies: [], finale: true }
 }
 
-/** オープニングで始まり、途中に解説とアイキャッチを挟み、エンディングで終わる、1日の進行表。最後の日だけ、その後に緊急ニュースが割り込む。 */
+/** オープニングで始まり、ニュースの前ごとに「続いてのニュースです」と言い、途中に解説とアイキャッチを挟み、エンディングで終わる、1日の進行表。最後の日だけ、その後に緊急ニュースが割り込む。 */
 function createProgram(day: number, aired: readonly string[]): Slot[] {
   const slots = addInterruptions(day, aired, createNewsSlots(day, aired))
   const commentary = createCommentarySlot([...aired, ...idsOf(slots)])
   const isBreak = (count: number): boolean => GAME.eyecatchAfter.some((after) => after === count)
   const body = slots.flatMap((slot, i): Slot[] => [
+    ...(i > 0 ? [createInterlude('link')] : []),
     slot,
     ...(i + 1 === GAME.commentaryAfter ? [commentary] : []),
     ...(isBreak(i + 1) ? [createInterlude('eyecatch', slots.slice(i + 1).flatMap((next) => (next.kind === 'news' ? [next.content] : [])))] : []),
@@ -480,6 +491,9 @@ function createState(day = 0, checkpoint: Checkpoint = NEW_GAME): GameState {
     solvedCount: 0,
     solvedAt: 0,
     appearAt: Infinity,
+    effectSeconds: 0,
+    holds: [],
+    pending: null,
     blueShown: false,
     broadcastSeconds: 0,
     slotIndex: 0,
@@ -546,30 +560,28 @@ export function createGame({ onEvent, onFound, log, isReady }: GameOptions): Gam
     state.phaseSeconds = 0
   }
 
-  /** 最初の異変が現れる時刻。気づくだけの時間が残る範囲で、枠全体に散らばらせる。 */
+  /** まだ一度も映っていないカメラに切り替わる時刻。正常な姿を見せていないので、後から異変を出せる。 */
+  const unseenCuts = ({ content, pageSeconds }: ScriptSlot): number[] =>
+    'cuts' in content && content.cuts ? content.cuts.flatMap((shot, index, cuts) => (shot !== 'insert' && !cuts.slice(0, index).includes(shot) ? [index * pageSeconds] : [])) : []
+
+  /** 最初の異変が現れる時刻。正常な姿が目の前で替わらないよう、その領域が初めて映る瞬間に合わせる。 */
   const firstAppearance = (slot: ScriptSlot): number => {
-    const { seconds, anomalies: [first] } = slot
+    const { anomalies: [first] } = slot
     if (!first) return Infinity
     if (slot.kind === 'news' && slot.bulletin) return slot.bulletin.at
     if (isBodyAnomaly(first)) return shuffle(bodyAppearances(slot, first))[0]
     if (first.onCut !== undefined) return shuffle(cutAppearances(slot, first.onCut))[0] ?? Infinity
-    const start = needsRelay(first) ? relayStartOf(slot) : 0
-    if (first.wholeSlot) return start
-    const latest = seconds - GAME.anomalyMinSeconds
-    if (latest <= start + 1 || Math.random() < GAME.appearAtStartChance) return start
-    return randomIn([start + 1, latest])
+    // 写真の札は、スタジオの間だけ出ていない
+    return first.target === 'video' ? relayStartOf(slot) : first.target === 'photo' ? leadOf(slot) : 0
   }
 
-  /** 指摘された後、次の異変が現れる時刻。気づくだけの時間や文が残らないなら、もう現れない。 */
+  /** 指摘された後、次の異変が現れる時刻。まだ流れていない文か、まだ映っていない映像が残っていないなら、もう現れない。 */
   const nextAppearance = (slot: ScriptSlot): number => {
-    const { seconds, anomalies } = slot
-    const next = anomalies[state.solvedCount]
+    const next = slot.anomalies[state.solvedCount]
     if (!next) return Infinity
     const soonest = state.slotSeconds + randomIn(GAME.reappearSeconds)
-    const at = needsRelay(next) ? Math.max(soonest, relayStartOf(slot)) : soonest
-    if (isBodyAnomaly(next)) return bodyAppearances(slot, next).find((start) => start >= at) ?? Infinity
-    if (next.onCut !== undefined) return cutAppearances(slot, next.onCut).find((start) => start >= at) ?? Infinity
-    return at + GAME.anomalyMinSeconds <= seconds ? at : Infinity
+    const moments = isBodyAnomaly(next) ? bodyAppearances(slot, next) : next.onCut !== undefined ? cutAppearances(slot, next.onCut) : unseenCuts(slot)
+    return moments.find((start) => start >= soonest) ?? Infinity
   }
 
   /** 現在の枠を頭から放送する。 */
@@ -577,6 +589,7 @@ export function createGame({ onEvent, onFound, log, isReady }: GameOptions): Gam
     state.slotSeconds = 0
     state.solvedCount = 0
     state.solvedAt = 0
+    state.holds = []
     state.blueShown = false
     const slot = current()
     state.appearAt = isScripted(slot) ? firstAppearance(slot) : Infinity
@@ -672,9 +685,35 @@ export function createGame({ onEvent, onFound, log, isReady }: GameOptions): Gam
     onEvent(outcome.kind === 'world' ? 'world' : 'erode')
   }
 
+  /** 「確認中」を終えて、正誤を出す。 */
+  const judge = (): void => {
+    const slot = current()
+    const { pending } = state
+    state.pending = null
+    if (!pending || !isScripted(slot)) return
+    const { found, inPicture } = pending
+    if (found) {
+      log(`正解: ${found.id} (${found.target})`)
+      state.corrects++
+      state.solvedCount++
+      state.solvedAt = state.slotSeconds
+      state.appearAt = nextAppearance(slot)
+      enter('resolved')
+      onEvent('correct')
+      onFound(found.id, inPicture)
+      return
+    }
+    state.mistakes++
+    state.sinceMistake = 0
+    log(`誤指摘 ${state.mistakes}/${GAME.maxMistakes}: ${slot.content.id}`)
+    enter('airing')
+    if (state.mistakes >= GAME.maxMistakes) die('mistakes')
+    else onEvent('mistake')
+  }
+
   const ensureOnAir = (): void => {
     const { phase } = state
-    if (phase === 'airing' || phase === 'resolved' || phase === 'missed' || phase === 'blue') return
+    if (phase === 'airing' || phase === 'checking' || phase === 'resolved' || phase === 'missed' || phase === 'blue') return
     if (phase !== 'daybreak') reset()
     airSlot()
   }
@@ -754,10 +793,13 @@ export function createGame({ onEvent, onFound, log, isReady }: GameOptions): Gam
       if (state.phase === 'daybreak' && !isReady()) state.phaseSeconds = Math.min(state.phaseSeconds, TIMELINE.daybreak.appear)
       ageDamage(state.damage, deltaSeconds)
       const { phase, phaseSeconds } = state
-      if (phase === 'airing' || phase === 'resolved' || phase === 'missed' || phase === 'blue' || phase === 'dying') {
+      if (phase === 'airing' || phase === 'checking' || phase === 'resolved' || phase === 'missed' || phase === 'blue' || phase === 'dying') {
         state.broadcastSeconds += deltaSeconds
       }
       if (phase === 'airing' || phase === 'resolved') state.slotSeconds += deltaSeconds
+      if (phase === 'checking') state.holds = state.holds.map((hold, i) => (i === state.holds.length - 1 ? { ...hold, seconds: hold.seconds + deltaSeconds } : hold))
+      const shown = activeAnomaly()
+      state.effectSeconds = shown ? (shown.effect ? (HEAD_START[shown.effect] ?? 0) : 0) + state.slotSeconds - state.appearAt + heldSince(state, state.appearAt) : 0
       if (phase === 'airing') {
         const slot = current()
         const { seconds } = slot
@@ -770,13 +812,17 @@ export function createGame({ onEvent, onFound, log, isReady }: GameOptions): Gam
         }
         const { solvedCount, solvedAt, appearAt } = state
         const anomaly = activeAnomaly()
-        const end = anomaly && !anomaly.wholeSlot && isScripted(slot)
-          ? Math.min(seconds, appearAt + (isBodyAnomaly(anomaly) ? slot.pageSeconds : anomaly.target === 'bulletin' ? GAME.bulletinSeconds : GAME.anomalyMaxSeconds))
+        // 本文の異変は、その文が流れ去ると放置になる。速報は、消えると放置になる。ほかは、枠の終わりまで指摘できる
+        const end = isBodyAnomaly(anomaly) && isScripted(slot)
+          ? Math.min(seconds, appearAt + slot.pageSeconds)
+          : anomaly?.target === 'bulletin'
+            ? Math.min(seconds, appearAt + GAME.bulletinSeconds)
           : !anomaly && solvedCount > 0
             ? Math.max(seconds, solvedAt + GAME.restoredMinSeconds)
             : seconds
         if (state.slotSeconds >= end) endAiring()
-      } else if (phase === 'resolved' && phaseSeconds >= GAME.resolvedSeconds) enter('airing')
+      } else if (phase === 'checking' && phaseSeconds >= GAME.checkingSeconds) judge()
+      else if (phase === 'resolved' && phaseSeconds >= GAME.resolvedSeconds) enter('airing')
       else if (phase === 'missed' && phaseSeconds >= GAME.missedSeconds) nextSlot()
       else if (phase === 'blue' && phaseSeconds >= TIMELINE.blueScreen.end) enter('airing')
       else if (phase === 'dying' && state.ending && phaseSeconds >= TIMELINE[state.ending].end) {
@@ -793,7 +839,6 @@ export function createGame({ onEvent, onFound, log, isReady }: GameOptions): Gam
       if (state.phase !== 'airing') return
       const slot = current()
       if (!isScripted(slot)) return
-      const { content } = slot
       // 緊急ニュースは、画面のどこを押しても放送が終わる
       if (slot.kind === 'news' && slot.finale) {
         if (region !== null) finish()
@@ -811,30 +856,21 @@ export function createGame({ onEvent, onFound, log, isReady }: GameOptions): Gam
       const hit = found && (region === found.target || (found.target === 'anchor' && region === 'video' && justAfterLead))
       // 映像と字幕だけの画面では、小物が見出しや字幕に重なるため、小物の上なら領域を問わない
       const propUnderText = found?.prop && onProp && slot.kind === 'news' && !slot.presented
-      if (propUnderText || (hit && (!found.prop || onProp))) {
-        log(`正解: ${found.id} (${found.target})`)
-        state.corrects++
-        state.solvedCount++
-        state.solvedAt = state.slotSeconds
-        state.appearAt = nextAppearance(slot)
-        enter('resolved')
-        onEvent('correct')
-        const cutAway = found.target === 'video' ? cut !== null && cut.insert !== null : found.target === 'anchor' && region === 'video'
-        onFound(found.id, !cutAway)
-        return
+      const right = propUnderText || (hit && (!found.prop || onProp)) ? found : null
+      if (!right) {
+        if (region === null && !GAME.countOutsideClicks) return
+        // 遠方被害の続報は異変と紛らわしいため、クリックしても誤指摘に数えない
+        if (presented && state.damage.scars.length > 0 && point && containsPoint(TICKER_RECT, point)) return
+        // 同じ顔のリポーターも、すでに起きた被害の爪痕として数えない
+        const relaying = slot.kind === 'news' && !offAir && cut !== null && !cut.studio && slot.content.caption.kind === 'live'
+        if (relaying && hasOmen(state.damage, 'double') && point && containsPoint(presented ? REPORTER_RECT : FOOTAGE_REPORTER_RECT, point)) return
       }
-      if (region === null && !GAME.countOutsideClicks) return
-      // 遠方被害の続報は異変と紛らわしいため、クリックしても誤指摘に数えない
-      if (presented && state.damage.scars.length > 0 && point && containsPoint(TICKER_RECT, point)) return
-      // 同じ顔のリポーターも、すでに起きた被害の爪痕として数えない
-      const relaying = slot.kind === 'news' && !offAir && cut !== null && !cut.studio && slot.content.caption.kind === 'live'
-      if (relaying && hasOmen(state.damage, 'double') && point && containsPoint(presented ? REPORTER_RECT : FOOTAGE_REPORTER_RECT, point)) return
-      if (state.sinceMistake < GAME.mistakeCooldownSeconds) return
-      state.mistakes++
-      state.sinceMistake = 0
-      log(`誤指摘 ${state.mistakes}/${GAME.maxMistakes}: ${content.id} (${region ?? 'none'})`)
-      if (state.mistakes >= GAME.maxMistakes) die('mistakes')
-      else onEvent('mistake')
+      const cutAway = right?.target === 'video' ? cut !== null && cut.insert !== null : right?.target === 'anchor' && region === 'video'
+      state.pending = { found: right, inPicture: !cutAway }
+      state.holds = [...state.holds, { at: state.slotSeconds, seconds: 0 }]
+      log(`確認中: ${slot.content.id} (${region ?? 'none'})`)
+      enter('checking')
+      onEvent('checking')
     },
     toTitle() {
       reset()
@@ -864,7 +900,7 @@ export function createGame({ onEvent, onFound, log, isReady }: GameOptions): Gam
     },
     debugMiss(id) {
       debugPlay(id)
-      state.slotSeconds = state.appearAt + GAME.anomalyMaxSeconds
+      state.slotSeconds = Math.max(state.appearAt, current().seconds)
       endAiring()
     },
     debugDay(day) {

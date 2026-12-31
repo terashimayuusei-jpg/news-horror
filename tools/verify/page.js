@@ -23,7 +23,7 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
   // ---- 決めた場面を1枚ずつ描く ----
   const newsSlot = (content, anomaly = null, presented = false) => ({ kind: 'news', content, presented, seconds: 60, pageSeconds: PAGE_SECONDS, anomalies: anomaly ? [anomaly] : [] })
   const viewOf = (slot, seconds, anomaly = null, effect = 0, change = {}, page = 0) => ({
-    state: { ...game.state, phase: 'airing', phaseSeconds: seconds, slotSeconds: seconds, solvedCount: 0, appearAt: anomaly ? seconds - effect : Infinity, broadcastSeconds: seconds, program: [slot], slotIndex: 0, damage: { scars: [], haunts: [] }, ending: null, ...change },
+    state: { ...game.state, phase: 'airing', phaseSeconds: seconds, slotSeconds: seconds, solvedCount: 0, appearAt: anomaly ? seconds - effect : Infinity, effectSeconds: effect, holds: [], broadcastSeconds: seconds, program: [slot], slotIndex: 0, damage: { scars: [], haunts: [] }, ending: null, ...change },
     current: () => slot,
     activeAnomaly: () => anomaly,
     page: () => page,
@@ -316,10 +316,14 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
       await until(isShown, 25, `${playing.id} が映る`)
       return aim()
     },
+    /** 直前のクリックの結果。「確認中」に入ったかも返し、正誤が出るまで待つ。異変の ID がなければ（誤指摘なら）、ゲームの時計を進めて待ちを省く */
     async tally(id) {
       await wait(0.15)
+      const checking = game.state.phase === 'checking'
+      if (!id) for (let i = 0; i < 80 && game.state.phase === 'checking'; i++) game.update(0.1)
+      await until(() => game.state.phase !== 'checking', 8, '正誤が出る')
       const { corrects, mistakes } = game.state
-      return { corrects, mistakes, photo: id ? Boolean(encyclopedia.photoOf(id)) : false }
+      return { checking, corrects, mistakes, photo: id ? Boolean(encyclopedia.photoOf(id)) : false }
     },
     /** 放置した後の演出を、実際の速さで流す */
     async leave(id) {

@@ -3,6 +3,7 @@
  * 重いときは QUALITY の値を、番組・自室それぞれ上から順に下げる。スマートフォンでは、PHONE_QUALITY の値に差し替える。
  */
 import { PHONE } from '../core/device.ts'
+import type { TvEffect } from './tvCanvas.ts'
 
 const PC_QUALITY = {
   // ---- 番組映像 ----
@@ -84,7 +85,7 @@ export const CAMERA = {
 /** ニュース以外のパートの長さ（秒）。 */
 export const INTERLUDE = {
   /** パート全体の長さ */
-  seconds: { opening: 10, eyecatch: 6.5, ending: 8 },
+  seconds: { opening: 10, link: 2.6, eyecatch: 6.5, ending: 8 },
   /** オープニングの、番組タイトルからスタジオの全景へ替わる時刻と、溶けて替わる長さ */
   openingCardSeconds: 4.5,
   dissolveSeconds: 0.5,
@@ -133,17 +134,17 @@ export const ANOMALY_TIMING = {
   /** ANM-70: 足跡が1つ増える間隔 */
   footstepSeconds: 0.62,
   /** ANM-71: 髪が足元まで伸びきるまでの秒数と、現れたときに既に伸びている割合 */
-  hairSeconds: 12,
+  hairSeconds: 24,
   hairFrom: 0.16,
   /** ANM-73: マネキンが次の1歩を踏み出すまでの間（秒）と、歩幅（m） */
-  mannequinStepEvery: 1.6,
+  mannequinStepEvery: 2.4,
   mannequinStep: 0.22,
   /** ANM-74: 群れが顔の形に集まるまでの秒数と、口が開き始める・開ききる時刻 */
   flockSeconds: 3.2,
   flockOpen: 4.6,
   flockGape: 9,
   /** ANM-75: 抽選器がひとりでに1回まわり、目玉が1つ出るまでの秒数 */
-  drawSeconds: 0.8,
+  drawSeconds: 1.6,
   /** ANM-76: 腕が伸びきるまでの秒数と、手探りをやめて、こちらを指さす時刻 */
   armSeconds: 4,
   armPoint: 8,
@@ -151,9 +152,9 @@ export const ANOMALY_TIMING = {
   pulse: { rate: 1.25, slowing: 0.055, stop: 13.2 },
   /** ANM-78: 空の目が開き始める・開ききる時刻と、辺りを探した後、カメラを見つける時刻 */
   skyEye: { open: 0.4, wide: 3, find: 7 },
-  /** ANM-79: 串の肉が、1組ずつ指に替わる間（秒）と、揃って手招きを始める時刻 */
-  fingerEvery: 1.3,
-  fingerBeckon: 8,
+  /** ANM-79: 串の肉が、1組ずつ指に替わる間（秒。映像が切り替わる間にだけ替わる）と、揃って手招きを始める時刻 */
+  fingerEvery: 3,
+  fingerBeckon: 14,
   /** ANM-80: 窓に字が書かれ始める時刻と、しずくまで垂れきる時刻 */
   fogWriting: { start: 0.4, end: 10 },
   /** ANM-81: 写真の中から骨の手が伸びる・肋骨を掴んで揺さぶる・頭骨がせり上がる・口を開ける時刻 */
@@ -171,13 +172,13 @@ export const ANOMALY_TIMING = {
   /** ANM-87: 窓のひびが空中へ伸びる時刻・破片が抜け始める時刻と抜けきるまでの秒数・奥の目が開く時刻 */
   airCrack: { cracks: [0.3, 1.9, 3.6], fall: 5.6, span: 1.6, eye: 7.6 },
   /** ANM-88: 刺さった針が増えきるまでの秒数 */
-  needleSeconds: 7,
+  needleSeconds: 16,
   /** ANM-90: 1つの映像の中で、歩いていた物が足を止める時刻と、撮っている窓へ向き直るまでの秒数 */
   wrongBear: { halt: 3.6, stare: 2 },
   /** ANM-91: 目撃マップに、新しい印が滲み出し始める時刻と、1つごとの間隔（秒）。3つ増える */
-  mapApproach: { from: 0.6, every: 3 },
+  mapApproach: { from: 0.6, every: 7 },
   /** ANM-94: 進路図の線が曲がり始める時刻と、灯ノ原市へ向ききるまでの秒数 */
-  bentCourse: { from: 0.6, seconds: 9 },
+  bentCourse: { from: 0.6, seconds: 26 },
   /** ANM-95: 円盤が、遠くの空から近づいてきて止まるまでの秒数 */
   ufoSeconds: 4,
   /** ANM-96: 捜索の映像に替わってから（もう貼りついている）、額の目が開き始める・笑い始める・鈴が鳴る時刻（秒） */
@@ -187,35 +188,33 @@ export const ANOMALY_TIMING = {
   /** ANM-99: 読み取った宛名が、1つずつ入れ替わる間隔（秒） */
   addressEvery: 1.25,
   /** ANM-100: 炎が上がるたびに、布に映る人影が増えきるまでの秒数 */
-  balloonShadows: 11,
+  balloonShadows: 28,
   /** ANM-41: 補修したひびが、裂けて開ききるまでの秒数 */
   crackSeconds: 3.2,
   /** ANM-42: 看板を抜け出した作業員の足跡が、付き始める時刻と、1歩ごとの間隔 */
   bootsFrom: 2.2,
   bootSeconds: 1.05,
-  zombieApproachSeconds: 18,
+  /** ANM-01: ゾンビが、道の奥から歩み寄ってくる時間 */
+  zombieApproachSeconds: 52,
   anchorDelay: 2,
   anchorSeconds: 9,
   /** 首が伸びる長さ（m） */
   anchorNeckStretch: 0.17,
-  /** ANM-20: 文が出てから崩れ始めるまでと、崩れきるまで。1文が流れ去る前（GAME.pageSeconds）に収める */
-  bodyDelay: 0.6,
-  bodySeconds: 4,
   /** ANM-02: 閃光が走る時刻と、キノコ雲が立ち上るまで */
   blastDelay: 2.2,
   blastFlashSeconds: 1.6,
-  cloudSeconds: 13,
-  /** ANM-03: 地表へ達する時刻 */
-  meteorSeconds: 17.4,
+  cloudSeconds: 32,
+  /** ANM-03: 地表へ達する時刻。放送中には落ちきらず、近づき続ける */
+  meteorSeconds: 72,
   /** ANM-04: 左右の手形が付く時刻と、滴が垂れきるまで */
   handprintAt: [2.4, 3.7],
   handprintDripSeconds: 9,
   /** ANM-04: 水槽の窓に、内側から手形が付く時刻。レンズに付くより前から始まり、その後も増える */
   glassPrintAt: [0.3, 0.75, 1.35, 1.9, 5.2, 6.1, 6.7, 7.9, 8.4, 9.6, 10.1, 11.3, 12.4, 13],
-  /** ANM-34: 補助標識まで書き換わる時刻 */
+  /** ANM-34: 補助標識まで書き換わる時刻。次に映像が切り替わったときに替わる */
   signWatched: 5,
   /** ANM-35: 鏡の中の人が、道の奥から目の前へ来るまで */
-  strangerSeconds: 13,
+  strangerSeconds: 34,
   /** ANM-36: 1体多い地蔵が、首を回し始める時刻と、目を開く時刻。息の間隔 */
   jizoTurn: 1.5,
   jizoOpen: 6.5,
@@ -232,7 +231,7 @@ export const ANOMALY_TIMING = {
   /** ANM-32: 時計の針が逆に回る速さ（実際の何倍か）。1200 なら長針が3秒で1周する */
   clockRewindRate: 1200,
   /** ANM-45: 巨人が大通りを歩いてくる時間 */
-  giantSeconds: 18,
+  giantSeconds: 62,
   /** ANM-47: 電車がホームへ入って止まるまで */
   trainSeconds: 11,
   /** ANM-48: 手が縁へ這い上がるまで */
@@ -242,7 +241,7 @@ export const ANOMALY_TIMING = {
   /** ANM-51: 影が橋の裏から降りてくる時間 */
   hangSeconds: 3,
   /** ANM-54: 顔になった月が近づき続ける時間 */
-  moonSeconds: 16,
+  moonSeconds: 44,
   /** ANM-10: 人影が壁際に立つ時刻と、真後ろで肩に手を置く時刻。直前に照明が落ちる */
   ghostAppear: 2.4,
   ghostTouch: 5,
@@ -252,9 +251,6 @@ export const ANOMALY_TIMING = {
   stareSeconds: 2,
   /** ANM-12: 2人目が遅れる秒数 */
   twinLag: 0.5,
-  /** ANM-16: 見出しが書き換わり始める時刻と、書き換わりきるまで */
-  headlineDelay: 2.4,
-  headlineSeconds: 1.1,
   /** ANM-64: 画面の時刻が、1秒ずつ戻るだけの秒数と、その後に速まっていく強さ */
   clockHasteDelay: 5,
   clockHaste: 0.9,
@@ -266,8 +262,9 @@ export const ANOMALY_TIMING = {
   pointSeconds: 1.4,
   /** ANM-59: まぶたが閉じるまで。閉じきった瞬間に、目と口が消える */
   blankSeconds: 0.3,
-  /** ANM-27: 扉を3度ずつ叩き始める時刻と、3度の間隔 */
-  knockAt: [2.6, 6.4, 10.2, 14],
+  /** ANM-27: 扉を3度ずつ叩き始める時刻・次の3度までの間・3度の間隔 */
+  knockFrom: 1.2,
+  knockEvery: 3.8,
   knockGap: 0.52,
   /** ANM-28: 警報が声を断ち切る時刻と、音の高さが一巡する秒数 */
   alarmDelay: 1.2,
@@ -277,9 +274,71 @@ export const ANOMALY_TIMING = {
   whisperSeconds: 1.15,
   /** ANM-30: 歓声が声に取って代わる時刻 */
   cheerDelay: 0.8,
-  /** ANM-27〜30: 枠の終わりに合わせて音を引く時刻 */
-  audioEnd: 17.4,
 } as const
+
+/** 異変の演出が続きうる、いちばん長い秒数（HEAD_START・1枠の長さ・「確認中」の合計）。音は、ここまで鳴らし続ける */
+export const EFFECT_LIMIT = 84
+
+/**
+ * 異変が初めて映るとき、演出を何秒進めておくか。正常な姿から替わる所を見せず、初めから異変の姿で映す。
+ * 書いていない異変は、0秒目からもう異変と分かる。その後の動きは、ANOMALY_TIMING のとおりに進む
+ */
+export const HEAD_START: Partial<Record<TvEffect, number>> = {
+  zombie: 9,
+  mushroomCloud: 12,
+  meteor: 22,
+  handprints: 1.4,
+  redRiver: 5,
+  frozenCrowd: 3.3,
+  distortedAnchor: 6,
+  studioGhost: 2.7,
+  stareAnchor: 3.2,
+  emergencyAlarm: 1.4,
+  whisper: 2.5,
+  cheerfulMourning: 1.4,
+  reverseClock: 2,
+  mirrorStranger: 3,
+  emptySwing: 5,
+  staringMourner: 2.4,
+  burningCrack: 3.2,
+  emptySign: 3.4,
+  giant: 20,
+  ghostTrain: 4.5,
+  edgeHands: 2.5,
+  waders: 4,
+  hangingShade: 3,
+  moonFace: 4,
+  thisRoomRow: 1.6,
+  notHumanShare: 1.6,
+  zeroForecast: 1.6,
+  pointingCommentator: 1.4,
+  blankCommentator: 0.4,
+  rewindingClock: 3,
+  humanPhoto: 2.2,
+  shelfFace: 3.4,
+  drainHair: 4,
+  mannequin: 6.6,
+  flockFace: 2.8,
+  slotArms: 1.8,
+  pulseChart: 2.4,
+  skyEye: 2,
+  fingerSkewers: 3,
+  fogWriting: 1.6,
+  chestFilm: 1.6,
+  breathingDummy: 1.5,
+  drumFace: 2.4,
+  foldedMan: 0.8,
+  sheetFigure: 2.2,
+  airCrack: 2.1,
+  needleRain: 1.2,
+  mapApproach: 7.6,
+  bentCourse: 9,
+  flyingHouse: 4,
+  distantUfo: 4,
+  capybaraCrowd: 1.4,
+  floodedHall: 3,
+  sameAddress: 3,
+}
 
 /** 放送画質フィルター。0 でそれぞれ無効。 */
 export const FILTER = {

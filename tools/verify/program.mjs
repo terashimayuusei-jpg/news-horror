@@ -95,7 +95,7 @@ for (let run = 0; run < PLAYS; run++) {
   const game = newGame()
   game.start()
   let [current, seconds] = [null, 0]
-  for (let i = 0; i < 9000 && !['finished', 'dying', 'gameover'].includes(game.state.phase); i++) {
+  for (let i = 0; i < 12000 && !['finished', 'dying', 'gameover'].includes(game.state.phase); i++) {
     game.update(0.1)
     if (game.state.phase === 'blue') continue
     const anomaly = game.state.phase === 'airing' ? game.activeAnomaly() : null
@@ -109,6 +109,44 @@ for (let run = 0; run < PLAYS; run++) {
     if (!cut.studio && cut.insert === null) seconds += 0.1
   }
 }
+// ---- 異変が現れてから数秒で必ず指摘したときに、1日に現れる異変の数と、正誤が出るまでの流れ ----
+const found = { shown: 0, later: 0 }
+for (let run = 0; run < PLAYS; run++) {
+  const game = newGame()
+  game.start()
+  let [wait, former, solved] = [0, null, 0]
+  for (let i = 0; i < 12000 && !['finished', 'dying', 'gameover'].includes(game.state.phase); i++) {
+    game.update(0.1)
+    const { phase, corrects, mistakes } = game.state
+    if (mistakes > 0) fault('正しい指摘が誤指摘になった', former?.id)
+    if (phase !== 'airing') continue
+    if (corrects > solved) solved = corrects
+    const anomaly = game.activeAnomaly()
+    if (anomaly !== former) {
+      wait = anomaly?.target === 'body' ? 2 : 2 + Math.random() * 12
+      if (anomaly) found.shown += 1
+      if (anomaly && game.state.solvedCount > 0) {
+        found.later += 1
+        const { content, pageSeconds } = game.current()
+        const page = Math.floor(game.state.slotSeconds / pageSeconds + 0.001)
+        if (anomaly.target === 'video' && anomaly.onCut === undefined && content.cuts.slice(0, page).includes(content.cuts[page])) fault('映っていた場所に、後から異変が現れた', anomaly.id, content.id)
+      }
+      former = anomaly
+    }
+    if (!anomaly) continue
+    wait -= 0.1
+    const slot = game.current()
+    const cut = slot.kind === 'news' ? cutAt(slot.content, game.state.slotSeconds, slot.presented, slot.pageSeconds) : null
+    if (wait > 0 || (anomaly.target === 'video' && (cut.studio || cut.insert !== null))) continue
+    game.report(anomaly.target, { x: 0, y: 0 }, true)
+    if (game.state.phase !== 'checking') fault('確認中に入らない', anomaly.id)
+    const { slotSeconds } = game.state
+    game.report('headline', { x: 0, y: 0 }, false)
+    game.update(GAME.checkingSeconds - 0.2)
+    if (game.state.phase !== 'checking' || game.state.slotSeconds !== slotSeconds || game.activeAnomaly() !== anomaly) fault('確認中に進んだ', anomaly.id)
+  }
+}
+
 seen.sort((a, b) => a.seconds - b.seconds)
 
 console.log(`ニュース ${NEWS.length}本（取材映像 ${ALL_NEWS.filter(({ cuts }) => cuts).length}本）・ダミー ${LIGHT_NEWS.length}本・異変 ${ANOMALIES.length}個（死亡 ${ANOMALIES.filter(({ outcome }) => outcome.kind === 'player_fatal').length}）`)
@@ -116,5 +154,6 @@ for (const [day, { seconds, slots, risky, candidates, reports }] of days.entries
   console.log(`${day + 1}日目: ${Math.round(seconds / RUNS)}秒・異変の候補 ${(candidates / RUNS).toFixed(1)}個・正常な枠 ${Math.round((1 - risky / slots) * 100)}%・取材映像 ${(reports / RUNS).toFixed(1)}本`)
 }
 console.log(`映像の異変が見える秒数: 中央 ${seen[seen.length >> 1].seconds.toFixed(1)}・短い順に ${seen.slice(0, 4).map(({ id, seconds }) => `${id} ${seconds.toFixed(1)}`).join('、')}`)
+console.log(`数秒で指摘し続けたとき: 1日目に現れる異変 ${(found.shown / PLAYS).toFixed(1)}個（うち、同じ枠の2つ目以降 ${(found.later / PLAYS).toFixed(1)}個）`)
 console.log(`不良 ${faults}件`)
 process.exit(faults > 0 ? 1 : 0)

@@ -4,6 +4,7 @@
 import { ANOMALIES } from '/src/anomaly/anomalies.ts'
 import { computeAtmosphere, TIMELINE } from '/src/anomaly/escalation.ts'
 import { COMMENTARIES } from '/src/broadcast/commentary.ts'
+import { HEAD_START } from '/src/broadcast/broadcastConfig.ts'
 import { BLUE_SCREENS, BULLETINS, FINALE, RETRACTION } from '/src/broadcast/interruptions.ts'
 import { LIGHT_NEWS, NEWS } from '/src/broadcast/newsFeed.ts'
 import { GAME } from '/src/core/gameState.ts'
@@ -79,6 +80,8 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
       slotSeconds,
       solvedCount: 0,
       appearAt: anomaly ? slotSeconds - effectSeconds : Infinity,
+      effectSeconds,
+      holds: [],
       broadcastSeconds: slotSeconds,
       program: [slot],
       slotIndex: 0,
@@ -268,6 +271,26 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
         }
       }
     },
+    /** すべての異変の、初めて映った瞬間（_0）と、映像の異変が進みきった頃（_1）。初めから異変の姿になっているかを見る */
+    async first() {
+      const wanted = new URLSearchParams(location.search).get('only')?.split(',').filter(Boolean) ?? []
+      for (const anomaly of ANOMALIES.filter(({ id, target }) => target !== 'bulletin' && (wanted.length === 0 || wanted.includes(id)))) {
+        const { id, target, effect, patch } = anomaly
+        const news = NEWS.find(anomaly.fits)
+        const content = news ?? COMMENTARIES.find(anomaly.fits)
+        const slot = news ? newsSlot(news, anomaly, target === 'anchor') : commentarySlot(content)
+        const start = HEAD_START[effect] ?? 0
+        const page = patch?.forecast ? content.body.length : 2
+        for (const camera of target === 'video' ? [0, 1, 2] : [0]) {
+          setCut(camera, { studio: target === 'anchor', seconds: 0.1 })
+          await shoot(`first/${id}_${camera + 1}_0`, viewOf(slot, 14, anomaly, start, {}, { page }), TV_ONLY, 3)
+        }
+        if (target !== 'video') continue
+        const last = anomaly.onCut ?? 0
+        setCut(last, { seconds: 6 })
+        await shoot(`first/${id}_${last + 1}_1`, viewOf(slot, 40, anomaly, start + 34, {}, { page: 4 }), TV_ONLY, 3)
+      }
+    },
     /** スタジオ・解説・オープニングなどと、キャスターとフリップの異変 */
     async studio() {
       setCut(0, { studio: true, seconds: 2 })
@@ -277,7 +300,7 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
         if (news) await shoot(`studio/${anomaly.id}`, viewOf(newsSlot(news, anomaly), 20, anomaly, 9), TV_ONLY)
       }
       globalThis.__captureCut = null
-      for (const [kind, seconds] of [['opening', 2], ['opening', 7], ['eyecatch', 3], ['ending', 3]]) {
+      for (const [kind, seconds] of [['opening', 2], ['opening', 7], ['link', 1.5], ['eyecatch', 3], ['ending', 3]]) {
         await shoot(`studio/${kind}_${seconds}`, viewOf({ kind, seconds: 60, upcoming: [] }, seconds), TV_ONLY)
       }
       for (const [i, commentary] of COMMENTARIES.entries()) {

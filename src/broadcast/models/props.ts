@@ -1481,7 +1481,7 @@ export function createGiant(): ApproachingModel {
       object.visible = seconds !== null
       if (seconds === null) return
       const progress = clamp01(seconds / ANOMALY_TIMING.giantSeconds)
-      const stride = seconds * 1.7
+      const stride = seconds * 1.1
       target.position.set(Math.sin(stride) * 0.8, Math.abs(Math.cos(stride)) * 1.1, progress * 110)
       target.rotation.z = Math.sin(stride) * 0.035
       for (const { pivot, phase } of limbs) pivot.rotation.x = Math.sin(stride) * phase * 0.34

@@ -899,6 +899,7 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
       break
     }
     case 'airing':
+    case 'checking':
     case 'resolved':
       break
     case 'missed': {

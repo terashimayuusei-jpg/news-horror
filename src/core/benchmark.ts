@@ -70,6 +70,8 @@ function viewOf(base: Readonly<GameState>, slot: Slot, slotSeconds: number, anom
     slotSeconds,
     solvedCount: 0,
     appearAt: anomaly ? slotSeconds - effectSeconds : Infinity,
+    effectSeconds: anomaly ? effectSeconds : 0,
+    holds: [],
     broadcastSeconds: slotSeconds,
     program: [slot],
     slotIndex: 0,

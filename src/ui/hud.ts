@@ -179,6 +179,8 @@ export function createHud(game: Game, isReady: () => boolean, encyclopedia: Ency
         return state.phaseSeconds >= TIMELINE.daybreak.appear && !isReady() ? '受信中……' : ''
       case 'airing':
         return state.sinceMistake < HUD.mistakeNoticeSeconds ? '……気のせいだったようだ。' : recordNotice()
+      case 'checking':
+        return '確認中……'
       case 'resolved':
         return `異変を指摘した。その箇所が、元に戻っていく。\n${recordNotice()}`.trimEnd()
       case 'missed':
@@ -209,7 +211,7 @@ export function createHud(game: Game, isReady: () => boolean, encyclopedia: Ency
         // 前の画面のボタンにフォーカスが残らないよう、主な操作へ移す
         screen.querySelector('button')?.focus()
       }
-      const onAir = phase === 'airing' || phase === 'resolved' || phase === 'missed' || phase === 'blue'
+      const onAir = phase === 'airing' || phase === 'checking' || phase === 'resolved' || phase === 'missed' || phase === 'blue'
       const isCounted = (slot: Slot): boolean => isScripted(slot) && !(slot.kind === 'news' && slot.finale)
       setText(
         status,
@@ -274,6 +276,7 @@ export function createDebugPanel(
     row('放置', ANOMALIES.map(({ id, outcome }) => [`${outcome.kind} ${id}`, () => game.debugMiss(id)] as const)),
     row('パート', [
       ['オープニング', () => game.debugInterlude('opening')],
+      ['つなぎ', () => game.debugInterlude('link')],
       ['アイキャッチ', () => game.debugInterlude('eyecatch')],
       ['エンディング', () => game.debugInterlude('ending')],
     ]),

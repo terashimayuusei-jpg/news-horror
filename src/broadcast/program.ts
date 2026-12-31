@@ -48,7 +48,7 @@ import { COMMENTARIES } from './commentary.ts'
 import type { FieldScene } from './fieldKit.ts'
 import { createFieldScene } from './fieldScenes.ts'
 import { createInsertFootage, type InsertFootage } from './insertScenes.ts'
-import { CAMERA_INDEXES, type CameraIndex, type Cut, cutAt, disposeSceneResources, nextFrame, projectBox, smooth, SurfaceLibrary } from './kit.ts'
+import { CAMERA_INDEXES, type CameraIndex, type Cut, disposeSceneResources, nextFrame, projectBox, smooth, SurfaceLibrary } from './kit.ts'
 import { type AnchorModel, type AnchorPose, createAnchorModel } from './models/people.ts'
 import type { ZombieFactory } from './models/zombie.ts'
 import type { InsertId, NewsContent, SceneId } from './newsFeed.ts'
@@ -473,8 +473,7 @@ export function createBroadcastProgram(
   }
 
   /** DEV でカメラを固定していれば、そのカメラに差し替えたカット割り。 */
-  const directedCut = ({ news, slotSeconds, presented, pageSeconds }: NewsFrame): Cut => {
-    const cut = cutAt(news, slotSeconds, presented, pageSeconds)
+  const directedCut = ({ cut }: NewsFrame): Cut => {
     const { camera } = ui.debug
     if (camera === null) return cut
     if (camera === 'studio') return { ...cut, studio: true, insert: null }
@@ -515,10 +514,10 @@ export function createBroadcastProgram(
 
   // 放送中以外と、タイトルが覆っている間は、UI 側が画面全体を塗るため撮影を省く
   const renderNews = (time: number, frame: NewsFrame): void => {
-    const { news, slotSeconds, presented, pageSeconds } = frame
+    const { news, presented } = frame
     const cut = directedCut(frame)
     ui.layout = newsLayout(cut, presented)
-    if (import.meta.env.DEV) ui.debug.layout = newsLayout(cutAt(news, slotSeconds, presented, pageSeconds), presented)
+    if (import.meta.env.DEV) ui.debug.layout = newsLayout(frame.cut, presented)
     const caption: NewsContent['caption'] = cut.insert === null ? (cut.camera === news.clip?.camera ? news.clip : news.caption) : { kind: 'file', place: onSet().footage.place(insertOf(news, cut.insert)) }
     const speaker = !cut.studio && cut.insert === null && cut.camera === news.speaker?.camera ? news.speaker : undefined
     drawUi(time, { ...frame, news: { ...news, caption, speaker } }, `${news.id}/${ui.layout}/${cut.insert}/${speaker?.name ?? ''}/${caption.place}`)
@@ -610,16 +609,17 @@ export function createBroadcastProgram(
   } as const
   /** takes の1枚を映す準備をする。 */
   const cueTake = ({ news, effects, lookalike, camera, studio: lead }: Take): { field: FieldScene; frame: NewsFrame; cut: Cut } => {
+    const cut: Cut = { studio: lead, camera, seconds: 0, insert: null }
     return {
       field: fieldOf(news.scene),
-      frame: { ...still, interlude: null, commentary: null, presented: true, bulletin: null, urgent: false, news, formerHeadline: news.headline, effects, slotSeconds: 0, pageSeconds: 1, page: 0, lookalike },
-      cut: { studio: lead, camera, seconds: 0, insert: null },
+      frame: { ...still, interlude: null, commentary: null, presented: true, bulletin: null, urgent: false, news, effects, slotSeconds: 0, cut, page: 0, lookalike },
+      cut,
     }
   }
   const [firstCommentary] = COMMENTARIES
   // 解説は、普段の顔と、目と口の消えた顔（別の形と材質）を撮る
   const commentaryTakes: readonly CommentaryFrame[] = [{}, { anchor: 'blankCommentator' as const }].map((effects) => ({
-    ...still, interlude: null, commentary: firstCommentary, formerHeadline: firstCommentary.headline, effects, slotSeconds: 0, page: 0, lookalike: false,
+    ...still, interlude: null, commentary: firstCommentary, effects, slotSeconds: 0, page: 0, lookalike: false,
   }))
 
   /** 撮影先 target へ写すときのシェーダーを作る。写す物の一覧は、呼んだ時点の見た目で決まる。 */

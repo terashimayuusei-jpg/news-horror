@@ -24,7 +24,7 @@ import type { BroadcastFrame, CanvasPoint, Signal } from './broadcast/tvCanvas.t
 import { FINALE, FINALE_TARGET } from './broadcast/interruptions.ts'
 import { assertOwnPictures, LIGHT_NEWS, NEWS, type NewsContent } from './broadcast/newsFeed.ts'
 import type { BenchmarkGroup, GameView } from './core/benchmark.ts'
-import { createGame, GAME, isScripted, type Slot } from './core/gameState.ts'
+import { createGame, currentCut, footageSeconds, GAME, isScripted, type Slot } from './core/gameState.ts'
 import { createEncyclopedia, ENCYCLOPEDIA } from './core/encyclopedia.ts'
 import { isTurned, PHONE, viewSize } from './core/device.ts'
 import { createInput, VIEW } from './core/input.ts'
@@ -66,7 +66,7 @@ function toBroadcastFrame(game: GameView, { signal, interference, interrupt }: A
   const base = {
     blueScreen: blue ? { ...blue, turned: phaseSeconds - TIMELINE.blueScreen.turn } : null,
     effects,
-    effectSeconds: anomaly ? slotSeconds - game.state.appearAt : 0,
+    effectSeconds: game.state.effectSeconds,
     broadcastSeconds,
     ticker: createTicker(damage),
     recovery: phase === 'resolved' ? Math.min(phaseSeconds / GAME.resolvedSeconds, 1) : null,
@@ -78,7 +78,7 @@ function toBroadcastFrame(game: GameView, { signal, interference, interrupt }: A
   }
   if (!isScripted(slot)) return { ...base, interlude: { kind: slot.kind, seconds: slotSeconds, upcoming: slot.upcoming } }
   const page = game.page()
-  const script = { ...base, interlude: null, formerHeadline: slot.content.headline, slotSeconds, page }
+  const script = { ...base, interlude: null, slotSeconds: footageSeconds(game.state), page }
   const shown = {
     ...anomaly?.patch,
     body: slot.content.body.map((sentence, i) => (i === page ? (anomaly?.sentence ?? sentence) : sentence)),
@@ -86,7 +86,7 @@ function toBroadcastFrame(game: GameView, { signal, interference, interrupt }: A
   if (slot.kind === 'commentary') return { ...script, commentary: { ...slot.content, ...shown } }
   const urgent = slot.finale === true
   const news = { ...slot.content, ...shown }
-  const relay = { ...script, commentary: null, presented: slot.presented, bulletin: game.bulletin(), urgent, news, pageSeconds: slot.pageSeconds }
+  const relay = { ...script, commentary: null, presented: slot.presented, bulletin: game.bulletin(), urgent, news, cut: currentCut(game.state, slot) }
   if (!urgent || page < FINALE_TARGET.page) return relay
   // 緊急ニュースの終わりは、自室の窓を見上げる中継（ANM-05 と同じ映像）に替わる
   const { scene, caption } = FINALE_TARGET
@@ -444,7 +444,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     const atmosphere = computeAtmosphere(game.state, elapsed)
     const frame = toBroadcastFrame(game, atmosphere, input.gaze())
     const { phase } = game.state
-    const watching = PHONE && (phase === 'airing' || phase === 'resolved' || phase === 'blue')
+    const watching = PHONE && (phase === 'airing' || phase === 'checking' || phase === 'resolved' || phase === 'blue')
     near = MathUtils.damp(near, watching ? 1 : 0, RENDER.phoneZoomSpeed, delta)
     input.update(delta, atmosphere.view, near)
     stage(atmosphere, elapsed)

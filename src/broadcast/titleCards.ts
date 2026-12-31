@@ -1,7 +1,7 @@
 import { INTERLUDE } from './broadcastConfig.ts'
 import { clamp01, smooth } from './kit.ts'
 
-/** ニュースの合間のパート。opening: 番組の始まり / eyecatch: 途中の区切り / ending: 番組の終わり */
+/** ニュースの合間のパート。opening: 番組の始まり / link: 次のニュースへのつなぎ / eyecatch: 途中の区切り / ending: 番組の終わり */
 export type InterludeKind = keyof typeof INTERLUDE.seconds
 
 export interface Interlude {
@@ -28,13 +28,14 @@ export interface CardStyle {
 /** 番組タイトルの一枚絵が、スタジオの映像を覆っている濃さ（0〜1）。 */
 export function cardLevel({ kind, seconds }: Interlude): number {
   if (kind === 'eyecatch') return 1
-  if (kind === 'ending') return 0
+  if (kind === 'ending' || kind === 'link') return 0
   const { openingCardSeconds, dissolveSeconds } = INTERLUDE
   return 1 - smooth(openingCardSeconds - dissolveSeconds, openingCardSeconds, seconds)
 }
 
 const GREETING: Readonly<Record<InterludeKind, string>> = {
   opening: 'こんばんは　今夜のニュースをお伝えします',
+  link: '続いてのニュースです',
   eyecatch: '',
   ending: '今夜はここまで　おやすみなさい',
 }
@@ -161,7 +162,7 @@ export function drawInterlude(ctx: CanvasRenderingContext2D, interlude: Interlud
   const card = cardLevel(interlude)
   const { openingCardSeconds, endingFadeSeconds } = INTERLUDE
   if (kind !== 'eyecatch') {
-    const start = kind === 'opening' ? openingCardSeconds + 0.3 : 0.6
+    const start = kind === 'opening' ? openingCardSeconds + 0.3 : kind === 'link' ? 0.1 : 0.6
     drawGreeting(ctx, GREETING[kind], smooth(start, start + 0.4, seconds), style)
   }
   if (card > 0) {
