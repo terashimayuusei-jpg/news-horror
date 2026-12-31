@@ -106,10 +106,16 @@ try {
     await shoot('01_store')
     const total = { seconds: 0, longest: 0, slow: 0, frames: 0, added: 0 }
     // 曲がり角・灯荘の前・階段・2階の廊下・自室のドアの前を、順にたどる
-    for (const [i, [name, x, z]] of plan.path.entries()) {
+    // 道が抜け落ちていれば、残った端を通る。同じ道を繰り返す跡なら、もう1周する
+    const [night, holed] = [Number(mode.slice(6)), mode.startsWith('traces') && TRACED.includes('ANM-40')]
+    const around = !holed ? {} : night === 1 ? { houses: [['edge', 42.35, 45], ['houses', 42.35, 52.4]] } : { yard: [['edge', 60, 61.35], ['past', 68, 61.35], ['yard', 72.75, 62.4]] }
+    const once = plan.path.flatMap((leg) => around[leg[0]] ?? [leg])
+    const route = mode.startsWith('traces') && TRACED.includes('ANM-19') ? [...once, ['again', -30, 0], ...once.map(([name, ...at]) => [`${name}_2`, ...at])] : once
+    for (const [i, [name, x, z]] of route.entries()) {
       const leg = await game.run('walkTo', x, z)
       for (const key of Object.keys(total)) total[key] = key === 'longest' ? Math.max(total[key], leg[key]) : total[key] + leg[key]
       if (leg.phase === 'walking') await game.run('wait', 0.3)
+      if (route !== once && name === 'door') await game.run('wait', 4)
       await shoot(`${String(i + 2).padStart(2, '0')}_${name}`)
       // 通り過ぎてから振り返ると、人の列がこちらを向いている
       const back = { traces1: { turn: [1.5, 20] }, traces2: { yard: [64, 64.4] } }[mode]?.[name]

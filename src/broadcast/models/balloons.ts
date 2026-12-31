@@ -150,6 +150,20 @@ function paintFace(ctx: Ctx, w: number, h: number, corrupted: boolean): void {
   ctx.restore()
 }
 
+/** ANM-53 の顔の、袋だけ。空を埋めるほど並べるため、形も絵も粗くしてある。縫い目より下のかごは、小さな箱で足りる */
+export function createFacedEnvelopes(): { geometry: BufferGeometry; materials: readonly MeshStandardNodeMaterial[] } {
+  return {
+    geometry: createEnvelope(1),
+    materials: [['#c8562a', '#d8a23c'], ['#3c6a8c', '#b8c4c0']].map((tones) => {
+      const cloth = clothMaterial(createPicture(1024, 512, 353, (ctx, w, h) => {
+        paintCloth(ctx, w, h, tones, null)
+        paintFace(ctx, w, h, true)
+      }))
+      return cloth
+    }),
+  }
+}
+
 export interface HotAirBalloon {
   object: Group
   target: Group

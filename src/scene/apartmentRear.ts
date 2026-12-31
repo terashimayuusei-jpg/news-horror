@@ -1,4 +1,4 @@
-import { CylinderGeometry, Group, MeshStandardNodeMaterial, PlaneGeometry, type Texture } from 'three/webgpu'
+import { CylinderGeometry, Group, Mesh, MeshStandardNodeMaterial, PlaneGeometry, type Texture } from 'three/webgpu'
 import { addMesh, glow, type SurfaceLibrary, type Vec3, worldBox } from '../broadcast/kit.ts'
 import { createCorridorLamp, createDoorstep, createFlatDoor, createRailing } from '../broadcast/models/corridor.ts'
 import { createLettering } from '../broadcast/models/goods.ts'
@@ -7,6 +7,7 @@ import { type Brush, brush } from '../broadcast/models/props.ts'
 import { addRod } from '../broadcast/models/street.ts'
 import { createPicture } from '../broadcast/textures.ts'
 import { roundedBox } from './shapes.ts'
+import { HOME_LIGHT } from './townMood.ts'
 
 /**
  * 灯荘の寸法（m）。原点は、createApartment と同じ、窓のある側の壁の中央の地面。
@@ -156,6 +157,9 @@ export function createApartmentRear(library: SurfaceLibrary): Group {
   for (const [, x] of doors) addMesh(rear, roundedBox([0.86, 2, 0.05], 0.004, 1.2), library.material('paintedMetal', 0x5a6664, 0.25), [x, 1, back - 0.02])
   for (const x of lamps) {
     const lamp = createCorridorLamp(library, 2.2)
+    lamp.traverse((part) => {
+      if (part instanceof Mesh && part.material instanceof MeshStandardNodeMaterial && part.material.emissive.getHex() > 0) part.material.userData[HOME_LIGHT] = true
+    })
     lamp.position.set(x, ceiling, (back + rail) / 2)
     lamp.rotation.y = Math.PI / 2
     rear.add(lamp)

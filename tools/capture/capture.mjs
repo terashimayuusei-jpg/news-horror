@@ -84,7 +84,7 @@ const capture = {
             .then(async () => {
               await renderer.setAnimationLoop(null)
               const { run } = await import('virtual:capture')
-              await run({ game, program, stage, camera, renderer, scene, tv, toBroadcastFrame, input, shootWaders })
+              await run({ game, program, stage, camera, renderer, scene, tv, toBroadcastFrame, input, shootWaders, prepareOutcomes })
             })
             .catch((error) => fetch('/__fatal', { method: 'POST', body: String(error?.stack ?? error) }))
           const teardown = async`,

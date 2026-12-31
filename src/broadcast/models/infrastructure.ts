@@ -117,6 +117,8 @@ export function createApartment(library: SurfaceLibrary): Apartment {
     ctx.filter = 'none'
   })
   const lit = glow(0xffffff, 1, room)
+  // 帰り道の町が停電しても、この窓だけは消えない
+  lit.userData.homeLight = true
   const xs = [-4.3, OWN_WINDOW.x, 1.75, 4.5]
   for (const [floor, y] of [1.55, OWN_WINDOW.y].entries()) {
     for (const [column, x] of xs.entries()) {

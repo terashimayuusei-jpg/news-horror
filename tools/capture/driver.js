@@ -58,7 +58,7 @@ const random = () => {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296
 }
 
-export async function run({ game, program, stage, camera, renderer, scene, tv, toBroadcastFrame, input, shootWaders }) {
+export async function run({ game, program, stage, camera, renderer, scene, tv, toBroadcastFrame, input, shootWaders, prepareOutcomes }) {
   Math.random = random
   // 水面や炎の揺れは three の時計（TSL の time）で動くので、撮影の時計に合わせる
   const { nodeFrame } = renderer._nodes
@@ -386,10 +386,13 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
       for (const anomaly of ANOMALIES.filter((entry) => only.includes(entry.id))) {
         const { id, outcome } = anomaly
         await shootWaders([newsSlot(SAMPLE, anomaly)])
+        await prepareOutcomes([newsSlot(SAMPLE, anomaly)])
         const after = (age, change = {}) => viewOf(newsSlot(SAMPLE), 14, null, 0, { damage: outcome.kind === 'world' ? { scars: [{ outcome, age }], haunts: [] } : { scars: [], haunts: [{ outcome, age }] }, ...change })
         for (const age of [0.6, 1.2, 1.8, 2.42, 2.8, 3.4, 4.2]) await shoot(`aftermath/${id}_${age}`, after(age, { phase: 'missed', phaseSeconds: age, lastOutcome: outcome }), {})
         for (const age of [20, 50, 80]) await shoot(`aftermath/${id}_window_${age}`, after(age), { eye: [1.2, 1.55, -1.0], yaw: -0.12, pitch: -0.12, fov: 55 })
         await shoot(`aftermath/${id}_seat`, after(80), {})
+        // 間を置いて、画面が落ちる瞬間（ANM-35）
+        if (outcome.haunt === 'mirrorGuest') for (const age of [15.9, 40.9]) await shoot(`aftermath/${id}_again_${age}`, after(age), {})
       }
     },
     /** 放置の被害で、自室と窓の外に起きること（1種につき2枚）と、就寝 */
@@ -400,6 +403,7 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
         const key = outcome.kind === 'world' ? outcome.omen : outcome.kind === 'player_erode' ? outcome.haunt : null
         if (!key || seen.has(key)) continue
         seen.add(key)
+        await prepareOutcomes([newsSlot(SAMPLE, { outcome })])
         for (const age of [1.4, 2.6]) {
           const entry = { outcome, age }
           const damage = outcome.kind === 'world' ? { scars: [entry], haunts: [] } : { scars: [], haunts: [entry] }

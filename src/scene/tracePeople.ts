@@ -515,7 +515,7 @@ export function createWindowsTrace({ panes, scene }: TraceHost): Trace {
 }
 
 /** からすの形。止まっている所が原点で、正面は +Z。頭は、首の付け根を原点にして別に回す */
-function createCrow(): { body: BufferGeometry; head: BufferGeometry; eye: BufferGeometry; plumage: MeshStandardNodeMaterial } {
+export function createCrow(): { body: BufferGeometry; head: BufferGeometry; eye: BufferGeometry; plumage: MeshStandardNodeMaterial } {
   // 重なり合う羽根。先ほど明るく、根元は上の羽根の陰になる
   const barbs = createPicture(256, 256, 741, (ctx, w, h, random) => {
     ctx.fillStyle = '#3c3f48'

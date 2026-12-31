@@ -1,10 +1,11 @@
-import { Group, type Matrix4, type Object3D, type Scene } from 'three/webgpu'
+import { Group, type Matrix4, type Object3D, type Scene, type Texture } from 'three/webgpu'
 import { markDynamic, mergeStatic, type SurfaceLibrary, type Vec3 } from '../broadcast/kit.ts'
 import type { CurveMirror, PropModel } from '../broadcast/models/props.ts'
 import type { SoakedKit } from '../broadcast/models/soakedFigures.ts'
+import type { TownMood } from './townMood.ts'
 
 /** 跡が立てる音の種類 */
-export type TraceSound = 'wetStep' | 'chew' | 'step' | 'breath' | 'roll' | 'creak' | 'drip' | 'swing' | 'stone' | 'flutter'
+export type TraceSound = 'wetStep' | 'chew' | 'step' | 'breath' | 'roll' | 'creak' | 'drip' | 'swing' | 'stone' | 'flutter' | 'gust' | 'rail' | 'pass' | 'rumble'
 
 /** 跡が立てる音。pan は左右（-1〜1）、level は大きさ（0〜1） */
 export interface TraceCue {
@@ -26,6 +27,16 @@ export interface Pane {
   size: readonly [number, number]
 }
 
+/** 歩く人の後ろ姿を写し取る仕組み。place を入れると、その場所の近くを歩く間だけ、写し直す */
+export interface Monitor {
+  readonly picture: Texture
+  /** 写す間だけ隠す、テレビの画面 */
+  screen: Object3D | null
+  place: readonly [number, number] | null
+  /** 写っている人が、振り返っている度合い（0〜1） */
+  turned: number
+}
+
 /** 跡を入れる区画と、普段の物を欠けさせる口 */
 export interface TraceHost {
   library: SurfaceLibrary
@@ -38,6 +49,12 @@ export interface TraceHost {
   /** 灯のともる窓。行列は中央で、+Z が外を向く */
   panes(): readonly Pane[]
   soaked(): SoakedKit
+  /** 町全体の様子。show(stage) で書き換える。歩き始めるたびに、先に普段の値へ戻る */
+  mood: TownMood
+  /** 後ろから歩く人を写す、道端のテレビ（ANM-43） */
+  monitor: Monitor
+  /** 町全体が変わる跡で、準備のときに写しておく地点 */
+  tour: readonly TraceStop[]
   /** ANM-67 の写真。番組の準備が済む前は、まだない */
   humanPhoto(): HTMLCanvasElement | null
   /** その家だけを欠いた並びに替える。初めて呼ばれたときに作る */
@@ -73,7 +90,7 @@ export interface Trace {
   show(stage: number): void
   update?(view: TraceView, stage: number): void
   /** 帰り道に1つだけある点の灯を借りるなら、その位置と明るさ */
-  bulb?(x: number, stage: number): { at: Vec3; intensity: number } | null
+  bulb?(x: number, stage: number): { at: Vec3; intensity: number; tint?: number } | null
   /** そこには、人や物が立っているか */
   blocks?(x: number, z: number, stage: number): boolean
 }

@@ -11,7 +11,7 @@ import {
   Timer,
   WebGPURenderer,
 } from 'three/webgpu'
-import { ANOMALIES, effectsOf, type FatalEnding, FINALE_OUTCOME, type HauntId } from './anomaly/anomalies.ts'
+import { ANOMALIES, effectsOf, type FatalEnding, FINALE_OUTCOME, type HauntId, isYardEvent, type YardEvent } from './anomaly/anomalies.ts'
 import { type Atmosphere, computeAtmosphere, createTicker, ESCALATION, hasOmen, TIMELINE, type Traces, tracesAhead, tracesOn } from './anomaly/escalation.ts'
 import { createSoundManager } from './audio/soundManager.ts'
 import { QUALITY } from './broadcast/broadcastConfig.ts'
@@ -32,6 +32,8 @@ import { createWalker, WALK } from './core/walker.ts'
 import { beginLoadProfile, markLoad, PROFILING, reportLoad } from './core/profiler.ts'
 import { createHaunting } from './scene/haunting.ts'
 import { createRoom } from './scene/room.ts'
+import { createOutsideStage } from './scene/outsideStage.ts'
+import { createReflection } from './scene/reflection.ts'
 import { createTv } from './scene/tv.ts'
 import { createHomecoming, type HomeStep, ROOM_WALK, type Stand } from './scene/homecoming.ts'
 import { createSoakedKit, shootSoaked, type SoakedKit } from './broadcast/models/soakedFigures.ts'
@@ -156,8 +158,10 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     createZombie,
     cancel.signal,
   )
-  const tv = createTv(scene, program.texture, program.handprint, room.surfaces)
+  const reflection = createReflection()
+  const tv = createTv(scene, program.texture, program.handprint, reflection.pictures[0], room.surfaces)
   const haunting = createHaunting(scene, program.library, createZombie, room.surfaces, tv.screen, program.texture)
+  const outsideStage = createOutsideStage(program.library, () => program.environment(), room.yard)
   const homecoming = createHomecoming(scene, room.surfaces)
   if (PROFILING) await markLoad('自室の怪異・結末 生成')
   const sound = createSoundManager()
@@ -289,6 +293,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     room.update(atmosphere)
     tv.object.visible = atmosphere.crash === null
     tv.update(elapsedSeconds, SCREEN_LIGHT[atmosphere.signal], atmosphere.handprints, atmosphere.wreck)
+    tv.reflect(atmosphere.reflection?.level ?? 0, atmosphere.reflection && reflection.pictures[atmosphere.reflection.near])
     const [x, y, z] = atmosphere.eyeOffset
     camera.position.set(RENDER.eye[0] + x, RENDER.eye[1] + y, RENDER.eye[2] + z)
     homecoming.place(camera, atmosphere, stand)
@@ -300,6 +305,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
       camera.updateProjectionMatrix()
     }
     haunting.update(atmosphere, elapsedSeconds, camera)
+    outsideStage.shoot(renderer, atmosphere.yard)
   }
 
   // タイトルに映る部屋だけを、先に描けるようにする
@@ -321,6 +327,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     { yaw: 0, stand: ROOM_WALK.start, scene: { ...STANDING, supper: { placed: TIMELINE.supper.end, opened: 0.4 } } },
     { yaw: ESCALATION.doorYaw, scene: { door: 1, intruder: 0.5 } },
     { of: 'doorVisitor', yaw: ESCALATION.doorYaw, scene: { door: 1, visitor: true } },
+    { of: 'condolence', yaw: ESCALATION.doorYaw, scene: { door: 1, mourner: true } },
     { yaw: 0, scene: { shadow: 0.5, stain: 1, leak: 1 } },
     { of: 'poltergeist', yaw: 0, scene: { wreck: TIMELINE.poltergeist.slam } },
     { of: 'cabbage', yaw: ESCALATION.pillowView.yaw, pitch: ESCALATION.pillowView.pitch, scene: { cabbage: TIMELINE.cabbage.away } },
@@ -447,6 +454,36 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     soakedShot = true
   }
 
+  let reflected = false
+  /** この進行表で見逃しうる、窓の下の道の出来事と、テレビへの映り込みを用意する */
+  const prepareOutcomes = async (slots: readonly Slot[]): Promise<void> => {
+    const events = new Set<YardEvent>()
+    let mirrored = false
+    for (const slot of slots) {
+      if (!isScripted(slot)) continue
+      for (const { outcome } of slot.anomalies) {
+        if (outcome.kind === 'world' && isYardEvent(outcome.omen)) events.add(outcome.omen)
+        if (outcome.kind !== 'player_erode') continue
+        if (isYardEvent(outcome.haunt)) events.add(outcome.haunt)
+        else if (outcome.haunt === 'mirrorGuest') mirrored = true
+      }
+    }
+    await outsideStage.prepare(renderer, events)
+    if (!mirrored || reflected) return
+    reflected = true
+    // 撮る間だけ部屋を整えるので、画面には描かない
+    previewing = true
+    try {
+      await nextFrame()
+      stage({ ...opening, ambient: 5, lamp: 1, doorLight: 1.6 }, 0)
+      // 絵を貼る画面そのものは、写せない
+      tv.object.visible = false
+      await reflection.shoot(renderer, scene, program.library, kitOfSoaked())
+    } finally {
+      previewing = false
+    }
+  }
+
   /** 帰り道を作り、道の途中の何か所かから写して、歩いている間に止まらないようにする。 */
   const prepareWalk = async (): Promise<void> => {
     const way = createWayHome(program.library, program.environment(), kitOfSoaked, () => program.humanPhoto())
@@ -471,6 +508,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
       cancel.signal.throwIfAborted()
       // 手元の袋は、見下ろしたときだけ映る
       standAt(stop, i === 0 ? WALK.glance : 0)
+      way.shoot(renderer)
       renderer.setRenderTarget(offscreen)
       renderer.render(way.scene, way.camera)
       renderer.setRenderTarget(null)
@@ -488,6 +526,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     await prepareWalk()
     if (PROFILING) await markLoad('帰り道')
     await shootWaders(today)
+    await prepareOutcomes(today)
     await rehearseRoom(shots)
     await program.settle()
     // 最初の1枚は写し取りに時間がかかるため、放送中に止まらないよう、ここで一度済ませる
@@ -516,6 +555,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     const compiling = await compileRoom(shots)
     await Promise.all([program.prepareNews(newsOf(slots)), ...compiling])
     await shootWaders(slots)
+    await prepareOutcomes(slots)
     await rehearseRoom(shots)
     await prepareTraces()
   }
@@ -578,6 +618,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     if (!atmosphere.outside) renderer.render(scene, camera)
     else if (wayHome && atmosphere.blackout < 1) {
       for (const cue of wayHome.update(elapsed, delta, walker, atmosphere.facingDoor, atmosphere.traces)) sound.trace(cue)
+      wayHome.shoot(renderer)
       renderer.render(wayHome.scene, wayHome.camera)
     }
   }

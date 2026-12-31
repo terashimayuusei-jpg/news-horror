@@ -20,7 +20,7 @@ import {
   Vector3,
 } from 'three/webgpu'
 import type { Rect } from '../broadcast/tvCanvas.ts'
-import { float, mix, rotate, step, texture, uniform, uv, vec2 } from 'three/tsl'
+import { float, mix, rotate, step, texture, uniform, uv, vec2, vec3 } from 'three/tsl'
 import { QUALITY } from '../broadcast/broadcastConfig.ts'
 import { addMesh, mergeStatic } from '../broadcast/kit.ts'
 import { ROOM } from './room.ts'
@@ -61,6 +61,8 @@ export interface Tv {
   boundsOnView(camera: PerspectiveCamera): Rect
   /** power は画面が部屋を照らす強さ、handprints は画面に付いた手形の濃さ（いずれも 0〜1）、wreck は部屋の物が飛び散り始めてからの秒数 */
   update(elapsedSeconds: number, power: number, handprints: number, wreck: number | null): void
+  /** 暗くなった画面への映り込みの濃さ（0〜1）と、その絵。update の後に呼ぶ */
+  reflect(level: number, picture: Texture | null): void
 }
 
 /** 画面の外側に付く手形（画面の UV。左下が原点）。文字を読む邪魔にならない位置に置く。 */
@@ -73,8 +75,11 @@ const PRINT_SIZE = [0.17, 0.255] as const
 /** 手形の絵の縮小段階（映る大きさに合わせる）と、縁の照り・液の膜の明るさ */
 const [PRINT_LEVEL, PRINT_SHEEN, PRINT_FILM] = [1.8, 0.55, 0.02]
 
-/** picture は番組の完成映像（broadcast/program.ts の出力）、handprint は手形の一枚絵。 */
-export function createTv(scene: Scene, picture: Texture, handprint: Texture, { plastic, metal }: RoomSurfaces): Tv {
+/** 画面の大きさと、中心の位置 */
+export const SCREEN = { width: TV.screenWidth, height: TV.screenHeight, y: ROOM.standHeight + TV.neckHeight + TV.screenHeight / 2 + TV.bezel, z: TV.centerZ + TV.bodyDepth / 2 + 0.002 } as const
+
+/** picture は番組の完成映像（broadcast/program.ts の出力）、handprint は手形の一枚絵、reflection は暗い画面に映る部屋の絵。 */
+export function createTv(scene: Scene, picture: Texture, handprint: Texture, reflection: Texture, { plastic, metal }: RoomSurfaces): Tv {
   // 前面の縁は、画面の光を拾うつやのある樹脂
   const gloss = new MeshStandardMaterial({ color: 0x0b0b0d, roughness: 0.24 })
   const cabinet = new MeshLambertMaterial({ color: 0x3c3e44 })
@@ -122,7 +127,10 @@ export function createTv(scene: Scene, picture: Texture, handprint: Texture, { p
     // 黒いだけだと夜景に紛れるので、画面の光が液の縁で散って、うっすら光る
     shown = mix(shown, print.rgb.mul(PRINT_SHEEN).add(PRINT_FILM).mul(lit), print.a.mul(inside).mul(grime).mul(0.92))
   }
-  screenMaterial.colorNode = shown
+  // 暗くなった画面に映る、後ろの部屋（ANM-35）。画面の奥から撮った絵なので、左右を返して貼る
+  const mirrored = uniform(0)
+  const behind = texture(reflection, vec2(uv().x.oneMinus(), uv().y.oneMinus()))
+  screenMaterial.colorNode = mix(shown, behind.rgb.mul(vec3(0.34, 0.38, 0.46)).add(vec3(0.0016, 0.0019, 0.0026)), mirrored)
   const screen = new Mesh(new PlaneGeometry(TV.screenWidth, TV.screenHeight), screenMaterial)
   screen.position.set(0, centerY, TV.centerZ + TV.bodyDepth / 2 + 0.002)
   object.add(screen)
@@ -210,6 +218,12 @@ export function createTv(scene: Scene, picture: Texture, handprint: Texture, { p
         power * (1 + TV_LIGHT.flicker * Math.sin(elapsedSeconds * 5.3) * Math.sin(elapsedSeconds * 1.7))
       spot.intensity = TV_LIGHT.spotIntensity * flicker
       bounce.intensity = TV_LIGHT.bounceIntensity * flicker
+    },
+    reflect(level, seen) {
+      mirrored.value = level
+      if (seen) behind.value = seen
+      spot.intensity *= 1 - level
+      bounce.intensity *= 1 - level * 0.92
     },
   }
 }

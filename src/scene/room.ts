@@ -7,6 +7,7 @@ import { createSoakedTarget, SOAKED_ASPECT, SOAKED_CELLS } from '../broadcast/mo
 import { bake } from '../core/profiler.ts'
 import { createBed, createEntryLamp, createFixtures, createFrontDoor, createLamp, createStand, createWindowFittings } from './furniture.ts'
 import { createRoomSurfaces, type RoomSurfaces, TILE } from './roomSurfaces.ts'
+import { createOutsideTarget } from './outsideStage.ts'
 import { projectUv } from './shapes.ts'
 import { createScattering, TOPPLED, toppleLevel } from './wreck.ts'
 
@@ -91,6 +92,8 @@ export interface Room {
   surfaces: RoomSurfaces
   /** 窓の下の道に立つ人の列の絵。ANM-50 が流れる日にだけ撮る */
   crowd: RenderTarget
+  /** 窓の下の道の絵。いま起きている出来事を、outsideStage.ts が撮る */
+  yard: RenderTarget
   update(atmosphere: Atmosphere): void
 }
 
@@ -118,6 +121,7 @@ export function createRoom(scene: Scene): Room {
   const room = new Group()
   const surfaces = createRoomSurfaces()
   const crowd = createSoakedTarget()
+  const yard = createOutsideTarget()
   /** 壁・床・天井の板。模様が隣の板とつながるよう、部屋の座標で貼る */
   const slab = (size: Vec3, at: Vec3, material: Material, parent: Group = room, tile: number = TILE.wall, upright = false): void => {
     addMesh(parent, projectUv(new BoxGeometry(...size).translate(...at), tile, upright), material)
@@ -267,15 +271,21 @@ export function createRoom(scene: Scene): Room {
   const figure = texture(crowd.texture, vec2(body.x.clamp(0.01, 0.99).add(turnOf).div(SOAKED_CELLS), body.y.clamp(0.01, 0.99).oneMinus()))
   const lampReach = glow.mul(smoothstep(0.24, 0.03, pane.x.sub(waders.lamp[0]).abs())).mul(0.9).add(0.06)
   const filed = road.mul(figure.a.mul(framed).oneMinus()).add(figure.rgb.mul(lampReach).mul(framed))
-  const strewn = mix(filed, color(MOOD.petalColor).mul(petal.mul(3).add(0.35)), blossom.mul(petals))
+  // 窓の下の道で起きる出来事の間は、撮った絵を貼る。絵の透けた所に、元の街並みと空が残る
+  const below = uniform(0)
+  const looked = texture(yard.texture, uv().flipY())
+  const covered = looked.a.mul(below)
+  const happened = filed.mul(covered.oneMinus()).add(looked.rgb.mul(below).mul(mix(vec3(1), color(MOOD.fireColor), fire.mul(0.25))))
+  const open = sky.mul(covered.oneMinus())
+  const strewn = mix(happened, color(MOOD.petalColor).mul(petal.mul(3).add(0.35)), blossom.mul(petals))
   // 街並みの影の後ろから昇り、窓を塞ぐほど大きい月
   const moonAt = vec2(MOOD.moonAt[0], moon.mul(MOOD.moonAt[1] + MOOD.moonRadius + 0.1).sub(MOOD.moonRadius + 0.1))
   const disc = uv().sub(moonAt).div(vec2((MOOD.moonRadius * WINDOW.height) / WINDOW.width, MOOD.moonRadius))
   const surface = texture(bake('月', () => createMoonPicture(512, true)), disc.mul(0.5).add(0.5)).rgb
   const rim = smoothstep(1, 0.985, disc.length())
   const moonGlow = color(MOOD.moonColor).mul(smoothstep(2.2, 0.9, disc.length()).pow(2).mul(0.16))
-  const moonlit = strewn.add(moonGlow.mul(sky).mul(moon))
-  const watched = mix(moonlit, surface.mul(1.1), rim.mul(sky).mul(step(0.001, moon)))
+  const moonlit = strewn.add(moonGlow.mul(open).mul(moon))
+  const watched = mix(moonlit, surface.mul(1.1), rim.mul(open).mul(step(0.001, moon)))
   // 明かりの点いた家が、回りながら右から左へ流れていく。near は、ガラスのすぐ外を横切る1軒の進み具合（0〜1）
   const [flown, near, gale] = [uniform(0), uniform(0), uniform(0)]
   const houseAt = (base: Node<'vec3'>, center: Node<'vec2'>, size: number, turn: Node<'float'>, shown: Node<'float'>, peopled: boolean): Node<'vec3'> => {
@@ -306,7 +316,23 @@ export function createRoom(scene: Scene): Room {
   const drop = hash(floorNode(slant.x).add(floorNode(slant.y).mul(71)))
   const lashed = smoothstep(0.42, 0.05, fract(slant.x).sub(0.5).abs()).mul(smoothstep(0, 0.6, fract(slant.y))).mul(smoothstep(1, 0.8, fract(slant.y))).mul(step(drop, 0.34))
   const soaked = sailed.add(color(MOOD.windowColor).mul(lashed.mul(gale).mul(0.32)))
-  const noon = mix(soaked, color(MOOD.daylightColor), daylight.mul(above))
+  // 空は晴れているのに、この窓だけを伝って落ちる雨。太い筋が、つかえながら流れ、粒が残る
+  const rain = uniform(0)
+  const trail = (count: number, speed: number, seed: number): Node<'float'> => {
+    const x = uv().x.mul(count).add(sin(uv().y.mul(9).add(seed)).mul(0.22))
+    const column = hash(floorNode(x).add(seed))
+    const fall = uv().y.mul(1.4).add(timeNode.mul(speed).mul(column.mul(0.7).add(0.5))).add(sin(timeNode.mul(1.3).add(column.mul(40))).mul(0.09)).add(column.mul(5))
+    const head = fract(fall)
+    const slim = smoothstep(0.3, 0.06, fract(x).sub(0.5).abs())
+    return slim.mul(smoothstep(0.02, 0.06, head).mul(smoothstep(0.4, 0.03, head))).mul(step(column, 0.72))
+  }
+  const spot = uv().mul(vec2(26, 42))
+  const cell = floorNode(spot.x).add(floorNode(spot.y).mul(97))
+  const scattered = vec2(hash(cell.add(11)), hash(cell.add(29))).mul(0.6).add(0.2)
+  const beads = smoothstep(hash(cell.add(47)).mul(0.16).add(0.05), 0.02, fract(spot).sub(scattered).length()).mul(step(hash(cell), 0.55))
+  const wetting = max(max(trail(21, 0.5, 3).mul(0.8), trail(34, 0.75, 71).mul(0.55)), beads.mul(0.6)).mul(rain)
+  const wept = soaked.mul(wetting.mul(0.5).oneMinus()).add(color(MOOD.windowColor).mul(wetting.mul(0.3)))
+  const noon = mix(wept, color(MOOD.daylightColor), daylight.mul(above))
   const scorched = mix(noon, color(MOOD.heatColor).mul(1.6), heat.mul(above))
   glassMaterial.colorNode = mix(scorched, color(MOOD.flashColor).mul(3), flash.mul(above))
   const glass = new Mesh(new PlaneGeometry(WINDOW.width, WINDOW.height), glassMaterial)
@@ -348,6 +374,7 @@ export function createRoom(scene: Scene): Room {
     bed: bed.object,
     surfaces,
     crowd,
+    yard,
     update(atmosphere) {
       const { redness } = atmosphere
       fog.density = MOOD.fogDensity * atmosphere.fog
@@ -375,6 +402,8 @@ export function createRoom(scene: Scene): Room {
       petals.value = atmosphere.petals
       moon.value = atmosphere.moon
       gnawed.value = atmosphere.gnawed
+      below.value = Object.keys(atmosphere.yard).length > 0 ? 1 : 0
+      rain.value = atmosphere.windowRain
       const row = atmosphere.waders === null ? null : wadersNear(atmosphere.waders)
       tall.value = row === null || row.count === 0 ? 0 : MOOD.waders.heights[row.count - 1]
       // 瞬いて真っ暗になった間に、列が近づいている

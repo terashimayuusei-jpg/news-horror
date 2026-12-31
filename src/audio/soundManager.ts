@@ -1,5 +1,5 @@
-import type { HauntId, WorldOmen } from '../anomaly/anomalies.ts'
-import { type Atmosphere, cardAt, cardCount, clawStrokes, crackPeek, type Ending, ESCALATION, eyeballCount, footprintCount, gnawCount, hasOmen, intercomCall, needleDrop, shadowCount, stormGust, TIMELINE, wadersNear, xrayFlash } from '../anomaly/escalation.ts'
+import { type HauntId, isYardEvent, type WorldOmen, type YardEvent } from '../anomaly/anomalies.ts'
+import { type Atmosphere, cardAt, cardCount, clawStrokes, crackPeek, type Ending, ESCALATION, eyeballCount, footprintCount, gnawCount, hasOmen, intercomCall, needleDrop, shadowCount, stormGust, TIMELINE, wadersNear, xrayFlash, yardBeat, reflectionTurn } from '../anomaly/escalation.ts'
 import { ANCHOR_MOTION, ANOMALY_TIMING, EFFECT_LIMIT, HEAD_START } from '../broadcast/broadcastConfig.ts'
 import { smooth } from '../broadcast/kit.ts'
 import { clingSeconds } from '../broadcast/models/forestSearch.ts'
@@ -21,6 +21,12 @@ export const SOUND = {
   night: 0.075,
   ownStep: 0.17,
   frontDoor: 0.5,
+  /** 窓の下の道で起きる出来事・隣の部屋の声・屋外の拡声器・自室の窓だけの雨 */
+  yard: 0.5,
+  neighborVoice: 0.42,
+  loudspeaker: 0.5,
+  windowRain: 0.055,
+  mirrored: 0.55,
   /** キャスターの声と、音声異変の歪み */
   voice: 0.32,
   distortion: 0.2,
@@ -353,6 +359,10 @@ function createGraph(context: AudioContext) {
     return formant
   })
 
+  // 自室の窓だけに降る雨（ANM-13）
+  const rain = gain(0, panner(0.55, ambience))
+  loop(white, filter('bandpass', 2500, 0.5, rain))
+
   const drone = gain(0, tv)
   for (const frequency of [183, 261.7, 431.1, 632.9]) oscillator('triangle', frequency, drone)
 
@@ -438,7 +448,7 @@ function createGraph(context: AudioContext) {
   }
 
   return {
-    context, ambience, echo, room, fridge, night, wind, windTone, tv, alarm, alarmTones, whisperTv, whisperEar, whisperFormants, earSide, voice, formants, throat, breath, twinVoice, crowd, distortion, reversed, drone, field, fieldTone, snow, hum, siren, sirenTone,
+    context, ambience, echo, room, fridge, night, wind, windTone, tv, alarm, alarmTones, whisperTv, whisperEar, whisperFormants, earSide, voice, formants, throat, breath, twinVoice, crowd, distortion, reversed, drone, field, fieldTone, snow, hum, siren, rain, sirenTone,
     tone, burst, stopEffects,
   }
 }
@@ -1442,9 +1452,167 @@ const RELAY_CUES: Partial<Record<TvEffect, readonly RelayCue[]>> = {
   }),
 }
 
+interface SpeechOptions {
+  gain: number
+  pitch: number
+  delay?: number
+  pan?: number
+  /** 1音の長さ（秒） */
+  pace: number
+  lowpass: number
+}
+
+/** 母音だけの声。words は VOWELS の番号で、null は間。 */
+function speak({ tone, burst }: Graph, words: readonly (number | null)[], { gain, pitch, delay = 0, pan = 0, pace, lowpass }: SpeechOptions): void {
+  for (const [i, word] of words.entries()) {
+    if (word === null) continue
+    const at = delay + i * pace
+    const bend = pitch * (1.06 - (0.16 * i) / words.length)
+    tone({ type: 'sawtooth', from: bend, to: bend * 0.97, attack: 0.03, seconds: pace * 1.05, gain: gain * 0.22, delay: at, pan, lowpass })
+    for (const [k, from] of VOWELS[word].entries()) if (from < lowpass * 1.6) burst({ filter: 'bandpass', from, q: 9, attack: 0.03, seconds: pace, gain: gain * (0.9 - k * 0.25), delay: at, pan })
+  }
+}
+
+/** 壁の向こうの声が、こちらの名前を尋ねる（ANM-14）。「お名前は」。 */
+function askName(graph: Graph, gain: number, index: number): void {
+  const pan = -0.8
+  speak(graph, [4, null, 0, 0, 3, 0], { gain, pitch: 128 - (index % 3) * 9, pan, pace: 0.2, lowpass: 760 })
+  // 答えないでいると、壁を小さく叩く
+  if (index > 0) for (const delay of [2.1, 2.45]) graph.tone({ from: 120, to: 62, attack: 0.002, seconds: 0.13, gain: gain * 1.1, delay, pan })
+}
+
+/** 屋外の拡声器が、この部屋の住所を読み上げる（ANM-62）。「西町、三丁目、八」。 */
+function announceAddress(graph: Graph, gain: number, chimed: boolean): void {
+  const { chime, voice } = TIMELINE.loudspeaker
+  const start = chimed ? voice - chime : 0
+  // 遠くの家並みに当たって、遅れて2度返ってくる
+  for (const [echo, level] of [[0, 1], [0.34, 0.45], [0.71, 0.22]] as const) {
+    if (chimed) for (const [i, from] of [523, 392].entries()) graph.tone({ type: 'triangle', from, attack: 0.01, seconds: 0.8, gain: gain * 0.4 * level, delay: echo + i * 0.36, pan: 0.6, lowpass: 1500 })
+    speak(graph, [1, 1, 0, 1, null, 0, 4, 4, 3, null, 0, 1], { gain: gain * level, pitch: 176, delay: start + echo, pan: 0.6 - echo * 0.5, pace: 0.19, lowpass: 1500 })
+  }
+}
+
+/** 窓の下の道の出来事が立てる音。index は何回目か（1から）で、1回目は窓を見下ろすときに鳴る。 */
+function playYard(graph: Graph, event: YardEvent, index: number): void {
+  const { tone, burst } = graph
+  const first = index === 1
+  const gain = SOUND.yard * (first ? 1.7 : 1)
+  const pan = 0.5
+  const flickered = (): void => {
+    // 街灯が瞬く
+    burst({ filter: 'highpass', from: 5200, attack: 0.001, seconds: 0.05, gain: gain * 0.4, pan })
+    tone({ type: 'sawtooth', from: 100, seconds: 0.2, attack: 0.01, gain: gain * 0.16, pan, lowpass: 1600 })
+  }
+  const dread = (delay: number): void => {
+    if (!first) return
+    tone({ from: 62, to: 37, attack: 0.01, seconds: 1.6, gain: 0.8, delay })
+    for (const from of [466, 494]) tone({ from, to: from * 0.96, attack: 0.02, seconds: 1.4, gain: 0.1, delay, pan })
+  }
+  switch (event) {
+    case 'gazer':
+      flickered()
+      for (let i = 0; i < (first ? 1 : 3); i++) hardStep(graph, { gain: gain * 0.8, pitch: 150, delay: 0.05 + i * 0.07, pan })
+      dread(0.12)
+      break
+    case 'creepingJizo':
+      flickered()
+      burst({ filter: 'bandpass', from: 420, to: 290, q: 1.6, attack: 0.05, seconds: 0.7, gain: gain * 1.3, delay: 0.04, pan })
+      tone({ from: 92, to: 52, attack: 0.002, seconds: 0.22, gain: gain * 1.3, delay: 0.7, pan })
+      dread(0.7)
+      break
+    case 'pointed':
+      flickered()
+      for (let i = 0; i < 3; i++) pullCloth(graph, { gain: gain * 0.6, pitch: 620 + i * 90, delay: 0.05 + i * 0.06, pan: pan - i * 0.2 }, 0.3)
+      dread(0.16)
+      break
+    case 'blackGutter':
+    case 'redFlood': {
+      const heavy = event === 'redFlood'
+      for (let i = 0; i < (heavy ? 3 : 6); i++) tone({ from: 130 + random01(index * 7 + i) * 170, to: 330 + random01(index + i * 3) * 260, attack: 0.01, seconds: 0.09, gain: gain * 0.34, delay: random01(index * 3 + i) * (heavy ? 3 : 2.2), pan })
+      burst({ filter: 'lowpass', from: heavy ? 420 : 260, to: heavy ? 300 : 180, attack: 1, seconds: heavy ? 4.3 : 2.4, gain: gain * (heavy ? 0.75 : 0.36), pan })
+      if (first) dread(1)
+      break
+    }
+    case 'backward':
+      // 膨らんでから断ち切れる、逆さの足音と車の音
+      for (let i = 0; i < 7; i++) burst({ filter: 'bandpass', from: 380, to: 900, q: 1.2, attack: 0.2, seconds: 0.22, gain: gain * 0.5, delay: 0.3 + i * 0.6, pan: 0.8 - i * 0.12 })
+      burst({ filter: 'lowpass', from: 240, to: 800, attack: 2.4, seconds: 2.9, gain: gain * 1.1, delay: 0.2, pan })
+      tone({ type: 'sawtooth', from: 70, to: 118, attack: 2, seconds: 2.8, gain: gain * 0.3, delay: 0.2, pan, lowpass: 420 })
+      break
+    case 'groundFire':
+      if (first) {
+        tone({ from: 74, to: 29, attack: 0.02, seconds: 2.6, gain: 1.1, delay: 0.75 })
+        for (const [i, delay] of [0.8, 0.98, 1.85].entries()) splitAir(graph, { gain: 0.8 - i * 0.15, pitch: 900 + i * 200, delay, pan })
+      }
+      burst({ filter: 'lowpass', from: 150, to: 100, attack: 1.2, seconds: 5.4, gain: gain * 0.6, pan })
+      for (let i = 0; i < 6; i++) burst({ filter: 'bandpass', from: 900 + random01(index + i) * 1700, q: 3, attack: 0.002, seconds: 0.035, gain: gain * 0.35, delay: random01(index * 5 + i) * 4.6, pan })
+      break
+    case 'strayTrain':
+      // 線路のない道を、電車が抜けていく
+      burst({ filter: 'lowpass', from: 220, to: 900, attack: 0.7, seconds: 3.9, gain: gain * 1.7, pan: 0.4 })
+      burst({ filter: 'bandpass', from: 2300, to: 800, q: 0.9, attack: 0.5, seconds: 3.2, gain: gain * 0.6, pan: 0.4 })
+      for (const from of [370, 440]) tone({ type: 'sawtooth', from, to: from * 0.84, attack: 0.03, seconds: 1.3, gain: gain * 0.22, delay: 0.3, pan, lowpass: 1500 })
+      for (let i = 0; i < 9; i++) for (const gap of [0, 0.08]) burst({ filter: 'bandpass', from: 320, to: 170, q: 1.2, attack: 0.002, seconds: 0.1, gain: gain * 1.3 * (1 - i * 0.08), delay: 0.65 + i * 0.36 + gap, pan: 0.4 })
+      break
+    case 'balloonPeek':
+      // バーナーの炎と、笑い声
+      burst({ filter: 'bandpass', from: 380, to: 900, q: 0.6, attack: 0.25, seconds: 1.9, gain: gain * 1.4, pan })
+      burst({ filter: 'highpass', from: 2400, attack: 0.3, seconds: 1.6, gain: gain * 0.16, pan })
+      laugh(graph, { gain: gain * 1.1, pitch: 92, delay: 1.5, pan, lowpass: 900 })
+      if (first) dread(1.1)
+      break
+    case 'flock':
+      for (let i = 0; i < (first ? 26 : 6); i++) burst({ filter: 'bandpass', from: 1500 + random01(index + i) * 1700, q: 1.4, attack: 0.004, seconds: 0.05, gain: gain * 0.4, delay: random01(index + i * 3) * 1.8, pan: 0.2 + random01(i) * 0.7 })
+      for (let i = 0; i < (first ? 5 : 2); i++) {
+        const [at, pitch] = [0.5 + i * 0.42 + random01(index * 3 + i) * 0.2, 610 + random01(index + i * 7) * 170]
+        tone({ type: 'sawtooth', from: pitch, to: pitch * 0.74, attack: 0.02, seconds: 0.24, gain: gain * 0.3, delay: at, pan, lowpass: 2100 })
+        burst({ filter: 'bandpass', from: pitch * 2.4, to: pitch * 1.8, q: 2.4, attack: 0.02, seconds: 0.24, gain: gain * 0.6, delay: at, pan })
+      }
+      break
+    case 'charred':
+      // 焼けた事務所で、電話が鳴る。鳴り終わる前に、誰かが取る
+      for (const at of first ? [0.4, 1.5, 2.6] : [0, 1.4]) for (const from of [1180, 1420]) for (let k = 0; k < 9; k++) tone({ type: 'triangle', from, attack: 0.003, seconds: 0.05, gain: gain * 0.13, delay: at + k * 0.06, pan, lowpass: 1900 })
+      hardStep(graph, { gain: gain * 0.4, pitch: 240, delay: first ? 3.35 : 2.2, pan })
+      break
+    case 'ownRoom':
+      // 自分の部屋と同じスイッチの音がして、同じ部屋がもう1つ点く
+      click(graph, first ? 0.05 : 0, gain * 0.9)
+      dread(0.1)
+      break
+    case 'misshapen':
+      for (let i = 0; i < 12; i++) burst({ filter: 'bandpass', from: 1900 + random01(index + i) * 1500, q: 4, attack: 0.001, seconds: 0.03, gain: gain * 0.5, delay: 0.5 + i * 0.2, pan: 0.3 + random01(i * 3) * 0.6 })
+      if (first) dread(1.1)
+      break
+    case 'carsVanish':
+      // 近づいてきた車の音が、道の途中で落ちて、途切れる
+      burst({ filter: 'lowpass', from: 260, to: 760, attack: 1.1, seconds: 1.35, gain: gain * 1.2, pan })
+      tone({ type: 'sawtooth', from: 82, to: 104, attack: 0.9, seconds: 1.3, gain: gain * 0.32, pan, lowpass: 480 })
+      burst({ filter: 'bandpass', from: 1500, to: 380, q: 1.4, attack: 0.01, seconds: 0.55, gain: gain * 0.42, delay: 1.3, pan })
+      break
+  }
+}
+
 /** 遠方被害が起きた瞬間。地鳴りは共通で、届き方ごとの音を重ねる。 */
 function playOmen(graph: Graph, omen: WorldOmen): void {
   const { tone, burst } = graph
+  // 窓の下の道の音と隣の声は、出来事に合わせて updateRoom が鳴らす
+  if (isYardEvent(omen) || omen === 'neighborCall') return
+  if (omen === 'distantBlast') {
+    // 音のない閃光の後、遅れて衝撃が届く
+    const { flash, shock } = TIMELINE.distantBlast
+    tone({ from: 3300, to: 2900, attack: 0.02, seconds: shock - flash, gain: 0.05, delay: flash })
+    tone({ from: 70, to: 24, attack: 0.004, seconds: 2.4, gain: 1.4, delay: shock })
+    burst({ filter: 'lowpass', from: 900, to: 90, attack: 0.02, seconds: 2.3, gain: 1.3, delay: shock, pan: 0.4 })
+    for (let i = 0; i < 16; i++) burst({ filter: 'bandpass', from: 1900 + random01(i * 3) * 2600, q: 9, attack: 0.001, seconds: 0.05, gain: 0.3 * (1 - i / 18), delay: shock + 0.05 + i * 0.05, pan: random01(i * 7) * 1.4 - 0.5 })
+    return
+  }
+  if (omen === 'hush') {
+    // 街の音が、上から順に消える。残るのは、耳の奥の音だけ
+    const { fall } = TIMELINE.hush
+    burst({ filter: 'lowpass', from: 1800, to: 60, attack: 0.02, seconds: 1.2, gain: 0.5, delay: fall, pan: 0.4 })
+    for (const from of [6120, 6150]) tone({ from, attack: 0.5, seconds: 2.6, gain: 0.016, delay: fall + 0.5 })
+    return
+  }
   if (omen === 'double') {
     // 同じ一言が、左右から少しずれて聞こえる
     for (const [i, pan] of [-0.7, 0.7].entries()) {
@@ -1787,6 +1955,23 @@ function playHaunt(graph: Graph, haunt: HauntId): void {
     tone({ type: 'sawtooth', from: 260, to: 1500, attack: 0.2, seconds: 1.3, gain: 0.12, lowpass: 3000 })
     for (let i = 0; i < 16; i++) burst({ filter: 'bandpass', from: 1200 + i * 130, q: 5, attack: 0.02, seconds: 0.06, gain: 0.35, delay: i * 0.075 })
     click(graph, 1.4, 0.8)
+  } else if (haunt === 'condolence') {
+    // 廊下を来た足音が止まり、ドアが軋む。遠くで、鐘が1つ鳴る
+    const { creak, away } = TIMELINE.doorVisitor
+    creakDoor(graph, { gain: 0.6, pitch: 128, delay: creak }, 1.1)
+    for (const [i, from] of [262, 523, 787].entries()) tone({ from, to: from * 0.995, attack: 0.004, seconds: 2.8, gain: 0.16 / (i + 1), delay: 1.35 })
+    pullCloth(graph, { gain: 0.5, pitch: 640, delay: 1.7 }, 0.5)
+    for (const at of [0, 0.42, 0.84]) tone({ from: 88, to: 46, seconds: 0.16, gain: 0.45, delay: away + 0.3 + at })
+  } else if (haunt === 'mirrorGuest') {
+    const { off, seen, turn, on } = TIMELINE.mirrorGuest
+    click(graph, off, 0.8)
+    tone({ from: 71, to: 38, attack: 0.01, seconds: 1.4, gain: 0.9, delay: seen })
+    for (const from of [554, 587, 831]) tone({ type: 'sawtooth', from, to: from * 1.04, attack: 0.02, seconds: 0.9, gain: 0.09, delay: seen, lowpass: 2200 })
+    pullCloth(graph, { gain: 0.5, pitch: 520, delay: turn }, 0.5)
+    click(graph, on, 0.6)
+  } else if (haunt === 'windowRain') {
+    burst({ filter: 'bandpass', from: 2100, to: 2700, q: 0.7, attack: 1.4, seconds: 3.4, gain: 0.3, pan: 0.6 })
+    for (let i = 0; i < 26; i++) tone({ from: 900 + random01(i) * 900, to: 420, attack: 0.001, seconds: 0.03, gain: 0.12, delay: 0.2 + (i / 26) ** 0.7 * 3, pan: 0.6 })
   }
 }
 
@@ -2568,6 +2753,11 @@ export function createSoundManager(): SoundManager {
   let lastGust = -1
   let lastCard = -1
   let lastShade = -1
+  /** 窓の下の道の出来事ごとの、最後に鳴らした回 */
+  const lastYard = new Map<YardEvent, number>()
+  let lastAsk = -1
+  let lastNotice = -1
+  let lastReflection = 0
   let nextChew = 0
   let lastCall = -1
   let lastFlash = -1
@@ -2714,12 +2904,13 @@ export function createSoundManager(): SoundManager {
   }
 
   /** raid は、三日目の最後の緊急ニュースで、窓の外のサイレンが高まった度合い（0〜1） */
-  const updateRoom = (g: Graph, time: number, state: Readonly<GameState>, raid: number, outside: boolean): void => {
+  const updateRoom = (g: Graph, time: number, state: Readonly<GameState>, raid: number, outside: boolean, hushed: boolean): void => {
     const now = g.context.currentTime
     const { haunts } = state.damage
     const over = state.phase === 'gameover' || state.phase === 'cleared'
-    glide(g, g.night.gain, outside ? SOUND.night : 0, 0.35)
-    glide(g, g.wind.gain, 0.32 + 0.24 * Math.sin(time * 0.31) + 0.14 * Math.sin(time * 0.83), 0.4)
+    // 誰もいなくなった町では、遠くの車の音まで消える（ANM-52）
+    glide(g, g.night.gain, outside && !hushed ? SOUND.night : 0, 0.35)
+    glide(g, g.wind.gain, hushed ? 0.03 : 0.32 + 0.24 * Math.sin(time * 0.31) + 0.14 * Math.sin(time * 0.83), 0.4)
     glide(g, g.windTone.frequency, 430 + 120 * Math.sin(time * 0.23), 0.5)
     glide(g, g.fridge.gain, outside ? 0 : SOUND.fridge, 0.2)
     const has = (haunt: HauntId): boolean => !over && haunts.some(({ outcome }) => outcome.haunt === haunt)
@@ -2730,6 +2921,7 @@ export function createSoundManager(): SoundManager {
     glide(g, g.siren.gain, over ? 0 : SOUND.siren * Math.max(sirenLevel, raid * SOUND.raidSiren) * (0.6 + 0.4 * Math.sin(time * 0.35)), 0.8)
     glide(g, g.sirenTone.frequency, 430 + 110 * Math.sin(time * 0.75), 0.05)
 
+    glide(g, g.rain.gain, has('windowRain') && !outside ? SOUND.windowRain * (0.8 + 0.2 * Math.sin(time * 0.6)) : 0, 1.2)
     glide(g, g.crowd.gain, !over && hasOmen(state.damage, 'crowded') ? SOUND.crowd * (0.75 + 0.25 * Math.sin(time * 0.4)) : 0, 1)
 
     if (state.phase === 'dying' || over || outside) return
@@ -2752,6 +2944,40 @@ export function createSoundManager(): SoundManager {
       const cycle = Math.floor(underBed.age / ESCALATION.bedBreathEvery)
       if (cycle !== lastBedBreath) breatheUnderBed(g, SOUND.underBed, cycle)
       lastBedBreath = cycle
+    }
+    for (const { event, age } of [
+      ...state.damage.scars.map(({ outcome, age }) => ({ event: outcome.omen, age })),
+      ...haunts.map(({ outcome, age }) => ({ event: outcome.haunt, age })),
+    ]) {
+      if (!isYardEvent(event)) continue
+      const beat = yardBeat(event, age)
+      const former = lastYard.get(event)
+      // 部屋へ戻ってきたときは、数だけを合わせて、鳴らさない
+      if (beat > (former ?? (age < 1 ? 0 : beat))) playYard(g, event, beat)
+      lastYard.set(event, beat)
+    }
+    const asked = state.damage.scars.find(({ outcome }) => outcome.omen === 'neighborCall')
+    if (asked) {
+      const index = Math.floor((asked.age - TIMELINE.neighborCall.voice) / ESCALATION.neighborEvery)
+      if (index > lastAsk && (index === 0 || lastAsk >= 0)) askName(g, SOUND.neighborVoice * (index === 0 ? 1.7 : 1), index)
+      lastAsk = index
+    }
+    const announced = haunts.find(({ outcome }) => outcome.haunt === 'loudspeaker')
+    if (announced) {
+      const index = Math.floor((announced.age - TIMELINE.loudspeaker.chime) / ESCALATION.speakerEvery)
+      if (index > lastNotice && (index === 0 || lastNotice >= 0)) announceAddress(g, SOUND.loudspeaker * (index === 0 ? 1.3 : 0.7), index % 2 === 0)
+      lastNotice = index
+    }
+    const mirrored = haunts.find(({ outcome }) => outcome.haunt === 'mirrorGuest')
+    if (mirrored) {
+      // 初めの一度は playHaunt が鳴らす。その後は、画面が落ちるたびに鳴る
+      const index = reflectionTurn(mirrored.age)
+      if (index > lastReflection && index > 0) {
+        click(g, 0, SOUND.mirrored)
+        g.tone({ from: 64, to: 40, attack: 0.02, seconds: 1, gain: SOUND.mirrored * 0.9 })
+        click(g, ESCALATION.mirrorSeconds, SOUND.mirrored * 0.8)
+      }
+      lastReflection = index
     }
     if (hasOmen(state.damage, 'laughter')) {
       // 発生した瞬間の笑い声は playOmen が鳴らす
@@ -2973,7 +3199,7 @@ export function createSoundManager(): SoundManager {
       updateTv(graph, time, atmosphere, frame)
       updateIntrusion(graph, time, state, frame)
       const urgentSeconds = !frame.interlude && !frame.commentary && frame.urgent && frame.signal === 'on' ? frame.slotSeconds : 0
-      updateRoom(graph, time, state, smooth(8, 34, urgentSeconds), atmosphere.outside)
+      updateRoom(graph, time, state, smooth(8, 34, urgentSeconds), atmosphere.outside, atmosphere.outside && atmosphere.traces['ANM-52'] !== undefined)
     },
     play(event, state) {
       if (!graph) return
@@ -3003,6 +3229,10 @@ export function createSoundManager(): SoundManager {
           lastGust = -1
           lastCard = -1
           lastShade = -1
+          lastYard.clear()
+          lastAsk = -1
+          lastNotice = -1
+          lastReflection = 0
           nextChew = 0
           lastCall = -1
           lastFlash = -1
@@ -3095,6 +3325,26 @@ export function createSoundManager(): SoundManager {
       } else if (kind === 'flutter') {
         // 何十羽もの羽が、同時に擦れる
         for (let i = 0; i < 6; i++) graph.burst({ filter: 'bandpass', from: 1500 + random01(seed + i) * 1700, q: 1.4, attack: 0.004, seconds: 0.05, gain: 0.13 * level, delay: i * 0.013, pan: pan * 0.4 + (random01(seed + i * 3) - 0.5) })
+      } else if (kind === 'gust') {
+        // 渦の壁の風。低いうなりと、砂の擦れる音
+        graph.burst({ filter: 'lowpass', from: 260, to: 480, attack: 0.5, seconds: 1.7, gain: 0.62 * level, pan })
+        graph.burst({ filter: 'bandpass', from: 1700 + seed * 8, to: 900, q: 0.8, attack: 0.4, seconds: 1.4, gain: 0.12 * level, pan: -pan * 0.5 })
+      } else if (kind === 'rail') {
+        // 遠くの車輪が、レールを伝って鳴る。高い唸りと、細かい打音
+        graph.tone({ type: 'triangle', from: 1240 + seed * 0.5, to: 1310, attack: 0.12, seconds: 0.6, gain: 0.05 * level, pan })
+        graph.burst({ filter: 'bandpass', from: 2600, to: 3100, q: 9, attack: 0.1, seconds: 0.55, gain: 0.2 * level, pan })
+        for (const delay of [0, 0.11]) graph.tone({ from: 410, to: 260, attack: 0.001, seconds: 0.07, gain: 0.12 * level, delay, pan })
+      } else if (kind === 'pass') {
+        // 見えない電車が、すぐ脇を抜けていく
+        graph.burst({ filter: 'lowpass', from: 240, to: 900, attack: 0.5, seconds: 3.1, gain: 1.1 * level })
+        graph.burst({ filter: 'bandpass', from: 2400, to: 700, q: 0.9, attack: 0.35, seconds: 2.6, gain: 0.5 * level })
+        graph.tone({ type: 'sawtooth', from: 392, to: 311, attack: 0.04, seconds: 1.5, gain: 0.16 * level, lowpass: 1400 })
+        graph.tone({ type: 'sawtooth', from: 466, to: 370, attack: 0.04, seconds: 1.5, gain: 0.13 * level, lowpass: 1400 })
+        for (let i = 0; i < 10; i++) for (const gap of [0, 0.075]) graph.burst({ filter: 'bandpass', from: 340, to: 180, q: 1.2, attack: 0.002, seconds: 0.1, gain: (0.85 - i * 0.075) * level, delay: 0.12 + i * 0.26 + gap })
+      } else if (kind === 'rumble') {
+        // 裂け目の底で、岩が煮える
+        graph.burst({ filter: 'lowpass', from: 130, to: 90, attack: 0.5, seconds: 2, gain: 0.6 * level, pan })
+        for (let i = 0; i < 4; i++) graph.burst({ filter: 'bandpass', from: 900 + random01(seed + i) * 1600, q: 3, attack: 0.002, seconds: 0.03, gain: 0.16 * level, delay: random01(seed + i * 5) * 1.5, pan })
       } else creakDoor(graph, { gain: 0.3 * level, pitch: 420 + seed * 0.6, pan }, 0.34)
     },
     dispose() {

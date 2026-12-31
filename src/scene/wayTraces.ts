@@ -5,6 +5,9 @@ import { createDevouredTrace, createWadersTrace } from './traceApproach.ts'
 import {
   createBirdsTrace, createCustomerTrace, createMisshapenTrace, createPointingTrace, createSoakedTrace, createStoppedTrace, createStrayJizoTrace, createWindowsTrace,
 } from './tracePeople.ts'
+import { CALM } from './townMood.ts'
+import { createBalloonsTrace, createEmptyTrace, createImpactTrace, createInkTrace, createNoonTrace, createOutageTrace, createStormTrace, createTideTrace } from './traceSky.ts'
+import { createChasmTrace, createFissureTrace, createMonitorTrace, createQuakeTrace, createRailTrace, createRiftTrace, createSunkenTrace } from './traceGround.ts'
 import { type Trace, type TraceCue, type TraceHost, type TraceStop, type TraceView, turnBetween } from './traceKit.ts'
 import {
   createAjarTrace, createBlackPostTrace, createCatBillTrace, createCondolenceTrace, createDoorsTrace, createExtraStepTrace, createFlagsTrace, createMailTrace, createMirrorTrace, createNoticeTrace, createSwingTrace, createVendingEyesTrace,
@@ -40,6 +43,23 @@ const MAKERS: Readonly<Record<TraceId, (host: TraceHost) => Trace>> = {
   'ANM-56': createMisshapenTrace,
   'ANM-58': createPointingTrace,
   'ANM-74': createBirdsTrace,
+  'ANM-03': createImpactTrace,
+  'ANM-06': createTideTrace,
+  'ANM-14': createInkTrace,
+  'ANM-52': createEmptyTrace,
+  'ANM-53': createBalloonsTrace,
+  'ANM-57': createOutageTrace,
+  'ANM-63': createNoonTrace,
+  'ANM-94': createStormTrace,
+  'ANM-17': createQuakeTrace,
+  'ANM-40': createChasmTrace,
+  'ANM-41': createFissureTrace,
+  'ANM-43': createMonitorTrace,
+  'ANM-47': createRailTrace,
+  'ANM-49': createSunkenTrace,
+  'ANM-87': createRiftTrace,
+  // 道の姿は変えず、同じ道をもう1度歩かせる（gameState.ts）
+  'ANM-19': () => ({ build: () => [], show() {} }),
 }
 const IDS = Object.keys(MAKERS) as TraceId[]
 
@@ -47,8 +67,8 @@ export interface WayTraces {
   /** この跡に要る物を作る。準備で写しておく地点を返す。すべて作ってあれば空 */
   build(traces: Traces): readonly TraceStop[]
   /** 作ってある跡だけを見せる。moved は、影を描き直すべきか */
-  update(deltaSeconds: number, walker: Pick<Walker, 'x' | 'z' | 'yaw' | 'distance'>, traces: Traces, halfView: number): { moved: boolean; cues: readonly TraceCue[] }
-  bulb(x: number): { at: Vec3; intensity: number } | null
+  update(deltaSeconds: number, walker: Pick<Walker, 'x' | 'z' | 'yaw' | 'distance'>, traces: Traces, halfView: number): { restarted: boolean; moved: boolean; cues: readonly TraceCue[] }
+  bulb(x: number): { at: Vec3; intensity: number; tint?: number } | null
   blocks(x: number, z: number): boolean
 }
 
@@ -76,9 +96,11 @@ export function createWayTraces(host: TraceHost): WayTraces {
     update(delta, { x, z, yaw, distance }, traces, halfView) {
       const wanted = IDS.map((id) => stageOf(traces, id)).join('')
       let moved = false
+      const restarted = shown !== wanted || distance === 0
       // 跡の段階が変わるか、歩き直したら、すべてを初めの姿へ戻す
-      if (shown !== wanted || distance === 0) {
+      if (restarted) {
         live = []
+        Object.assign(host.mood, CALM)
         for (const id of IDS) {
           const trace = made.get(id)
           if (!trace) continue
@@ -110,7 +132,7 @@ export function createWayTraces(host: TraceHost): WayTraces {
         },
       }
       for (const { trace, stage } of live) trace.update?.(view, stage)
-      return { moved, cues }
+      return { restarted, moved, cues }
     },
     bulb(x) {
       for (const { trace, stage } of live) {

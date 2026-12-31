@@ -15,7 +15,26 @@ import type { ActiveEffects, RegionId, TvEffect } from '../broadcast/tvCanvas.ts
  * moon: 顔のある月が、窓のすぐ外まで降りてきて居座る / cough: 窓の外が咳であふれ、明かりが一つずつ消えていく
  * flyingTown: 明かりの点いた家が、窓の外を飛んでいく / gnawed: 何かが建物を噛み砕く音が続き、街並みに食い千切られた跡が増えていく
  */
+/**
+ * 窓の下の道で起きること。放送で見逃したことが、そのまま道で起きる。scene/outsideStage.ts が描く
+ * gazer: 街灯の下から見上げる1人 / creepingJizo: 街灯が瞬くたびに近づく地蔵 / blackGutter: 側溝から広がる黒い水
+ * redFlood: 道に溢れる赤い水 / backward: 人も車も、後ろ向きに進む / groundFire: 光る裂け目が伸びてくる
+ * strayTrain: 線路のない道を、満員の電車が通る / balloonPeek: 歯を剥いた気球が、窓を覗く / flock: 電線と道を埋める鳥
+ * charred: 焼け焦げた建物の窓に、明かりと人影 / ownRoom: 向かいの窓に、この部屋が映る / pointed: 道に立つ全員が、この窓を指す
+ * misshapen: 向かいの窓の人影の、腕や首の数が合わない / carsVanish: 道の途中で、車が消えていく
+ */
+export const YARD_EVENTS = [
+  'gazer', 'creepingJizo', 'blackGutter', 'redFlood', 'backward', 'groundFire', 'strayTrain', 'balloonPeek', 'flock', 'charred', 'ownRoom', 'pointed', 'misshapen', 'carsVanish',
+] as const
+export type YardEvent = (typeof YARD_EVENTS)[number]
+export const isYardEvent = (id: string): id is YardEvent => (YARD_EVENTS as readonly string[]).includes(id)
+
+/** distantBlast: 音のない閃光と、遅れて届く衝撃 / neighborCall: 隣の部屋から、名前を尋ねる声 / hush: 街の音が、すべて消える */
 export type WorldOmen =
+  | YardEvent
+  | 'distantBlast'
+  | 'neighborCall'
+  | 'hush'
   | 'fire'
   | 'flash'
   | 'quake'
@@ -66,8 +85,15 @@ export interface WorldOutcome {
  * postcards: 玄関の郵便受けから、この部屋宛てのはがきが差し込まれ、床に積もり続ける
  * wallShadows: 電気スタンドが瞬くたびに、そこにいない人の影が、壁に1人ずつ増える
  * airCrack: テレビの左手前の空中にひびが走り、欠けた穴の奥で目が開く。その後も、間を置いて覗く / needleCeiling: 天井から針の先が突き出し、増え続けて、1本ずつ落ちる
+ * windowRain: 自室の窓にだけ、雨が降り続ける / loudspeaker: 屋外のスピーカーが、この部屋の住所を読み上げる
+ * mirrorGuest: 玄関の姿見の中にだけ、人が立っている / condolence: 供花を抱えた喪服の人が、玄関に立つ
  */
 export type HauntId =
+  | YardEvent
+  | 'windowRain'
+  | 'loudspeaker'
+  | 'mirrorGuest'
+  | 'condolence'
   | 'redDarkness'
   | 'surroundHum'
   | 'handprints'
@@ -235,8 +261,8 @@ export const ANOMALIES: readonly Anomaly[] = [
     fits: at('stargazing'),
     outcome: {
       kind: 'world',
-      omen: 'quake',
-      message: '遠い地鳴り。部屋が、かすかに揺れている。',
+      omen: 'distantBlast',
+      message: '音のしない光。……遅れて、部屋が揺れた。',
       region: '隣県 沿岸部',
       bulletin: '【速報】隣県沿岸部が壊滅 直径数キロの落下物か',
       report: '落下物により壊滅。海岸線が消えた。',
@@ -277,8 +303,8 @@ export const ANOMALIES: readonly Anomaly[] = [
     fits: at('oldBridge'),
     outcome: {
       kind: 'world',
-      omen: 'siren',
-      message: '遠くで、防災無線のサイレンが鳴り始めた。',
+      omen: 'redFlood',
+      message: '下の道に、赤い水が溢れている。水は、坂の上へ流れていく。',
       region: '北川流域',
       bulletin: '北川流域の市町村と通信途絶 川には近づかないでください',
       report: '全市町村と通信途絶。水は今も上流へ流れている。',
@@ -293,8 +319,8 @@ export const ANOMALIES: readonly Anomaly[] = [
     fits: at('yearMarket'),
     outcome: {
       kind: 'player_erode',
-      message: '玄関のドアが、少し開いている。誰かが立っている。',
-      haunt: 'doorVisitor',
+      message: '窓の下の道に、誰かが立ち止まっている。……こちらを見上げている。',
+      haunt: 'gazer',
     },
   },
   {
@@ -377,8 +403,8 @@ export const ANOMALIES: readonly Anomaly[] = [
     fits: inNews,
     outcome: {
       kind: 'player_erode',
-      message: '天井から、水が落ちてくる。床の水溜まりが黒い。',
-      haunt: 'leak',
+      message: '窓に、雨が当たっている。外の道は、乾いている。',
+      haunt: 'windowRain',
     },
   },
   {
@@ -390,8 +416,8 @@ export const ANOMALIES: readonly Anomaly[] = [
     fits: inNews,
     outcome: {
       kind: 'world',
-      omen: 'dark',
-      message: '窓の外の明かりが、一つ残らず消えた。',
+      omen: 'neighborCall',
+      message: '隣の部屋から、声がする。……お名前は、と聞いている。',
       region: '中央区',
       bulletin: '中央区の全住民の記録が見つかりません 該当する区は存在しないとの回答',
       report: '住民の記録がすべて消失。区があったことを誰も覚えていない。',
@@ -538,8 +564,8 @@ export const ANOMALIES: readonly Anomaly[] = [
     sentence: '昨日全焼し更地になった駅前ビルで、今朝も通常どおり開店セールが行われました。',
     outcome: {
       kind: 'world',
-      omen: 'procession',
-      message: '窓の外を、大勢の足音が同じ方角へ歩いていく。',
+      omen: 'charred',
+      message: '向かいの建物が、焼け焦げている。窓には明かりが点いて、誰かが働いている。',
       region: '新町',
       bulletin: '新町の駅前ビル跡地で行方不明者相次ぐ 跡地には近づかないでください',
       report: '住民が焼け跡へ入り続け、誰も出てこない。',
@@ -674,8 +700,8 @@ export const ANOMALIES: readonly Anomaly[] = [
     fits: at('clockShop'),
     outcome: {
       kind: 'player_erode',
-      message: '画面の時刻が、戻っている。このニュースは、さっき観たはずだ。',
-      haunt: 'rewind',
+      message: '下の道を、車も人も、後ろ向きに進んでいく。',
+      haunt: 'backward',
     },
   },
   {
@@ -688,8 +714,8 @@ export const ANOMALIES: readonly Anomaly[] = [
     fits: at('postOffice'),
     outcome: {
       kind: 'player_erode',
-      message: '天井から、水が落ちてくる。ポストから溢れていたのと同じ、黒い水だ。',
-      haunt: 'leak',
+      message: '下の道の側溝から、黒い水が溢れている。ポストと同じ水だ。',
+      haunt: 'blackGutter',
     },
   },
   {
@@ -716,8 +742,8 @@ export const ANOMALIES: readonly Anomaly[] = [
     fits: at('oldTunnel'),
     outcome: {
       kind: 'player_erode',
-      message: '玄関のドアが、少し開いている。鏡の中にいた人が、立っている。',
-      haunt: 'doorVisitor',
+      message: '消えたテレビの画面に、誰かが映っている。……振り向いても、誰もいない。',
+      haunt: 'mirrorGuest',
     },
   },
   {
@@ -730,8 +756,8 @@ export const ANOMALIES: readonly Anomaly[] = [
     fits: at('jizoRoad'),
     outcome: {
       kind: 'player_erode',
-      message: 'この部屋にも、1人多い。すぐ後ろで、息をしている。',
-      haunt: 'breathBehind',
+      message: '下の道に、地蔵が1体立っている。さっきまで、なかったはずだ。',
+      haunt: 'creepingJizo',
     },
   },
   {
@@ -775,8 +801,8 @@ export const ANOMALIES: readonly Anomaly[] = [
     fits: at('memorialSite'),
     outcome: {
       kind: 'player_erode',
-      message: '玄関のドアが、少し開いている。喪服の誰かが、こちらを見ている。',
-      haunt: 'doorVisitor',
+      message: '玄関のドアが、少し開いている。喪服の誰かが、花を抱えて立っている。',
+      haunt: 'condolence',
     },
   },
   {
@@ -789,8 +815,8 @@ export const ANOMALIES: readonly Anomaly[] = [
     fits: at('snowPass'),
     outcome: {
       kind: 'world',
-      omen: 'quake',
-      message: '遠くで、何かが崩れ落ちていく。部屋が揺れている。',
+      omen: 'carsVanish',
+      message: '車の音が、途中で消えた。……下の道の先が、ない。',
       region: '環状高速 沿線',
       bulletin: '【速報】環状高速の先で道路が消失 走行中の車と連絡が取れません',
       report: '表示のとおり、道路が消えた。その先の町へ行く道はもうない。',
@@ -806,8 +832,8 @@ export const ANOMALIES: readonly Anomaly[] = [
     fits: at('pileup'),
     outcome: {
       kind: 'world',
-      omen: 'fire',
-      message: '窓の外、遠くの空が赤い。裂け目は、街まで届いていた。',
+      omen: 'groundFire',
+      message: '下の道に、赤く光る裂け目が走った。街まで、届いていた。',
       region: '環状高速 東側',
       bulletin: '環状高速の裂け目が東側の市街地へ拡大 火の勢いは衰えていません',
       report: '裂け目が市街地へ達し、一帯が燃え落ちた。',
@@ -837,8 +863,8 @@ export const ANOMALIES: readonly Anomaly[] = [
     fits: at('bonusSeason'),
     outcome: {
       kind: 'player_erode',
-      message: '街じゅうの画面に、この部屋が映っている。……見られている。',
-      haunt: 'watched',
+      message: '向かいの窓に、テレビを観ている人がいる。……あれは、この部屋だ。',
+      haunt: 'ownRoom',
     },
   },
   {
@@ -899,8 +925,8 @@ export const ANOMALIES: readonly Anomaly[] = [
     fits: at('lastRun'),
     outcome: {
       kind: 'world',
-      omen: 'procession',
-      message: '窓の外を、大勢の足音が通り過ぎていく。終電は、もう出たはずだ。',
+      omen: 'strayTrain',
+      message: '窓の下を、電車が通り過ぎていく。線路は、ないはずだ。',
       region: '中央駅 周辺',
       bulletin: '中央駅に運行記録のない電車が到着 降りた乗客には近づかないでください',
       report: '降りてきた乗客が街を埋め、住民と入れ替わった。',
@@ -972,8 +998,8 @@ export const ANOMALIES: readonly Anomaly[] = [
     fits: at('jubilee'),
     outcome: {
       kind: 'world',
-      omen: 'dark',
-      message: '窓の外の明かりが、すべて消えた。この街に残っているのは、1人だけだ。',
+      omen: 'hush',
+      message: '街の音が、消えた。この街に残っているのは、1人だけだ。',
       region: '西都市 全域',
       bulletin: '西都市の人口は現在1人です 残っている方は、窓に近づかないでください',
       report: '市民が1人を残して消えた。残った1人は、この部屋にいる。',
@@ -989,8 +1015,8 @@ export const ANOMALIES: readonly Anomaly[] = [
     fits: at('balloonField'),
     outcome: {
       kind: 'world',
-      omen: 'laughter',
-      message: '窓の外を、笑い声が通り過ぎていく。……あの気球と、同じ顔で笑っている。',
+      omen: 'balloonPeek',
+      message: '窓の外に、大きな顔がある。……あの気球と、同じ顔だ。',
       region: '西都市 中心街',
       bulletin: '西都市の中心街で、笑いの止まらない人が急増 気球を見上げないでください',
       report: '気球を見た人が全員、同じ顔で笑い続けている。',
@@ -1035,8 +1061,8 @@ export const ANOMALIES: readonly Anomaly[] = [
     fits: only('EXP-02'),
     outcome: {
       kind: 'world',
-      omen: 'crowded',
-      message: '向かいの建物の窓に、残らず明かりが点いた。……人ではないものまで、数えられていた。',
+      omen: 'misshapen',
+      message: '向かいの窓に、残らず明かりが点いた。……人影の、腕の数が合わない。',
       region: '市営団地',
       bulletin: '市営団地の全室に入居者を確認 うち37%は人ではありません 訪問には応じないでください',
       report: '住民の37%が人ではなくなった。割合は、今も増えている。',
@@ -1067,8 +1093,8 @@ export const ANOMALIES: readonly Anomaly[] = [
     fits: inCommentary,
     outcome: {
       kind: 'player_erode',
-      message: 'テレビの映りが悪い。……指し棒の先が、まだこちらを向いている。',
-      haunt: 'watched',
+      message: '下の道に、人が並んでいる。全員が、この窓を指している。',
+      haunt: 'pointed',
     },
   },
   {
@@ -1122,8 +1148,8 @@ export const ANOMALIES: readonly Anomaly[] = [
     patch: { bulletin: ['この部屋にだけ、お伝えしています', 'もう少し、画面に近づいてください'] },
     outcome: {
       kind: 'player_erode',
-      message: 'テレビの映りが悪い。……画面の向こうの誰かも、近づいてきた。',
-      haunt: 'watched',
+      message: '外のスピーカーが、住所を読み上げている。……この部屋の住所だ。',
+      haunt: 'loudspeaker',
     },
   },
   {
@@ -1294,8 +1320,8 @@ export const ANOMALIES: readonly Anomaly[] = [
     fits: at('waterside'),
     outcome: {
       kind: 'world',
-      omen: 'dark',
-      message: '無数の羽音が、窓の外を覆っていく。……街の明かりが、見えなくなった。',
+      omen: 'flock',
+      message: '無数の羽音が、窓の外に降りてきた。……すべて、こちらを向いている。',
       region: '西区',
       bulletin: '西区の上空を鳥の大群が覆う 日照なし 住民の安否不明',
       report: '空を覆った群れが、顔の形のまま動かない。',

@@ -1,5 +1,5 @@
 import { ANOMALIES, type Anomaly, FINALE_OUTCOME, type Outcome } from '../anomaly/anomalies.ts'
-import { ageDamage, applyOutcome, type Damage, type Ending, hasOmen, TIMELINE } from '../anomaly/escalation.ts'
+import { ageDamage, applyOutcome, type Damage, type Ending, hasOmen, TIMELINE, tracesOn } from '../anomaly/escalation.ts'
 import { HEAD_START, INTERLUDE } from '../broadcast/broadcastConfig.ts'
 import { type CameraIndex, type Cut, cutAt, leadSecondsOf, relaySecondsOf } from '../broadcast/kit.ts'
 import { COMMENTARIES, type CommentaryContent } from '../broadcast/commentary.ts'
@@ -192,6 +192,8 @@ export interface GameState {
   phase: Phase
   /** 現在の phase に入ってからの秒数 */
   phaseSeconds: number
+  /** ドアを開けたのに、コンビニの前へ戻された後か（ANM-19）。1日に1度だけ */
+  looped: boolean
   /** 弁当を机に置き始めた時点の phaseSeconds。置くまでは null。indoors の間だけ使う */
   supperAt: number | null
   /** 現在の枠を放送した秒数 */
@@ -518,6 +520,7 @@ function createState(day = 0, checkpoint: Checkpoint = NEW_GAME): GameState {
     day,
     checkpoint,
     phase: 'title',
+    looped: false,
     phaseSeconds: 0,
     slotSeconds: 0,
     solvedCount: 0,
@@ -868,6 +871,11 @@ export function createGame({ onEvent, onFound, log, isReady }: GameOptions): Gam
         state.upcoming = createProgram(state.day, state.checkpoint.aired)
       }
       else if (phase === 'daybreak' && phaseSeconds >= TIMELINE.daybreak.end) {
+        enter('walking')
+        onEvent('walk')
+      } else if (phase === 'home' && phaseSeconds >= TIMELINE.home.end && !state.looped && tracesOn(state.day, state.misses)['ANM-19']) {
+        // 同じ1本が繰り返される。帰り道も、もう1度
+        state.looped = true
         enter('walking')
         onEvent('walk')
       } else if (phase === 'home' && phaseSeconds >= TIMELINE.home.end) {

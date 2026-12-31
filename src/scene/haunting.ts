@@ -31,6 +31,7 @@ import { createCabbageHead } from '../broadcast/models/farm.ts'
 import { createFingers, FINGER } from '../broadcast/models/fingers.ts'
 import { createFogGlass, type FogGlass } from '../broadcast/models/fogWriting.ts'
 import { createFootprints, createWetSole, type Footprints, walk } from '../broadcast/models/footprints.ts'
+import { createBouquet } from '../broadcast/models/driverCab.ts'
 import { createIntercom } from '../broadcast/models/intercom.ts'
 import { createNeedleMesh, createPuncture, createRoomSteel, setNeedle } from '../broadcast/models/needles.ts'
 import { createPressedHand, pushOf } from '../broadcast/models/pressedHand.ts'
@@ -732,6 +733,8 @@ export function createHaunting(
   if (doorIntruder) scene.add(doorIntruder.object)
   const windowBreak = createWindowBreak()
   scene.add(windowBreak.object)
+  /** ANM-39 で、玄関先の人が抱えている花。流れる日にだけ作る */
+  let flowers: Group | null = null
   const shadow = createShadowFigure()
   const glare = new PointLight(HAUNTING.glareColor, 0, 3.5, 2)
   // ANM-07 で振り向いた人物と同じ姿。玄関の影と、窓に張り付く人物を兼ねる
@@ -945,15 +948,25 @@ export function createHaunting(
         glare.intensity = peeper < TIMELINE.windowPeeper.appear ? 0 : HAUNTING.peeperGlare
         glare.position.set(WINDOW.x - 0.1, WINDOW.y - 0.28, ROOM.backZ + 0.3)
       } else {
-        setPresent(visitor.object, atmosphere.visitor)
-        if (atmosphere.visitor) {
+        const { mourner } = atmosphere
+        if (mourner && !flowers) {
+          flowers = createBouquet()
+          flowers.scale.setScalar(1.35)
+          flowers.rotation.set(-0.3, Math.PI, 0.1)
+          scene.add(flowers)
+        }
+        flowers?.position.set(HAUNTING.visitorAt[0] + 0.02, mourner ? 1.0 : -50, HAUNTING.visitorAt[1] - 0.02)
+        if (flowers) flowers.visible = mourner
+        setPresent(visitor.object, atmosphere.visitor || mourner)
+        if (atmosphere.visitor || mourner) {
           const [x, z] = HAUNTING.visitorAt
-          visitor.object.position.set(x, 0, z)
+          // 花がドアに触れないよう、一歩下がって立つ
+          visitor.object.position.set(x, 0, mourner ? z + 0.26 : z)
           visitor.object.rotation.set(0, Math.PI, 0)
           visitor.object.scale.x = 1
           visitor.stand()
           visitor.turnHead(0)
-          visitor.head.group.rotation.z = 0
+          visitor.head.group.rotation.z = mourner ? 0.16 : 0
           visitor.head.setExpression({ blink: 0, mouth: 0, warp: 0, gaze: 0 })
         }
       }

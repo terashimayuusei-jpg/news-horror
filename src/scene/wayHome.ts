@@ -15,6 +15,7 @@ import {
   type SpotLight,
   type Scene,
   type Texture,
+  type WebGPURenderer,
 } from 'three/webgpu'
 import { QUALITY } from '../broadcast/broadcastConfig.ts'
 import { addSky, baseScene, place } from '../broadcast/fieldKit.ts'
@@ -22,7 +23,7 @@ import { addCable, addMesh, clamp01, createSpot, disposeSceneResources, markDyna
 import type { Traces } from '../anomaly/escalation.ts'
 import { createConvenienceStore } from '../broadcast/models/convenienceStore.ts'
 import { createLettering } from '../broadcast/models/goods.ts'
-import { createApartment } from '../broadcast/models/infrastructure.ts'
+import { type Apartment, createApartment } from '../broadcast/models/infrastructure.ts'
 import { addRoadside } from '../broadcast/models/neighborhood.ts'
 import { createBareTree } from '../broadcast/models/park.ts'
 import { OWN_ADDRESS } from '../broadcast/models/postOffice.ts'
@@ -37,7 +38,9 @@ import { createTownHouse, HOUSES } from './townHouses.ts'
 import { buildRow, createTownKit } from './townKit.ts'
 import { createTownShop, SHOP_ROWS, type ShopLook } from './townShops.ts'
 import { createSkyline } from './townSkyline.ts'
+import { CALM, createTownDress, type TownMood } from './townMood.ts'
 import type { Pane, TraceCue, TraceHost } from './traceKit.ts'
+import { createOwnBack } from './ownBack.ts'
 import { createWayTraces, type WayTraces } from './wayTraces.ts'
 import { createPoolPicture, createStreetWorks, LAMP_HEIGHT, type Pole } from './townStreet.ts'
 
@@ -74,6 +77,9 @@ const ROUTE = {
   facing: Math.PI,
   fov: 55,
 } as const
+
+/** 真昼の太陽（ANM-63）。from は、立つ所から見た向き */
+const SUN = { color: 0xfff0d8, intensity: 3.4, angle: 0.24, from: [58, 104, 62] } as const
 
 const { stairs, floor, back, rail } = FLATS
 const { x: flatX, z: flatZ } = ROUTE.flats
@@ -118,6 +124,8 @@ export interface WayHome {
   buildTraces: WayTraces['build']
   /** そこには、跡の人が立っているか */
   blocks: WayTraces['blocks']
+  /** 道端のテレビに映る、自分の後ろ姿を写す。映るときだけ働く */
+  shoot(renderer: WebGPURenderer): void
   /** 自室のドアの前に着いたか */
   isHome(walker: Pick<Walker, 'x' | 'z'>): boolean
   footing(walker: Pick<Walker, 'x' | 'z'>): Footing
@@ -294,7 +302,7 @@ function buildTown(library: SurfaceLibrary, town: Town): Pick<TraceHost, 'clear'
 }
 
 /** 地面・縁石・横断歩道・マンホール */
-function layGround(scene: Scene, library: SurfaceLibrary): void {
+function layGround(scene: Scene, library: SurfaceLibrary): Group {
   const kit = createTownKit(library)
   const ground = new Group()
   kit.box(ground, 'asphalt', 0x84868c, [420, 0.2, 420], [18, -0.1, 24], { tile: 2.4 })
@@ -314,10 +322,11 @@ function layGround(scene: Scene, library: SurfaceLibrary): void {
   })
   mergeStatic(ground)
   scene.add(ground)
+  return ground
 }
 
 /** 灯荘と、その敷地 */
-function buildFlats(library: SurfaceLibrary, { deadEnd, rear }: Town): void {
+function buildFlats(library: SurfaceLibrary, { deadEnd, rear }: Town): Apartment {
   const { x, z } = ROUTE.flats
   addMesh(deadEnd, worldBox(17.4, 0.04, 12.6, 2), library.material('concrete', 0x7d7c78), [77.9, 0.012, 53.4])
   const apartment = createApartment(library)
@@ -335,6 +344,7 @@ function buildFlats(library: SurfaceLibrary, { deadEnd, rear }: Town): void {
   place(deadEnd, createBicycle(library, 0x6a3a34), [79.9, 0, z + 0.72], Math.PI / 2 - 0.05)
   for (const [i, [tx, tz, high]] of ([[90.2, 60.8, 6.4], [91, 65.4, 5.4]] as const).entries()) place(deadEnd, createBareTree(library, 47 + i, high), [tx, 0, tz])
   place(rear, createBareTree(library, 5, 5.4), [71.2, 0, 46.2])
+  return apartment
 }
 
 export function createWayHome(library: SurfaceLibrary, environment: Texture, soakedKit: () => SoakedKit, humanPhoto: () => HTMLCanvasElement | null): WayHome {
@@ -342,17 +352,18 @@ export function createWayHome(library: SurfaceLibrary, environment: Texture, soa
   scene.environment = environment
   scene.environmentIntensity = 0.5
   // 冬晴れの夜。雨の中継とは違い、道は乾いている
-  addSky(scene, 0x03050a, 0x222938, 0.18).set({ stars: 1 })
-  scene.add(new HemisphereLight(0x5a6c90, 0x2c2620, 2.3))
+  const sky = addSky(scene, 0x03050a, 0x222938, 0.18)
+  const ambient = new HemisphereLight()
+  scene.add(ambient)
   const skyline = createSkyline()
   scene.add(skyline.object)
 
   const town = Object.fromEntries(SECTIONS.map((name) => [name, new Group()])) as Record<Section, Group>
   const poolPicture = createPoolPicture()
   const works = createStreetWorks(library, poolPicture)
-  layGround(scene, library)
+  const land = layGround(scene, library)
   const built = buildTown(library, town)
-  buildFlats(library, town)
+  const apartment = buildFlats(library, town)
   works.poles(town.west, POLES.west)
   works.poles(town.westFar, POLES.westFar, { from: POLES.west[0], far: true })
   works.poles(town.north, POLES.north, { from: POLES.west[2] })
@@ -443,12 +454,14 @@ export function createWayHome(library: SurfaceLibrary, environment: Texture, soa
     angle: number
     height: number
     section: Section
+    /** 停電でも消えない、灯荘の廊下の灯か */
+    home?: boolean
   }
   const street = (['west', 'north', 'laneNorth', 'laneSouth', 'deadEnd'] as const).flatMap((section) =>
     POLES[section].map(({ at: [x, z], arm: [dx, dz], ...rest }): Lamp => ({ at: [x + dx, LAMP_HEIGHT, z + dz], tint: 'tint' in rest ? rest.tint : 0xe4efff, intensity: 120, angle: 1.12, height: LAMP_HEIGHT, section })))
   // 提灯の列の間に置く
   const festive = (x: number, z: number, section: Section): Lamp => ({ at: [x, 4.4, z], tint: 0xff8a58, intensity: 60, angle: 1.25, height: 4.4, section })
-  const corridor = (x: number): Lamp => ({ at: [flatX + x, FLATS.ceiling - 0.12, flatZ + (back + rail) / 2], tint: 0xdcece2, intensity: 15, angle: 1.25, height: FLATS.ceiling - floor, section: 'deadEnd' })
+  const corridor = (x: number): Lamp => ({ at: [flatX + x, FLATS.ceiling - 0.12, flatZ + (back + rail) / 2], tint: 0xdcece2, intensity: 15, angle: 1.25, height: FLATS.ceiling - floor, section: 'deadEnd', home: true })
   const porch: Lamp = { at: [flatX + stairs.left - 0.25, 3.7, flatZ + 1.9], tint: 0xffe2b8, intensity: 34, angle: 1.25, height: 3.7, section: 'deadEnd' }
   const lamps: readonly Lamp[] = [
     ...street, festive(0, 11.4, 'arcade'), festive(0, 22.6, 'arcade'), festive(0, 32, 'arcade'), festive(0, 41.4, 'arcade'), festive(12.2, branch, 'branch'), festive(25.4, branch, 'branch'), porch, corridor(FLATS.lamps[0]), corridor(FLATS.lamps[1]),
@@ -521,32 +534,59 @@ export function createWayHome(library: SurfaceLibrary, environment: Texture, soa
       .slice(0, ROUTE.lights)
       .map(({ index }) => index)
 
-  const traced = createWayTraces({ library, scene, town, post, nobori, mirror, soaked: soakedKit, humanPhoto, ...built })
+  const stops = [
+    { ...WAY_HOME.start },
+    { x: -30, z: 0, yaw: Math.PI / 2 },
+    { x: -20, z: 0, yaw: -Math.PI / 2 },
+    { x: 0, z: 0, yaw: 0 },
+    { x: 0, z: 0, yaw: Math.PI },
+    { x: 0, z: 26, yaw: Math.PI },
+    { x: 2, z: branch, yaw: -Math.PI / 2 },
+    { x: 20, z: branch, yaw: -Math.PI / 2 },
+    { x: lane, z: branch, yaw: 0 },
+    { x: lane, z: branch + 2, yaw: Math.PI },
+    { x: lane, z: end, yaw: Math.PI },
+    { x: lane + 4, z: end, yaw: -Math.PI / 2 },
+    { x: flatX + (stairs.left + stairs.right) / 2, z: flatZ + 1.1, yaw: 0 },
+    { x: WAY_HOME.goal[0] - 5, z: WAY_HOME.goal[1] - 0.7, yaw: -Math.PI / 2 },
+    { x: WAY_HOME.goal[0] - 3, z: WAY_HOME.goal[1] - 0.7, yaw: 0 },
+  ]
+  const mood: TownMood = { ...CALM }
+  const dress = createTownDress(scene, [land, ...Object.values(town)], skyline.object, sky, ambient, apartment.setScreenLight)
+  const mine = createOwnBack(library, scene)
+  const traced = createWayTraces({ library, scene, town, monitor: mine.monitor, post, nobori, mirror, mood, tour: stops, soaked: soakedKit, humanPhoto, ...built })
+  /** 真昼の太陽。街灯の灯の1つを、遠くへ移して使う */
+  const daylight = (light: SpotLight, x: number, z: number): void => {
+    const [px, pz] = [Math.round(x / 6) * 6, Math.round(z / 6) * 6]
+    light.intensity = SUN.intensity
+    if (light.target.position.x === px && light.target.position.z === pz && light.decay === 0) return
+    light.color.setHex(SUN.color)
+    light.angle = SUN.angle
+    light.decay = 0
+    light.distance = 0
+    light.target.position.set(px, 0, pz)
+    light.position.set(px + SUN.from[0], SUN.from[1], pz + SUN.from[2])
+    light.shadow.camera.near = 70
+    light.shadow.camera.far = 210
+    light.shadow.camera.updateProjectionMatrix()
+    light.shadow.needsUpdate = true
+  }
+
+  /** 抜け落ちた地面の上には、敷いた光を残さない */
+  const overGap = ([x, , z]: Vec3): boolean => {
+    const { chasm } = mood
+    return chasm !== null && x > chasm.x[0] - 5 && x < chasm.x[1] + 5 && z > chasm.z[0] - 5 && z < chasm.z[1] + 5
+  }
 
   let settled = false
   let clockAt = -Infinity
   return {
     scene,
     camera,
-    stops: [
-      { ...WAY_HOME.start },
-      { x: -30, z: 0, yaw: Math.PI / 2 },
-      { x: -20, z: 0, yaw: -Math.PI / 2 },
-      { x: 0, z: 0, yaw: 0 },
-      { x: 0, z: 0, yaw: Math.PI },
-      { x: 0, z: 26, yaw: Math.PI },
-      { x: 2, z: branch, yaw: -Math.PI / 2 },
-      { x: 20, z: branch, yaw: -Math.PI / 2 },
-      { x: lane, z: branch, yaw: 0 },
-      { x: lane, z: branch + 2, yaw: Math.PI },
-      { x: lane, z: end, yaw: Math.PI },
-      { x: lane + 4, z: end, yaw: -Math.PI / 2 },
-      { x: flatX + (stairs.left + stairs.right) / 2, z: flatZ + 1.1, yaw: 0 },
-      { x: WAY_HOME.goal[0] - 5, z: WAY_HOME.goal[1] - 0.7, yaw: -Math.PI / 2 },
-      { x: WAY_HOME.goal[0] - 3, z: WAY_HOME.goal[1] - 0.7, yaw: 0 },
-    ],
+    stops,
     buildTraces: traced.build,
     blocks: traced.blocks,
+    shoot: (renderer) => mine.shoot(renderer, bag),
     update(time, deltaSeconds, walker, turning, traces) {
       const { distance, pace } = walker
       // 着いたら、ドアの正面へ寄る
@@ -579,17 +619,28 @@ export function createWayHome(library: SurfaceLibrary, environment: Texture, soa
         slot.light.intensity = lamps[slot.lamp].intensity * slot.level
       }
       settled = true
-      const { moved, cues } = traced.update(deltaSeconds, walker, traces, Math.atan(Math.tan(MathUtils.degToRad(ROUTE.fov / 2)) * camera.aspect))
+      const { restarted, moved, cues } = traced.update(deltaSeconds, walker, traces, Math.atan(Math.tan(MathUtils.degToRad(ROUTE.fov / 2)) * camera.aspect))
+      if (restarted) dress.wear(mood)
+      mine.follow(walker, level)
       if (moved) for (const { light } of slots) light.shadow.needsUpdate = true
+      if (mood.noon) daylight(slots[0].light, x, z)
+      else if (slots[0].light.decay === 0) {
+        // 夜へ戻す
+        Object.assign(slots[0].light, { decay: 1.6, distance: 20 })
+        slots[0].light.shadow.camera.near = 0.1
+        move(slots[0], slots[0].lamp)
+      }
+      // 停電の間も、灯荘の廊下の灯だけは残る
+      if (!mood.power) for (const { light, lamp } of slots) if (!lamps[lamp].home) light.intensity = 0
       pools.forEach(({ pool, material, section }, i) => {
         const real = slots.find(({ lamp }) => lamp === i)?.level ?? 0
         material.opacity = 1 - real
-        pool.visible = real < 1 && town[section].visible
+        pool.visible = real < 1 && town[section].visible && !mood.noon && (mood.power || lamps[i].home === true) && !overGap(lamps[i].at)
       })
-      for (const { cone, section } of cones) cone.visible = town[section].visible
+      for (const { cone, section } of cones) cone.visible = town[section].visible && !mood.noon && mood.power
       const bulb = traced.bulb(x)
-      window.color.set(bulb ? 0xffc47e : shine.color)
-      window.intensity = bulb?.intensity ?? shine.intensity
+      window.color.set(bulb ? (bulb.tint ?? 0xffc47e) : shine.color)
+      window.intensity = mood.power ? (bulb?.intensity ?? shine.intensity) : 0
       if (bulb) window.position.set(...bulb.at)
       else if (x < -15) window.position.set(ROUTE.store.x, 2.45, ROUTE.store.z - 1.2)
       else window.position.set(2.2, 3.9, 0)
@@ -623,6 +674,7 @@ export function createWayHome(library: SurfaceLibrary, environment: Texture, soa
       camera.updateProjectionMatrix()
     },
     dispose() {
+      mine.dispose()
       disposeSceneResources(scene)
     },
   }

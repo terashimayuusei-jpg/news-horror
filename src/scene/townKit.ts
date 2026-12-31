@@ -3,6 +3,7 @@ import { attribute, texture, uv } from 'three/tsl'
 import { addMesh, type SurfaceLibrary, turnUv, type Vec3, worldBox } from '../broadcast/kit.ts'
 import { tinted } from '../broadcast/models/props.ts'
 import { createPicture, type SurfaceId } from '../broadcast/textures.ts'
+import { SIGNS } from './townMood.ts'
 
 /**
  * 帰り道の建物を組む道具。塗り分けは頂点の色で行い、窓・看板・札は1枚の絵にまとめる。
@@ -281,6 +282,7 @@ export function createTownKit(library: SurfaceLibrary): TownKit {
   const spots = layOut()
   const atlas = createAtlas(spots)
   const signs = new MeshStandardNodeMaterial({ map: atlas, color: 0x8c8c8c, roughness: 0.72 })
+  signs.userData[SIGNS] = true
   // 光る強さは、板ごとに頂点の色の R へ入れてある
   signs.emissiveNode = texture(atlas, uv()).rgb.mul(attribute<'vec3'>('color', 'vec3').x)
   const materials = new Map<SurfaceId, MeshStandardNodeMaterial>()

@@ -3,7 +3,7 @@ import { pulseBeats } from '../broadcast/models/pulse.ts'
 import { TICKER_ITEMS } from '../broadcast/newsFeed.ts'
 import type { Signal, Ticker } from '../broadcast/tvCanvas.ts'
 import type { GameState, Miss } from '../core/gameState.ts'
-import type { ErodeOutcome, FatalEnding, HauntId, Outcome, StagedEnding, WorldOmen, WorldOutcome } from './anomalies.ts'
+import { type ErodeOutcome, type FatalEnding, type HauntId, type Outcome, type StagedEnding, type WorldOmen, type WorldOutcome, isYardEvent, type YardEvent } from './anomalies.ts'
 
 /** 失敗の種類。fatal 系は異変ごとに決まり、残りは誤指摘と侵食の上限到達。 */
 export type Ending = FatalEnding | 'mistakes' | 'erosion'
@@ -121,6 +121,16 @@ export const TIMELINE = {
   postcards: { first: 0.35, turn: 0.6, down: 1.25, burst: [2.5, 3.6], away: 4 },
   /** wallShadows: 電気スタンドが瞬いて影が増える時刻・壁を見る間 */
   wallShadows: { flickers: [0.55, 1.75, 2.8], look: 0.75, away: 3.9 },
+  /** 窓の下の道で起きる出来事（YardEvent）: 窓を見る時刻・起きる時刻・目を戻す時刻 */
+  yard: { look: 0.3, show: 1, away: 3.1 },
+  /** distantBlast: 音のない閃光と、遅れて届く衝撃 / neighborCall: 隣の声がする時刻 / loudspeaker: 住所を読み上げる時刻 */
+  distantBlast: { flash: 0.45, shock: 2.3 },
+  neighborCall: { look: 0.7, voice: 0.4, away: 3.1 },
+  loudspeaker: { chime: 0.2, voice: 1 },
+  /** hush: 音が消え始めてから、テレビの音だけが戻るまで */
+  hush: { fall: 0.4, back: 2.9 },
+  /** mirrorGuest: テレビが消え、画面に映った人に気づき、振り向いて、戻る時刻 */
+  mirrorGuest: { off: 0.35, seen: 0.75, turn: 1.7, back: 2.9, on: 3.3 },
   /** waders: 下の道の足音が止まる時刻・窓から見下ろす間・街灯が瞬いて、列が現れ、近づく時刻 */
   waders: { steps: 0.15, halt: 1.75, look: 0.35, flickers: [1.05, 2.35], away: 3.6 },
   /** gnawed: 窓の外の街並みが齧られる時刻（被害が起きてからの秒数） */
@@ -494,6 +504,21 @@ export const ESCALATION = {
   windowView: { yaw: -0.42, pitch: 0.17 },
   /** gnawed で、身を乗り出して窓の外の街並みを見る向き（ラジアン） */
   outsideView: { yaw: -0.5, pitch: 0.13 },
+  /** 窓の下の道で、街灯が瞬く間隔と、電車・気球・車が、もう1度現れる間隔（秒） */
+  yardFlickerEvery: 24,
+  yardTrainEvery: 38,
+  yardPeekEvery: 34,
+  yardCarEvery: 9,
+  /** neighborCall・loudspeaker が、その後も聞こえる間隔（秒） */
+  neighborEvery: 27,
+  speakerEvery: 36,
+  /** mirrorGuest で、画面がまた暗く落ちる間隔と、暗い長さ（秒） */
+  mirrorEvery: 25,
+  mirrorSeconds: 1.15,
+  /** 隣の部屋の声がする、左の壁を見る向き（ラジアン） */
+  callView: { yaw: 0.72, pitch: 0.06 },
+  /** distantBlast の後に、窓の外へ残る赤み */
+  blastRemain: 0.34,
   /** waders の街灯が、その後も瞬いて、列が近づく間隔（秒）と、近づく回数 */
   wadersEvery: 27,
   wadersLater: 3,
@@ -744,6 +769,14 @@ export interface Atmosphere {
   clawWall: number | null
   /** 下の道に、濡れた人の列が来てからの秒数。null は不在 */
   waders: number | null
+  /** 窓の下の道で起きている出来事と、それぞれの、始まってからの秒数 */
+  yard: Readonly<Partial<Record<YardEvent, number>>>
+  /** 自室の窓にだけ降る雨の強さ（0〜1） */
+  windowRain: number
+  /** 暗くなったテレビの画面に映る、後ろの人。level は映り込みの濃さ（0〜1）、near は何歩近づいたか。null は不在 */
+  reflection: { level: number; near: number } | null
+  /** 玄関先に、供花を抱えた人が立っているか */
+  mourner: boolean
   /** 部屋に突風が吹き始めてからの秒数。null は不在 */
   stormRoom: number | null
   /** 郵便受けから、はがきが差し込まれ始めてからの秒数と、壁に影が増え始めてからの秒数。null は不在 */
@@ -815,25 +848,51 @@ export interface Atmosphere {
   blackout: number
 }
 
-/** 帰り道に跡を残す異変。一度に残る数は限られるので、自宅へ近づいてくるものから先に並べる */
+/** 帰り道に跡を残す異変。一度に残る数は限られるので、先に書いたものから残す */
 export const TRACED = [
   'ANM-50', 'ANM-93',
-  'ANM-11', 'ANM-18', 'ANM-25', 'ANM-31', 'ANM-33', 'ANM-35', 'ANM-37', 'ANM-39', 'ANM-60', 'ANM-61', 'ANM-62', 'ANM-67', 'ANM-75', 'ANM-99',
-  'ANM-07', 'ANM-13', 'ANM-23', 'ANM-36', 'ANM-44', 'ANM-56', 'ANM-58', 'ANM-74',
+  // 道や町の姿が変わるもの
+  'ANM-40', 'ANM-41', 'ANM-47', 'ANM-17', 'ANM-49', 'ANM-87', 'ANM-43', 'ANM-19', 'ANM-57', 'ANM-63', 'ANM-03', 'ANM-52', 'ANM-06', 'ANM-94', 'ANM-53', 'ANM-14',
+  // 人と、窓と、鳥
+  'ANM-07', 'ANM-13', 'ANM-56', 'ANM-58', 'ANM-23', 'ANM-36', 'ANM-44', 'ANM-74',
+  // 道端の物
+  'ANM-25', 'ANM-35', 'ANM-37', 'ANM-39', 'ANM-61', 'ANM-75', 'ANM-99', 'ANM-33', 'ANM-18', 'ANM-60', 'ANM-62', 'ANM-67', 'ANM-11', 'ANM-31',
 ] as const
 export type TraceId = (typeof TRACED)[number]
 
 /** 見逃した異変が、帰り道に残す跡。値は、見逃してから眠った回数で、進むほど自宅に近づく。書いていないものは、まだ無い */
 export type Traces = Readonly<Partial<Record<TraceId, number>>>
 
+/** 一度に残す跡の数。多すぎると、1つずつが目立たない */
+const TRACE_LIMIT = 10
+const CROWD = ['ANM-50', 'ANM-07', 'ANM-13', 'ANM-56', 'ANM-58', 'ANM-23'] as const satisfies readonly TraceId[]
+/** 一緒に残すと、つじつまが合わないか、同じ所で重なるもの。それぞれ、最大の数まで */
+const TRACE_GROUPS: readonly { ids: readonly TraceId[]; most: number }[] = [
+  { ids: CROWD, most: 2 },
+  // 町の明るさ
+  { ids: ['ANM-57', 'ANM-63', 'ANM-52', 'ANM-03'], most: 1 },
+  // 道の真ん中
+  { ids: ['ANM-40', 'ANM-41', 'ANM-47', 'ANM-17'], most: 1 },
+  { ids: ['ANM-49', 'ANM-06'], most: 1 },
+  // 窓の灯
+  { ids: ['ANM-44', 'ANM-52'], most: 1 },
+  { ids: ['ANM-44', 'ANM-57'], most: 1 },
+  { ids: ['ANM-44', 'ANM-63'], most: 1 },
+  // 夜の人は、昼の町にも、誰もいない町にも、崖の上にも立たない
+  ...CROWD.flatMap((id) => (['ANM-63', 'ANM-40'] as const).map((other) => ({ ids: [id, other], most: 1 }))),
+  { ids: ['ANM-23', 'ANM-52'], most: 1 },
+  { ids: ['ANM-23', 'ANM-57'], most: 1 },
+]
+
 /** 指定した日（0 から）の帰り道に残る跡。一日目は、必ず何もない */
 export function tracesOn(day: number, misses: readonly Miss[]): Traces {
-  const traces: Partial<Record<TraceId, number>> = {}
+  const kept: [TraceId, number][] = []
   for (const id of TRACED) {
     const nights = Math.max(0, ...misses.filter((miss) => miss.id === id).map((miss) => day - miss.day))
-    if (nights > 0) traces[id] = nights
+    const crowded = TRACE_GROUPS.some(({ ids, most }) => ids.includes(id) && kept.filter(([other]) => ids.includes(other)).length >= most)
+    if (nights > 0 && !crowded && kept.length < TRACE_LIMIT) kept.push([id, nights])
   }
-  return traces
+  return Object.fromEntries(kept)
 }
 
 /** 次に歩く帰り道に残る跡。放送が終わったら翌日の、ゲームオーバーならその日の最初の道になる */
@@ -880,10 +939,10 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
     ambient: Math.max(1 - erosion * ESCALATION.dimPerErosion - rewound * ESCALATION.rewindDim, 0.3),
     lamp: 1 - rewound * ESCALATION.rewindLampDim,
     redness: red * ESCALATION.redness,
-    fire: omenLevel('fire'),
+    fire: Math.max(omenLevel('fire'), omenLevel('distantBlast') * ESCALATION.blastRemain),
     flash: 0,
     daylight: omenLevel('daylight') * ESCALATION.daylightRemain,
-    darkness: omenLevel('dark'),
+    darkness: Math.max(omenLevel('dark'), omenLevel('hush')),
     crowded: omenLevel('crowded'),
     unlit: omenLevel('cough'),
     heat: 0,
@@ -910,6 +969,10 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
     needleCeiling: ageOf('needleCeiling'),
     clawWall: ageOf('clawWall'),
     waders: ageOf('waders'),
+    yard: yardOf(state.damage),
+    windowRain: hauntLevel('windowRain'),
+    reflection: reflectionAt(ageOf('mirrorGuest')),
+    mourner: false,
     stormRoom: ageOf('stormRoom'),
     postcards: ageOf('postcards'),
     wallShadows: ageOf('wallShadows'),
@@ -1008,8 +1071,28 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
       const outcome = state.lastOutcome
       if (outcome?.kind === 'world') {
         // double だけは窓の外ではなく、TV の中で起きる
-        if (outcome.omen !== 'double') a.view.yaw = ESCALATION.glanceYaw * smooth(0.2, 1, t) * (1 - smooth(2.8, 3.8, t))
-        applyOmen(a, outcome.omen, t, time)
+        if (isYardEvent(outcome.omen)) applyYard(a, t)
+        else {
+          if (outcome.omen !== 'double' && outcome.omen !== 'neighborCall') a.view.yaw = ESCALATION.glanceYaw * smooth(0.2, 1, t) * (1 - smooth(2.8, 3.8, t))
+          applyOmen(a, outcome.omen, t, time)
+        }
+      } else if (outcome?.kind === 'player_erode' && isYardEvent(outcome.haunt)) {
+        applyYard(a, t)
+      } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'windowRain') {
+        // 濡れていくのが、自分の窓だけだと気づく
+        const near = smooth(0.3, 1.2, t) * (1 - smooth(3.1, 3.9, t))
+        a.view = { yaw: near * ESCALATION.windowView.yaw, pitch: near * ESCALATION.windowView.pitch, freedom: 1 - near, haste: 1.6 }
+        a.eyeOffset = [near * 0.3, near * 0.1, near * -0.55]
+      } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'loudspeaker') {
+        const near = smooth(0.4, 1.1, t) * (1 - smooth(3, 3.8, t))
+        a.view = { yaw: near * ESCALATION.windowView.yaw, pitch: near * ESCALATION.windowView.pitch, freedom: 1 - near, haste: 1.5 }
+      } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'mirrorGuest') {
+        applyMirrorGuest(a, t)
+      } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'condolence') {
+        applyVisitor(a, t)
+        a.mourner = a.visitor
+        a.doorLight = 0.5 * smooth(0.4, 1.4, t) * (1 - smooth(3, 3.6, t))
+        a.visitor = false
       } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'doorVisitor') {
         applyVisitor(a, t)
       } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'watched') {
@@ -1379,6 +1462,104 @@ export function compressionAt(t: number): number {
 }
 
 /** 遠方被害が起きた瞬間に、自室へ届くもの。 */
+/** 窓から下の道を見下ろす。出来事そのものは、yard の秒数から outsideStage.ts が描く。 */
+function applyYard(a: Atmosphere, t: number): void {
+  const { look, away } = TIMELINE.yard
+  const near = smooth(look, look + 0.75, t) * (1 - smooth(away, away + 0.8, t))
+  const { yaw, pitch } = ESCALATION.outsideView
+  a.view = { yaw: near * yaw, pitch: near * pitch, freedom: 1 - near, haste: 1.9 }
+  a.eyeOffset = [near * 0.36, near * 0.12, near * -0.62]
+  a.fov = 1 - (1 - ESCALATION.outsideFov) * near
+}
+
+/** いま窓の下の道で起きている出来事と、始まってからの秒数。 */
+function yardOf({ scars, haunts }: Damage): Partial<Record<YardEvent, number>> {
+  const yard: Partial<Record<YardEvent, number>> = {}
+  for (const { outcome, age } of scars) if (isYardEvent(outcome.omen)) yard[outcome.omen] = age
+  for (const { outcome, age } of haunts) if (isYardEvent(outcome.haunt)) yard[outcome.haunt] = age
+  return yard
+}
+
+/** 窓の下の街灯が瞬いた回数と、最後に瞬いてからの秒数。1回目は窓を見た直後で、その後は決まった間隔ごと。 */
+export function yardFlicker(age: number): { count: number; since: number } {
+  const { show, away } = TIMELINE.yard
+  if (age < show) return { count: 0, since: Infinity }
+  const [later, every] = [age - away - 10, ESCALATION.yardFlickerEvery]
+  return later < 0 ? { count: 1, since: age - show } : { count: 2 + Math.floor(later / every), since: later % every }
+}
+
+/** every 秒ごとに繰り返す出来事の、いまの回と、始まってからの秒数。1回目は、窓を見る lead 秒前に始まる。 */
+export function yardPass(age: number, lead: number, every: number): { index: number; t: number } {
+  const since = age - TIMELINE.yard.show + lead
+  return since < 0 ? { index: -1, t: 0 } : { index: Math.floor(since / every), t: since % every }
+}
+
+/** 向かいの窓のうち、この部屋を映している数。 */
+export function copiedRooms(age: number): number {
+  const t = age - TIMELINE.yard.show
+  return t < 0 ? 0 : t < 12 ? 1 : 2 + Math.floor((t - 12) / 14)
+}
+
+/** 窓の下の道で、音を立てる区切りの回数。増えた瞬間に鳴らす。 */
+export function yardBeat(event: YardEvent, age: number): number {
+  switch (event) {
+    case 'gazer':
+    case 'creepingJizo':
+    case 'pointed':
+      return yardFlicker(age).count
+    case 'strayTrain':
+      return yardPass(age, 0.7, ESCALATION.yardTrainEvery).index + 1
+    case 'balloonPeek':
+      return yardPass(age, 0.8, ESCALATION.yardPeekEvery).index + 1
+    case 'carsVanish':
+      return yardPass(age, 0.4, ESCALATION.yardCarEvery).index + 1
+    case 'backward':
+      return yardPass(age, 1.6, 15).index + 1
+    case 'ownRoom':
+      return copiedRooms(age)
+    case 'misshapen':
+      return Math.floor(age / 23) + 1
+    case 'blackGutter':
+      return Math.floor(age / 7) + 1
+    case 'redFlood':
+      return Math.floor(age / 3.4) + 1
+    case 'groundFire':
+      return Math.floor(age / 5) + 1
+    case 'flock':
+      return Math.floor(age / 8) + 1
+    case 'charred':
+      return Math.floor(age / 19) + 1
+  }
+}
+
+/** mirrorGuest で、画面が落ちた回数（はじめの1回を除く）。 */
+export function reflectionTurn(age: number): number {
+  return Math.max(0, Math.floor((age - TIMELINE.mirrorGuest.on - 12) / ESCALATION.mirrorEvery) + 1)
+}
+
+/** 暗くなった画面の映り込み。間を置いて画面が落ちるたびに、後ろの人が近づいている。 */
+function reflectionAt(age: number | null): Atmosphere['reflection'] {
+  if (age === null) return null
+  const { off, on } = TIMELINE.mirrorGuest
+  if (age < on) return age < off ? null : { level: smooth(off, off + 0.25, age) * (1 - smooth(on - 0.12, on, age)), near: 0 }
+  const { mirrorEvery, mirrorSeconds } = ESCALATION
+  const since = age - on - 12
+  const t = since % mirrorEvery
+  if (since < 0 || t > mirrorSeconds) return null
+  return { level: smooth(0, 0.07, t) * (1 - smooth(mirrorSeconds - 0.08, mirrorSeconds, t)), near: Math.min(2, reflectionTurn(age)) }
+}
+
+/** 消えた画面に映った人に気づいて振り向くと、誰もいない。 */
+function applyMirrorGuest(a: Atmosphere, t: number): void {
+  const { off, seen, turn, back } = TIMELINE.mirrorGuest
+  const staring = smooth(off, seen, t) * (1 - smooth(turn, turn + 0.2, t))
+  const behind = smooth(turn, turn + 0.5, t) * (1 - smooth(back, back + 0.6, t))
+  a.view = { yaw: behind * ESCALATION.behindYaw, pitch: 0, freedom: 1 - Math.max(staring, behind), haste: 2.6 }
+  a.eyeOffset = [0, 0, staring * -0.5]
+  a.fov = 1 - 0.2 * staring
+  a.doorLight = behind * 0.5
+}
+
 function applyOmen(a: Atmosphere, omen: WorldOmen, t: number, time: number): void {
   const line = TIMELINE.omen
   switch (omen) {
@@ -1392,6 +1573,28 @@ function applyOmen(a: Atmosphere, omen: WorldOmen, t: number, time: number): voi
       if (strength > 0.3) a.lamp *= 0.35 + 0.65 * blink(time, 13, 0.7)
       break
     }
+    case 'distantBlast': {
+      const { flash, shock } = TIMELINE.distantBlast
+      a.flash = smooth(flash, flash + 0.05, t) * (1 - smooth(flash + 0.25, flash + 1.7, t))
+      const strength = smooth(shock, shock + 0.08, t) * (1 - smooth(shock + 0.5, shock + 1.7, t))
+      const shake = strength * ESCALATION.quakeShake * 1.7
+      a.eyeOffset = [Math.sin(time * 43) * shake, Math.sin(time * 61) * shake * 0.8, Math.sin(time * 31) * shake * 0.5]
+      if (strength > 0.2) a.lamp *= 0.3 + 0.7 * blink(time, 17, 0.6)
+      break
+    }
+    case 'neighborCall': {
+      // 壁の向こうの声に、耳を寄せる
+      const { look, away } = TIMELINE.neighborCall
+      const near = smooth(look, look + 0.7, t) * (1 - smooth(away, away + 0.7, t))
+      const { yaw, pitch } = ESCALATION.callView
+      a.view = { yaw: near * yaw, pitch: near * pitch, freedom: 1 - near, haste: 1.6 }
+      a.eyeOffset = [near * -0.22, 0, near * -0.12]
+      break
+    }
+    case 'hush':
+      // 音が消えて、自分の耳だけが鳴る
+      a.muffle = smooth(TIMELINE.hush.fall, TIMELINE.hush.fall + 0.5, t) * (1 - smooth(TIMELINE.hush.back, TIMELINE.hush.back + 0.8, t))
+      break
     case 'daylight':
       a.daylight = Math.max(a.daylight, smooth(0.4, 1.6, t) * (1 - (1 - ESCALATION.daylightRemain) * smooth(2.6, 4, t)))
       break
