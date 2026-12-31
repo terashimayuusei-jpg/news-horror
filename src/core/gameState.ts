@@ -125,13 +125,19 @@ export const isScripted = (slot: Slot): slot is ScriptSlot => slot.kind === 'new
  * title: 開始前 / airing: 放送中 / checking: 指摘した直後の「確認中」。正誤はまだ分からない
  * resolved: 正解直後（収まると同じ枠の airing に戻る） / missed: 異変の放置直後
  * blue: 突然の青い画面。指摘はできず、時間が経つと同じ枠の airing に戻る
- * daybreak: 「○日目」の表示。放送はまだ始まらない / finished: 1日の全枠を生存し就寝待ち
+ * daybreak: 「○日目」の表示。放送はまだ始まらない / walking: コンビニから自宅までの帰り道
+ * home: 自室のドアを開ける / indoors: 部屋の中を歩き、弁当を机に置いて、椅子に座るまで
+ * seated: 椅子に座り、テレビを点けるまで。終わると放送が始まる / finished: 1日の全枠を生存し就寝待ち
  * sleeping: 就寝演出。終わると翌日の daybreak か、最後の日なら cleared / cleared: クリア結果
  * dying: 失敗演出 / gameover: 失敗結果
  */
 export type Phase =
   | 'title'
   | 'daybreak'
+  | 'walking'
+  | 'home'
+  | 'indoors'
+  | 'seated'
   | 'airing'
   | 'checking'
   | 'resolved'
@@ -147,6 +153,11 @@ export type Phase =
 export type GameEvent =
   | 'reset'
   | 'daybreak'
+  | 'walk'
+  | 'home'
+  | 'indoors'
+  | 'supper'
+  | 'seated'
   | 'checking'
   | 'correct'
   | 'mistake'
@@ -174,6 +185,8 @@ export interface GameState {
   phase: Phase
   /** 現在の phase に入ってからの秒数 */
   phaseSeconds: number
+  /** 弁当を机に置き始めた時点の phaseSeconds。置くまでは null。indoors の間だけ使う */
+  supperAt: number | null
   /** 現在の枠を放送した秒数 */
   slotSeconds: number
   /** 現在の枠で、すでに指摘した異変の数。次に現れるのは anomalies[solvedCount] */
@@ -229,6 +242,12 @@ export interface Game {
   /** ゲームオーバーになった日の最初から、番組を組み直してやり直す。 */
   retryDay(): void
   toTitle(): void
+  /** 帰り道で、自室のドアの前に着いた */
+  arrive(): void
+  /** 提げてきた弁当を、机に置く */
+  putDown(): void
+  /** テレビの前の椅子に座る。弁当を置き終えた後にだけ効く */
+  sitDown(): void
   /** 放送終了後にだけ効く */
   sleep(): void
   /**
@@ -250,6 +269,10 @@ export interface Game {
   debugMiss(id: string): void
   /** DEV 専用: 指定した日（0 から）の最初へ移る。被害は今のまま持ち込む。 */
   debugDay(day: number): void
+  /** DEV 専用: 帰り道を飛ばして、自室のドアを開ける所から始める。 */
+  debugGoHome(): void
+  /** DEV 専用: 弁当を置き終えて、椅子に座る所から始める。 */
+  debugSit(): void
   /** DEV 専用: 今日の番組を生存して終えた状態にする。last なら最後の日として扱う。 */
   debugFinish(last?: boolean): void
 }
@@ -492,6 +515,7 @@ function createState(day = 0, checkpoint: Checkpoint = NEW_GAME): GameState {
     solvedAt: 0,
     appearAt: Infinity,
     effectSeconds: 0,
+    supperAt: null,
     holds: [],
     pending: null,
     blueShown: false,
@@ -714,7 +738,7 @@ export function createGame({ onEvent, onFound, log, isReady }: GameOptions): Gam
   const ensureOnAir = (): void => {
     const { phase } = state
     if (phase === 'airing' || phase === 'checking' || phase === 'resolved' || phase === 'missed' || phase === 'blue') return
-    if (phase !== 'daybreak') reset()
+    if (phase !== 'daybreak' && phase !== 'walking' && phase !== 'home' && phase !== 'indoors' && phase !== 'seated') reset()
     airSlot()
   }
 
@@ -791,7 +815,9 @@ export function createGame({ onEvent, onFound, log, isReady }: GameOptions): Gam
       state.phaseSeconds += deltaSeconds
       state.sinceMistake += deltaSeconds
       if (state.phase === 'daybreak' && !isReady()) state.phaseSeconds = Math.min(state.phaseSeconds, TIMELINE.daybreak.appear)
-      ageDamage(state.damage, deltaSeconds)
+      if (state.phase === 'seated' && !isReady()) state.phaseSeconds = Math.min(state.phaseSeconds, TIMELINE.seated.line)
+      // 部屋の怪異は、帰り道を歩く間に、見ていない所で進めない
+      if (state.phase !== 'walking') ageDamage(state.damage, deltaSeconds)
       const { phase, phaseSeconds } = state
       if (phase === 'airing' || phase === 'checking' || phase === 'resolved' || phase === 'missed' || phase === 'blue' || phase === 'dying') {
         state.broadcastSeconds += deltaSeconds
@@ -829,7 +855,14 @@ export function createGame({ onEvent, onFound, log, isReady }: GameOptions): Gam
         enter('gameover')
         state.upcoming = createProgram(state.day, state.checkpoint.aired)
       }
-      else if (phase === 'daybreak' && phaseSeconds >= TIMELINE.daybreak.end) airSlot()
+      else if (phase === 'daybreak' && phaseSeconds >= TIMELINE.daybreak.end) {
+        enter('walking')
+        onEvent('walk')
+      } else if (phase === 'home' && phaseSeconds >= TIMELINE.home.end) {
+        state.supperAt = null
+        enter('indoors')
+        onEvent('indoors')
+      } else if (phase === 'seated' && phaseSeconds >= TIMELINE.seated.end) airSlot()
       else if (phase === 'sleeping' && phaseSeconds >= TIMELINE.sleep.end) {
         if (isLastDay()) enter('cleared')
         else nextDay()
@@ -875,6 +908,22 @@ export function createGame({ onEvent, onFound, log, isReady }: GameOptions): Gam
     toTitle() {
       reset()
     },
+    arrive() {
+      if (state.phase !== 'walking') return
+      enter('home')
+      onEvent('home')
+    },
+    putDown() {
+      if (state.phase !== 'indoors' || state.supperAt !== null) return
+      state.supperAt = state.phaseSeconds
+      onEvent('supper')
+    },
+    sitDown() {
+      const { phase, phaseSeconds, supperAt } = state
+      if (phase !== 'indoors' || supperAt === null || phaseSeconds - supperAt < TIMELINE.supper.end) return
+      enter('seated')
+      onEvent('seated')
+    },
     sleep() {
       if (state.phase !== 'finished') return
       enter('sleeping')
@@ -905,6 +954,15 @@ export function createGame({ onEvent, onFound, log, isReady }: GameOptions): Gam
     },
     debugDay(day) {
       startDay(day, { ...NEW_GAME, damage: copyDamage(state.damage) })
+    },
+    debugGoHome() {
+      if (state.phase !== 'walking' && state.phase !== 'daybreak') startDay(state.day, state.checkpoint, state.phase === 'title' ? state.program : undefined)
+      enter('home')
+      onEvent('home')
+    },
+    debugSit() {
+      enter('seated')
+      onEvent('seated')
     },
     debugFinish(last = false) {
       ensureOnAir()

@@ -17,7 +17,7 @@ const CLOTH_LEVEL = 0.8
 
 const FONT = '"Noto Sans JP", "Yu Gothic UI", Meiryo, sans-serif'
 
-const fill = (ctx: Ctx, size: number, style: string): void => {
+const fill = (ctx: Ctx, size: number, style: string | CanvasGradient): void => {
   ctx.fillStyle = style
   ctx.fillRect(0, 0, size, size)
 }
@@ -428,7 +428,8 @@ export function createCanLabel(): Texture {
 }
 
 /** 食べかけの弁当を、真上から見た絵。 */
-export function createBentoPicture(): Texture {
+/** full は、まだ手を付けていない弁当を、街灯の映り込む透明な蓋ごしに見た絵にする */
+export function createBentoPicture(full = false): Texture {
   return createPicture(512, 358, 68, (ctx, w, h, random) => {
     fill(ctx, w, '#17120f')
     const dot = (x: number, y: number, rx: number, ry: number, style: string, turn = 0): void => {
@@ -444,7 +445,8 @@ export function createBentoPicture(): Texture {
     ctx.clip()
     for (let i = 0; i < 3600; i++) {
       const [x, y] = [22 + random() * 250, 22 + random() * (h - 44)]
-      if (Math.hypot((x - 30) / 130, (y - 30) / 118) < 0.86 + random() * 0.2) continue
+      const eaten = Math.hypot((x - 30) / 130, (y - 30) / 118) < 0.86 + random() * 0.2
+      if (eaten && !full) continue
       const v = 188 + random() * 52
       dot(x, y, 5.4, 2.5, `rgb(${v}, ${v * 0.985}, ${v * 0.93})`, random() * 3)
     }
@@ -467,6 +469,12 @@ export function createBentoPicture(): Texture {
     for (let i = 0; i < 9; i++) dot(334 + (random() - 0.5) * 60, 258 + (random() - 0.5) * 60, 5, 3, random() < 0.5 ? '#b5562c' : '#5d8a3a', random() * 3)
     for (let i = 0; i < 60; i++) dot(442 + (random() - 0.5) * 66, 190 + (random() - 0.5) * 36, 12, 5, `rgb(${50 + random() * 40}, ${88 + random() * 44}, 34)`, random() * 3)
     for (let i = 0; i < 26; i++) dot(440 + (random() - 0.5) * 60, 278 + (random() - 0.5) * 54, 14, 6, `rgb(${196 + random() * 30}, ${158 + random() * 20}, 34)`, random() * 3)
+    if (!full) return
+    const sheen = ctx.createLinearGradient(0, 0, w, h)
+    sheen.addColorStop(0.3, 'rgba(210, 220, 230, 0)')
+    sheen.addColorStop(0.42, 'rgba(210, 220, 230, 0.32)')
+    sheen.addColorStop(0.5, 'rgba(210, 220, 230, 0)')
+    fill(ctx, w, sheen)
   })
 }
 

@@ -95,13 +95,15 @@ const verify = {
   transform(code, id) {
     if (!id.endsWith('/src/main.ts')) return
     const spot = 'const teardown = async'
-    if (code.split(spot).length !== 2) throw new Error(`差し込む場所が見つからない（game.mjs を直す）: ${spot}`)
-    return code.replace(spot, () => `globalThis.__verify = preparing.then(async () => {
+    const begin = 'const preparing = prepare()'
+    for (const place of [spot, begin]) if (code.split(place).length !== 2) throw new Error(`差し込む場所が見つからない（game.mjs を直す）: ${place}`)
+    // ?way を付けて開くと、番組を準備せず、帰り道だけを作る
+    return code.replace(begin, () => `const preparing = location.search.includes('way') ? program.build([]).catch(() => {}).then(prepareWalk) : prepare()`).replace(spot, () => `globalThis.__verify = preparing.then(async () => {
     const readyAt = performance.now()
     const { createPage } = await import('virtual:verify')
-    // 比べる元のコミットには、図鑑がまだないことがある
+    // 比べる元のコミットには、図鑑や帰り道がまだないことがある
     const book = typeof encyclopedia === 'undefined' ? null : encyclopedia
-    return createPage({ game, program, stage, camera, renderer, scene, tv, toBroadcastFrame, input, encyclopedia: book, loop, readyAt, gather: typeof gather === 'undefined' ? null : gather })
+    return createPage({ game, program, stage, camera, renderer, scene, tv, toBroadcastFrame, input, encyclopedia: book, way: typeof wayHome === 'undefined' ? null : { home: wayHome, walker }, loop, readyAt, gather: typeof gather === 'undefined' ? null : gather })
   })
   ${spot}`)
   },
@@ -191,6 +193,13 @@ export async function openGame(root = ROOT, query = '', phone = false) {
       run: (name, ...args) => evaluate(`__verify.then((page) => page[${JSON.stringify(name)}](...${JSON.stringify(args)}))`),
       async click(x, y) {
         for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
+      },
+      /** 指で触れたまま待つ。左の輪で歩くとき */
+      async press(from, to, seconds) {
+        await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from[0], y: from[1] }] })
+        await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: to[0], y: to[1] }] })
+        await sleep(seconds * 1000)
+        await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
       },
       /** 指で触れて離す。to を書くと、そこまで引く */
       async touch(from, to = from) {

@@ -308,6 +308,23 @@ function createWindowPicture(seed: number, lit: boolean): Texture {
   })
 }
 
+const windowPanes = new WeakMap<SurfaceLibrary, Map<string, MeshStandardNodeMaterial>>()
+
+/** 窓ガラスの材質。同じ窓は、中継と帰り道で使い回す。灯のない窓は、ほとんど黒なので4種類だけにする */
+function windowPane(library: SurfaceLibrary, seed: number, intensity: number): MeshStandardNodeMaterial {
+  let panes = windowPanes.get(library)
+  if (!panes) windowPanes.set(library, (panes = new Map()))
+  const look = intensity > 0 ? seed : Math.abs(seed) % 4
+  const key = `${look}:${intensity}`
+  let pane = panes.get(key)
+  if (!pane) {
+    pane = glow(0xffffff, intensity, createWindowPicture(look, intensity > 0))
+    pane.roughness = 0.12
+    panes.set(key, pane)
+  }
+  return pane
+}
+
 /** 二階建ての木造住宅。正面は +X、原点は正面下端の中央。 */
 export function createHouse(library: SurfaceLibrary, options: HouseOptions): Group {
   const { width, depth, wall, seed, litWindows } = options
@@ -370,8 +387,7 @@ export function createHouse(library: SurfaceLibrary, options: HouseOptions): Gro
       const lit = index++ < litWindows
       const w = 1.5 + random() * 0.4
       const wh = 1.15
-      const pane = glow(0xffffff, lit ? 1.5 : 0, createWindowPicture(seed * 7 + index, lit))
-      pane.roughness = 0.12
+      const pane = windowPane(library, seed * 7 + index, lit ? 1.5 : 0)
       addMesh(house, new PlaneGeometry(w, wh), pane, [0.03, y, z], [0, Math.PI / 2, 0])
       for (const dz of [-w / 2, 0, w / 2]) addMesh(house, worldBox(0.07, wh + 0.1, 0.05), frame, [0.05, y, z + dz])
       for (const dy of [-wh / 2, wh / 2]) addMesh(house, worldBox(0.09, 0.05, w + 0.06), frame, [0.05, y + dy, z])
@@ -638,12 +654,12 @@ export interface LanternRow {
   sway(time: number): void
 }
 
-/** 通りに吊るした提灯。同じ文字の物どうしを1回で描く。phase は揺れるタイミングのずれ。 */
-export function createLanterns(library: SurfaceLibrary, places: readonly { at: Vec3; turn: number; label: number; phase: number }[], labels: readonly string[] = LANTERN_LABELS): LanternRow {
+/** 通りに吊るした提灯。同じ文字の物どうしを1回で描く。phase は揺れるタイミングのずれ。fine を切ると、数の多い帰り道のための粗い形になる。 */
+export function createLanterns(library: SurfaceLibrary, places: readonly { at: Vec3; turn: number; label: number; phase: number }[], labels: readonly string[] = LANTERN_LABELS, fine = true): LanternRow {
   const object = markDynamic(new Group())
   const batches = labels.map((text, label) => {
     const members = places.filter((place) => place.label % labels.length === label)
-    const model = createLantern(library, text)
+    const model = createLantern(library, text, fine)
     mergeStatic(model)
     const meshes = model.children.flatMap((part) => {
       if (!(part instanceof Mesh)) return []
@@ -677,7 +693,7 @@ const LANTERN_LABELS = ['歳末', '大売出', '祝'] as const
 const lanternPictures = new WeakMap<SurfaceLibrary, Map<string, Texture>>()
 
 /** 赤提灯。原点は吊り元。 */
-function createLantern(library: SurfaceLibrary, text: string): Group {
+function createLantern(library: SurfaceLibrary, text: string, fine: boolean): Group {
   const pictures = lanternPictures.get(library) ?? new Map<string, Texture>()
   lanternPictures.set(library, pictures)
   let picture = pictures.get(text)
@@ -717,14 +733,14 @@ function createLantern(library: SurfaceLibrary, text: string): Group {
     pictures.set(text, picture)
   }
   const lantern = new Group()
-  const profile = Array.from({ length: 53 }, (_, i) => {
-    const t = i / 52
+  const profile = Array.from({ length: fine ? 53 : 27 }, (_, i) => {
+    const t = i / (fine ? 52 : 26)
     const bulge = Math.sin(Math.PI * (0.12 + t * 0.76))
     return new Vector2(0.075 + bulge * 0.12 + Math.abs(Math.sin(t * Math.PI * 13)) * 0.006, -0.56 + t * 0.48)
   })
   const paper = glow(0xffffff, 2.6, picture)
   paper.roughness = 0.8
-  const shade = addMesh(lantern, new LatheGeometry(profile, 28), paper)
+  const shade = addMesh(lantern, new LatheGeometry(profile, fine ? 28 : 18), paper)
   shade.castShadow = false
   const black = new MeshStandardNodeMaterial({ color: 0x0d0b0a, roughness: 0.4 })
   addMesh(lantern, new CylinderGeometry(0.115, 0.115, 0.045, 28), black, [0, -0.06, 0])
@@ -801,7 +817,7 @@ export function createShop(library: SurfaceLibrary, options: ShopOptions): Group
   // 二階の窓
   for (const z of [-width * 0.24, width * 0.24]) {
     const on = lit && random() < 0.6
-    addMesh(shop, new PlaneGeometry(1.2, 1.1), glow(0xffffff, on ? 1.2 : 0, createWindowPicture(seed + Math.round(z * 10), on)), [0.02, 5, z], [0, Math.PI / 2, 0])
+    addMesh(shop, new PlaneGeometry(1.2, 1.1), windowPane(library, seed + Math.round(z * 10), on ? 1.2 : 0), [0.02, 5, z], [0, Math.PI / 2, 0])
     for (const dz of [-0.62, 0, 0.62]) addMesh(shop, worldBox(0.07, 1.2, 0.05), metal, [0.04, 5, z + dz])
     for (const dy of [-0.57, 0.57]) addMesh(shop, worldBox(0.1, 0.06, 1.3), metal, [0.04, 5 + dy, z])
     // 窓台・庇・手すり

@@ -61,6 +61,17 @@ for (const news of ALL_NEWS) {
   }
 }
 
+/** 帰り道も部屋も歩かず、すぐに着いたことにして、放送の初めまで進める */
+const goHome = (game) => {
+  for (let i = 0; i < 300 && game.state.phase !== 'airing'; i++) {
+    game.update(0.1)
+    if (game.state.phase === 'walking') game.arrive()
+    game.putDown()
+    game.sitDown()
+  }
+  if (game.state.phase !== 'airing') throw new Error(`放送が始まらない: ${game.state.phase}`)
+}
+
 // ---- 三日間の構成 ----
 const days = Array.from({ length: GAME.days }, () => ({ seconds: 0, slots: 0, risky: 0, candidates: 0, reports: 0 }))
 for (let run = 0; run < RUNS; run++) {
@@ -94,6 +105,7 @@ const seen = []
 for (let run = 0; run < PLAYS; run++) {
   const game = newGame()
   game.start()
+  goHome(game)
   let [current, seconds] = [null, 0]
   for (let i = 0; i < 12000 && !['finished', 'dying', 'gameover'].includes(game.state.phase); i++) {
     game.update(0.1)
@@ -114,6 +126,7 @@ const found = { shown: 0, later: 0 }
 for (let run = 0; run < PLAYS; run++) {
   const game = newGame()
   game.start()
+  goHome(game)
   let [wait, former, solved] = [0, null, 0]
   for (let i = 0; i < 12000 && !['finished', 'dying', 'gameover'].includes(game.state.phase); i++) {
     game.update(0.1)

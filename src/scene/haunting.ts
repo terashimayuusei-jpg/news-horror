@@ -19,7 +19,7 @@ import {
   Vector3,
 } from 'three/webgpu'
 import { cameraPosition, color, cos, exp, float, max, mix, mx_noise_float, positionWorld, reflect, sin, smoothstep, step, texture, uniform, uv, vec2, vec3 } from 'three/tsl'
-import { type Atmosphere, clawStrokes, crackPeek, drumStare, ESCALATION, footprintCount, intercomCall, needleDrop, stormGust, TIMELINE, xrayFlash } from '../anomaly/escalation.ts'
+import { type Atmosphere, clawStrokes, crackPeek, drumStare, ESCALATION, footprintCount, intercomCall, isServed, needleDrop, stormGust, TIMELINE, xrayFlash } from '../anomaly/escalation.ts'
 import { addMesh, clamp01, loft, type Ring, smooth, type SurfaceLibrary, type Vec3 } from '../broadcast/kit.ts'
 import { createAirCrack, crackSpread } from '../broadcast/models/airCrack.ts'
 import { createClawGouges, type Swipe } from '../broadcast/models/clawGouges.ts'
@@ -1025,7 +1025,7 @@ export function createHaunting(
 
       // 物が飛び散った後は、弁当も元の場所にない
       const { bentoFingers: stirred, foggedWindow: fogged } = atmosphere
-      bentoFingers.object.visible = stirred !== null && atmosphere.wreck === null && atmosphere.crash === null
+      bentoFingers.object.visible = stirred !== null && isServed(atmosphere) && atmosphere.wreck === null && atmosphere.crash === null
       if (stirred !== null && bentoFingers.object.visible) {
         const { look, away } = TIMELINE.bentoFingers
         bentoFingers.update(stirred, elapsedSeconds, camera.position)

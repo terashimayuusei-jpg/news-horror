@@ -65,6 +65,8 @@ export interface BroadcastProgram {
   ui: TvCanvas
   /** 自室に現れる怪異が、中継と同じ質感を使うために共有する */
   library: SurfaceLibrary
+  /** 夜の中継の映り込み。帰り道でも使う。セットを作った後にだけ取れる */
+  environment(): Texture
   /** 中継レンズの手形。自室の TV 画面にも同じものが残る */
   handprint: Texture
   /** TV 画面に貼る完成映像。左上が原点（V が下向き）。 */
@@ -784,6 +786,7 @@ export function createBroadcastProgram(
   return {
     ui,
     library,
+    environment: () => onSet().environment,
     handprint,
     texture: output.texture,
     build,

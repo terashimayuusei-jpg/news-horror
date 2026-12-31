@@ -1,4 +1,4 @@
-// ブラウザの中で動く側。game.mjs が main.ts に差し込み、measure.mjs と click.mjs から関数を呼ぶ。
+// ブラウザの中で動く側。game.mjs が main.ts に差し込み、measure.mjs・click.mjs・walk.mjs などから関数を呼ぶ。
 import { ANOMALIES } from '/src/anomaly/anomalies.ts'
 import { computeAtmosphere, TIMELINE } from '/src/anomaly/escalation.ts'
 import { COMMENTARIES } from '/src/broadcast/commentary.ts'
@@ -6,6 +6,8 @@ import { cutAt } from '/src/broadcast/kit.ts'
 import { LIGHT_NEWS, NEWS } from '/src/broadcast/newsFeed.ts'
 import { FINALE } from '/src/broadcast/interruptions.ts'
 import { PASS_KINDS, PassInspector } from '/src/core/profiler.ts'
+import { WAY_HOME } from '/src/scene/wayHome.ts'
+import { Triangle, Vector3 } from 'three/webgpu'
 
 const PAGE_SECONDS = 7
 /** 1場面を何枚ずつ、何巡測るか。初めの数枚は、切り替わりの分を含むので捨てる */
@@ -19,7 +21,14 @@ const nextFrame = () => new Promise((done) => requestAnimationFrame(done))
 const wait = (seconds) => new Promise((done) => setTimeout(done, seconds * 1000))
 const median = (values) => [...values].sort((a, b) => a - b)[values.length >> 1] ?? NaN
 
-export function createPage({ game, program, stage, camera, renderer, scene, tv, toBroadcastFrame, input, encyclopedia, loop, readyAt, gather }) {
+export function createPage({ game, program, stage, camera, renderer, scene, tv, toBroadcastFrame, input, encyclopedia, way, loop, readyAt, gather }) {
+  /** 帰り道も部屋も歩かず、すぐに着いて、弁当を置き、座ったことにする */
+  const hurryHome = () => {
+    if (game.state.phase === 'walking') game.arrive()
+    // 比べる元のコミットには、部屋の中を歩く所がまだないことがある
+    game.putDown?.()
+    game.sitDown?.()
+  }
   // ---- 決めた場面を1枚ずつ描く ----
   const newsSlot = (content, anomaly = null, presented = false) => ({ kind: 'news', content, presented, seconds: 60, pageSeconds: PAGE_SECONDS, anomalies: anomaly ? [anomaly] : [] })
   const viewOf = (slot, seconds, anomaly = null, effect = 0, change = {}, page = 0) => ({
@@ -264,8 +273,9 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
         const start = performance.now()
         let [last, longest] = [start, 0]
         act()
-        while (['title', 'daybreak', 'finished', 'sleeping'].includes(game.state.phase)) {
+        while (['title', 'daybreak', 'walking', 'home', 'indoors', 'seated', 'finished', 'sleeping'].includes(game.state.phase)) {
           const now = await nextFrame()
+          hurryHome()
           longest = Math.max(longest, now - last)
           last = now
         }
@@ -287,11 +297,167 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
       return added
     },
     wait,
+    /** 帰り道を飛ばして、放送まで進める。歩いている途中からでもよい */
     async start() {
-      game.start()
-      await until(() => game.state.phase === 'airing', 20, '放送')
+      if (game.state.phase === 'title') game.start()
+      await until(() => {
+        hurryHome()
+        return game.state.phase === 'airing'
+      }, 25, '放送')
       const panel = document.querySelector('.debug-panel')
       if (panel) panel.style.display = 'none'
+    },
+    /** 帰り道の、決めた所からの眺めを映し続ける。数字だけなら、準備で使う地点 */
+    async lookOnWay(pose, turning = 0) {
+      await renderer.setAnimationLoop(null)
+      const { x, z, yaw, pitch = 0, distance = 0, pace = 0 } = typeof pose === 'number' ? way.home.stops[pose] : pose
+      // 灯の付け替えが落ち着くまで進める
+      const show = (delta) => {
+        way.home.update(20, delta, { x, z, yaw, pitch, distance, pace }, turning)
+        renderer.render(way.home.scene, way.home.camera)
+      }
+      for (let i = 0; i < 4; i++) show(1)
+      await renderer.setAnimationLoop(() => show(0))
+      for (let i = 0; i < 4; i++) await nextFrame()
+    },
+    /** 帰り道の1枚の重さ。準備で使う地点ごと */
+    async measureWay() {
+      await renderer.setAnimationLoop(null)
+      const inspector = new PassInspector(renderer)
+      renderer.inspector = inspector
+      const lines = []
+      for (const [i, { x, z, yaw }] of way.home.stops.entries()) {
+        const takes = []
+        for (let frame = 0; frame < SAMPLE.frames; frame++) {
+          await nextFrame()
+          inspector.recording = frame >= SAMPLE.skip
+          const start = performance.now()
+          way.home.update(20 + frame / 60, 1 / 60, { x, z, yaw, pitch: 0, distance: 0, pace: 0 }, 0)
+          renderer.render(way.home.scene, way.home.camera)
+          const cpu = performance.now() - start
+          const { triangles, drawCalls } = renderer.info.render
+          if (inspector.recording) takes.push(inspector.take().then((gpu) => gpu && { ...gpu, cpu, triangles, drawCalls }))
+          inspector.recording = false
+        }
+        const done = (await Promise.all(takes)).filter(Boolean)
+        const of = (kind) => median(done.map((take) => take[kind]))
+        lines.push(`地点${i}  合計 ${median(done.map((take) => PASS_KINDS.reduce((sum, kind) => sum + take[kind], 0))).toFixed(1)}ms  ${PASS_KINDS.filter((kind) => of(kind) > 0).map((kind) => `${kind} ${of(kind).toFixed(1)}`).join('  ')}  CPU ${of('cpu').toFixed(1)}  三角形 ${Math.round(of('triangles') / 1000)}千  描画 ${of('drawCalls')}`)
+      }
+      return lines
+    },
+    /** 帰り道の操作の値と、いまの局面 */
+    whereabouts: () => ({ phase: game.state.phase, prompt: document.querySelector('.hud-prompt:not([hidden])')?.textContent ?? '', x: way.walker.x, z: way.walker.z, yaw: way.walker.yaw, pitch: way.walker.pitch, distance: way.walker.distance }),
+    /** 歩き始めるまで待つ */
+    async beginWalk(act = 'start') {
+      // 音は、初めの操作で使えるようになる。歩き出してから準備が走ると、引っかかりに数えてしまう
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape' }))
+      if (act) game[act]()
+      await until(() => game.state.phase === 'walking', 20, '帰り道')
+    },
+    /** 決めた地点のほうを向く */
+    async face(x, z, pitch) {
+      const { walker } = way
+      for (let i = 0; i < 90; i++) {
+        await nextFrame()
+        const wanted = Math.atan2(walker.x - x, walker.z - z)
+        const off = Math.atan2(Math.sin(wanted - walker.yaw), Math.cos(wanted - walker.yaw))
+        renderer.domElement.dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse', buttons: 1, movementX: Math.round((-off * 0.15) / 0.0021), movementY: Math.round(((walker.pitch - pitch) * 0.15) / 0.0021) }))
+        if (Math.abs(off) + Math.abs(walker.pitch - pitch) < 0.03) break
+      }
+    },
+    untilPhase: (phase) => until(() => game.state.phase === phase, 12, phase),
+    /** 決定のキーを押す */
+    press: () => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE' })),
+    /** 帰り道を飛ばして、部屋に入った所から始める。wrecked なら、物が飛び散った後の部屋にする */
+    async enterRoom(wrecked = false) {
+      if (wrecked) {
+        // その日の番組の準備が済むまで、「○日目」の間に待つ
+        game.debugDay(0)
+        await until(() => game.state.phase === 'walking', 40, '帰り道')
+        game.state.damage.haunts.push({ outcome: ANOMALIES.find(({ id }) => id === 'ANM-65').outcome, age: 60 })
+      }
+      game.debugGoHome()
+      await until(() => game.state.phase === 'indoors', 12, '部屋')
+    },
+    /** キーとマウスで、決めた地点を順にたどる。途中の写真を撮れるよう、着くたびに戻る */
+    async walkTo(x, z, within = 0.35) {
+      const key = (type, code) => window.dispatchEvent(new KeyboardEvent(type, { code }))
+      const { walker } = way
+      const before = globalThis.__pipelines
+      let [last, longest, slow, frames] = [performance.now(), 0, 0, 0]
+      key('keydown', 'KeyW')
+      // 部屋は狭いので、急がない
+      if (game.state.phase === 'walking') key('keydown', 'ShiftLeft')
+      const from = performance.now()
+      let near = Infinity
+      const { phase } = game.state
+      while (game.state.phase === phase && near > within) {
+        const now = await nextFrame()
+        longest = Math.max(longest, now - last)
+        if (now - last > 34) {
+          slow += 1
+          log(`  ${(now - last).toFixed(0)}ms の引っかかり（${walker.x.toFixed(1)}, ${walker.z.toFixed(1)}）`)
+        }
+        frames += 1
+        last = now
+        near = Math.hypot(x - walker.x, z - walker.z)
+        const wanted = Math.atan2(walker.x - x, walker.z - z)
+        const off = Math.atan2(Math.sin(wanted - walker.yaw), Math.cos(wanted - walker.yaw))
+        renderer.domElement.dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse', buttons: 1, movementX: Math.round((-off * 0.12) / 0.0021), movementY: Math.round(walker.pitch * 40) }))
+        if (now - from > 30000) throw new Error(`たどり着けない: ${x},${z}（いま ${walker.x.toFixed(2)},${walker.z.toFixed(2)}）`)
+      }
+      key('keyup', 'KeyW')
+      key('keyup', 'ShiftLeft')
+      return { seconds: (performance.now() - from) / 1000, longest, slow, frames, added: globalThis.__pipelines - before, phase: game.state.phase }
+    },
+    /** 歩ける所の端から、物にめり込まないかを調べる。目の近くまで面が来る地点を返す */
+    findClips(areas) {
+      // 手に提げた袋を、調べる所から離しておく
+      way.home.update(0, 0, { x: -400, z: -400, yaw: 0, pitch: 0, distance: 0, pace: 0 }, 0)
+      way.home.scene.updateMatrixWorld(true)
+      // 歩ける所の近くにある三角形だけを、1m のます目に分けておく
+      const reach = 0.24
+      const cells = new Map()
+      const inside = (x, z) => areas.some(({ x: [x0, x1], z: [z0, z1] }) => x > x0 - 1 && x < x1 + 1 && z > z0 - 1 && z < z1 + 1)
+      way.home.scene.traverse((object) => {
+        if (!object.isMesh || object.isInstancedMesh || object.material.transparent) return
+        const { position } = object.geometry.attributes
+        const { index } = object.geometry
+        const at = (k) => new Vector3().fromBufferAttribute(position, index ? index.getX(k) : k).applyMatrix4(object.matrixWorld)
+        for (let k = 0; k < (index ?? position).count; k += 3) {
+          const face = new Triangle(at(k), at(k + 1), at(k + 2))
+          const span = (axis) => [Math.min(face.a[axis], face.b[axis], face.c[axis]) - reach, Math.max(face.a[axis], face.b[axis], face.c[axis]) + reach]
+          const [[x0, x1], [y0, y1], [z0, z1]] = [span('x'), span('y'), span('z')]
+          if (y0 > 5.2 || y1 < 0.75) continue
+          for (let x = Math.floor(x0); x <= x1; x++) {
+            for (let z = Math.floor(z0); z <= z1; z++) {
+              if (!inside(x + 0.5, z + 0.5)) continue
+              const key = `${x},${z}`
+              if (!cells.has(key)) cells.set(key, [])
+              cells.get(key).push(face)
+            }
+          }
+        }
+      })
+      const found = []
+      let looked = 0
+      const [spot, near] = [new Vector3(), new Vector3()]
+      for (const { x: [x0, x1], z: [z0, z1] } of areas) {
+        const edge = []
+        const step = 0.7
+        for (let x = x0; x <= x1; x += step) edge.push([x, z0], [x, z1])
+        for (let z = z0; z <= z1; z += step) edge.push([x0, z], [x1, z])
+        for (const [x, z] of edge) {
+          looked += 1
+          // 目の高さと、腰の高さ
+          const eye = WAY_HOME.levelAt(x, z) + 1.56
+          const faces = cells.get(`${Math.floor(x)},${Math.floor(z)}`) ?? []
+          const gaps = [eye, eye - 0.75].flatMap((y) => faces.map((face) => face.closestPointToPoint(spot.set(x, y, z), near).distanceTo(spot)))
+          const gap = gaps.reduce((a, b) => Math.min(a, b), Infinity)
+          if (gap < reach) found.push([x, z, gap].map((value) => Number(value.toFixed(2))).join(', '))
+        }
+      }
+      return { looked, found }
     },
     async present(id) {
       playing = ANOMALIES.find((anomaly) => anomaly.id === id)

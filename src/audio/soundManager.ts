@@ -8,6 +8,7 @@ import type { SceneId } from '../broadcast/newsFeed.ts'
 import { cardLevel, type InterludeKind } from '../broadcast/titleCards.ts'
 import { audioMeter, type BroadcastFrame, intrusionLevel, isVoiceReplaced, KNOCK_TIMES, speechLevel, type TvEffect, whisperLevel } from '../broadcast/tvCanvas.ts'
 import type { GameEvent, GameState } from '../core/gameState.ts'
+import type { Footing } from '../scene/wayHome.ts'
 
 /** 音量の調整値。0 でそれぞれ無音。 */
 export const SOUND = {
@@ -15,6 +16,10 @@ export const SOUND = {
   /** 部屋の空気・冷蔵庫の唸り */
   roomTone: 0.16,
   fridge: 0.012,
+  /** 帰り道の夜風と、自分の足音・玄関の音 */
+  night: 0.075,
+  ownStep: 0.17,
+  frontDoor: 0.5,
   /** キャスターの声と、音声異変の歪み */
   voice: 0.32,
   distortion: 0.2,
@@ -176,6 +181,8 @@ const VOWELS = [
 export interface SoundManager {
   update(elapsedSeconds: number, state: Readonly<GameState>, atmosphere: Atmosphere, frame: BroadcastFrame): void
   play(event: GameEvent, state: Readonly<GameState>): void
+  /** 帰り道の、自分の足音。index は何歩目か */
+  step(footing: Footing, pace: number, index: number): void
   dispose(): void
 }
 
@@ -288,6 +295,12 @@ function createGraph(context: AudioContext) {
   const fridge = gain(SOUND.fridge, ambience)
   oscillator('sine', 50, fridge)
   oscillator('triangle', 100.4, fridge)
+  // 帰り道。遠くの車の唸りと、電線を抜ける風
+  const night = gain(0, ambience)
+  loop(white, filter('lowpass', 110, 0.4, gain(2.4, night)))
+  const wind = gain(0.4, night)
+  const windTone = filter('bandpass', 420, 1.4, wind)
+  loop(white, windTone)
 
   // TV のスピーカー。小さな筐体らしく高低を削る
   const tv = gain(1, filter('highpass', 170, 0.5, filter('lowpass', 5200, 0.5, ambience)))
@@ -420,7 +433,7 @@ function createGraph(context: AudioContext) {
   }
 
   return {
-    context, ambience, echo, room, tv, alarm, alarmTones, whisperTv, whisperEar, whisperFormants, earSide, voice, formants, throat, breath, twinVoice, crowd, distortion, reversed, drone, field, fieldTone, snow, hum, siren, sirenTone,
+    context, ambience, echo, room, fridge, night, wind, windTone, tv, alarm, alarmTones, whisperTv, whisperEar, whisperFormants, earSide, voice, formants, throat, breath, twinVoice, crowd, distortion, reversed, drone, field, fieldTone, snow, hum, siren, sirenTone,
     tone, burst, stopEffects,
   }
 }
@@ -575,6 +588,96 @@ function playMistakesEnd({ tone, burst }: Graph): void {
   tone({ type: 'triangle', from: 196, to: 92, seconds: blackout, gain: 0.35 })
   tone({ type: 'triangle', from: 207, to: 95, seconds: blackout, gain: 0.35 })
   burst({ filter: 'bandpass', from: 500, to: 3000, attack: blackout - 0.4, seconds: blackout, gain: 0.35 })
+}
+
+/** 自分の靴音。踵が先に着き、つま先が続く。 */
+function ownStep({ tone, burst }: Graph, footing: Footing, pace: number, index: number): void {
+  const gain = SOUND.ownStep * (0.75 + Math.min(pace, 3.5) * 0.12) * (0.88 + random01(index) * 0.24)
+  const pan = index % 2 ? 0.07 : -0.07
+  if (footing === 'floor') {
+    // 靴を脱いだ足が、床板を踏む
+    tone({ from: 92, to: 52, attack: 0.006, seconds: 0.1, gain: gain * 1.1, pan })
+    burst({ filter: 'bandpass', from: 420, to: 220, q: 0.8, attack: 0.008, seconds: 0.08, gain: gain * 0.7, pan })
+    if (random01(index * 11) > 0.72) tone({ type: 'sawtooth', from: 236, to: 208, attack: 0.03, seconds: 0.16, gain: gain * 0.12, delay: 0.04, lowpass: 900, pan })
+    return
+  }
+  if (footing === 'steel') {
+    // 鉄の段板が、踏むたびに響く
+    const pitch = 236 + random01(index * 3) * 34
+    for (const [ratio, share] of [[1, 0.8], [2.62, 0.34], [4.9, 0.14]] as const) tone({ type: 'triangle', from: pitch * ratio, to: pitch * ratio * 0.97, attack: 0.002, seconds: 0.34 / ratio + 0.06, gain: gain * share, pan })
+  }
+  const hard = footing === 'slab' ? 1.25 : 1
+  tone({ from: 118 * hard, to: 62, attack: 0.002, seconds: 0.07, gain: gain * 1.1, pan })
+  burst({ filter: 'bandpass', from: 1500 * hard, to: 620, q: 1.1, attack: 0.002, seconds: 0.05, gain: gain * 0.9, pan })
+  burst({ filter: 'bandpass', from: 2500 * hard, to: 1500, q: 0.9, attack: 0.006, seconds: 0.07, gain: gain * 0.38, delay: 0.075, pan })
+  // 提げた袋が、脚に擦れる
+  if (index % 2) burst({ filter: 'highpass', from: 3800, attack: 0.03, seconds: 0.11, gain: gain * 0.13, delay: 0.05, pan: 0.3 })
+}
+
+/** 自動ドアが開いて、店の音が背中で閉まる。 */
+function leaveStore({ tone, burst }: Graph): void {
+  for (const [i, from] of [740, 587].entries()) tone({ type: 'triangle', from, attack: 0.01, seconds: 1.1, gain: 0.07, delay: 0.1 + i * 0.32, lowpass: 2200 })
+  burst({ filter: 'bandpass', from: 520, to: 900, q: 0.8, attack: 0.3, seconds: 1.1, gain: 0.12, delay: 0.5 })
+  tone({ from: 92, to: 60, attack: 0.004, seconds: 0.16, gain: 0.16, delay: 1.5 })
+}
+
+/** 鍵を開けて、ドアを引く。 */
+function playHome(graph: Graph): void {
+  const { tone } = graph
+  const { unlock, open } = TIMELINE.home
+  const gain = SOUND.frontDoor
+  for (let i = 0; i < 6; i++) {
+    const from = 2900 + random01(i * 7) * 2300
+    tone({ type: 'triangle', from, to: from * 0.98, attack: 0.001, seconds: 0.09, gain: gain * 0.1, delay: unlock + random01(i * 3) * 0.4, pan: 0.15 })
+  }
+  click(graph, unlock + 0.62, gain * 0.9)
+  tone({ type: 'sawtooth', from: 210, to: 290, attack: 0.12, seconds: 0.5, gain: gain * 0.09, delay: open, lowpass: 1300 })
+}
+
+/** 背中でドアが閉まり、鍵を掛ける。 */
+function closeFrontDoor(graph: Graph): void {
+  const { tone, burst } = graph
+  const { close, light } = TIMELINE.indoors
+  const gain = SOUND.frontDoor
+  tone({ from: 104, to: 44, attack: 0.002, seconds: 0.3, gain, delay: close })
+  burst({ filter: 'bandpass', from: 900, to: 340, q: 0.8, attack: 0.002, seconds: 0.16, gain: gain * 0.7, delay: close })
+  click(graph, close + 0.2, gain * 0.7)
+  // 人の動きを感じて、玄関の灯が点く
+  click(graph, light, gain * 0.35)
+}
+
+/** ビニールが擦れる音。 */
+function rustleBag({ burst }: Graph, at: number, seconds: number, gain: number): void {
+  for (let i = 0; i < seconds * 14; i++) {
+    burst({ filter: 'highpass', from: 2600 + random01(i * 5 + at) * 2600, attack: 0.008, seconds: 0.05 + random01(i * 3 + at) * 0.07, gain: gain * (0.4 + random01(i * 9 + at) * 0.6), delay: at + (i / 14) + random01(i + at) * 0.05, pan: 0.2 })
+  }
+}
+
+/** 弁当を机に置いて、袋から出す。 */
+function putSupperDown(graph: Graph): void {
+  const { reach, land, slump, pull } = TIMELINE.supper
+  const gain = SOUND.frontDoor
+  rustleBag(graph, reach, 0.4, gain * 0.1)
+  graph.tone({ from: 148, to: 84, attack: 0.002, seconds: 0.1, gain: gain * 0.55, delay: land })
+  graph.burst({ filter: 'bandpass', from: 620, to: 380, q: 1, attack: 0.002, seconds: 0.07, gain: gain * 0.4, delay: land })
+  rustleBag(graph, slump[0], pull[1] - slump[0], gain * 0.17)
+}
+
+/** 椅子に腰を下ろし、弁当の蓋を開けて箸を割る。最後に、テレビが点く。 */
+function takeSeat(graph: Graph): void {
+  const { tone, burst } = graph
+  const { down, lid, dim, tvOn } = TIMELINE.seated
+  const gain = SOUND.frontDoor
+  burst({ filter: 'bandpass', from: 760, to: 300, q: 0.7, attack: 0.08, seconds: 0.5, gain: gain * 0.4, delay: down[1] - 0.35 })
+  // 椅子の木が軋む
+  tone({ type: 'sawtooth', from: 330, to: 262, attack: 0.05, seconds: 0.24, gain: gain * 0.06, delay: down[1] - 0.1, lowpass: 1100 })
+  burst({ filter: 'bandpass', from: 2300, to: 1500, q: 1.6, attack: 0.002, seconds: 0.05, gain: gain * 0.4, delay: lid[0], pan: 0.3 })
+  burst({ filter: 'bandpass', from: 1900, to: 1300, q: 1.6, attack: 0.002, seconds: 0.06, gain: gain * 0.3, delay: lid[0] + 0.14, pan: 0.3 })
+  click(graph, lid[1] + 0.1, gain * 0.5)
+  // 人の動きが途切れて、玄関の灯が消える
+  click(graph, dim[0], gain * 0.3)
+  click(graph, tvOn, gain)
+  tone({ from: 120, to: 1500, attack: 0.05, seconds: 0.3, gain: gain * 0.07, delay: tvOn })
 }
 
 function playSleep(graph: Graph): void {
@@ -2586,13 +2689,17 @@ export function createSoundManager(): SoundManager {
   }
 
   /** raid は、三日目の最後の緊急ニュースで、窓の外のサイレンが高まった度合い（0〜1） */
-  const updateRoom = (g: Graph, time: number, state: Readonly<GameState>, raid: number): void => {
+  const updateRoom = (g: Graph, time: number, state: Readonly<GameState>, raid: number, outside: boolean): void => {
     const now = g.context.currentTime
     const { haunts } = state.damage
     const over = state.phase === 'gameover' || state.phase === 'cleared'
+    glide(g, g.night.gain, outside ? SOUND.night : 0, 0.35)
+    glide(g, g.wind.gain, 0.32 + 0.24 * Math.sin(time * 0.31) + 0.14 * Math.sin(time * 0.83), 0.4)
+    glide(g, g.windTone.frequency, 430 + 120 * Math.sin(time * 0.23), 0.5)
+    glide(g, g.fridge.gain, outside ? 0 : SOUND.fridge, 0.2)
     const has = (haunt: HauntId): boolean => !over && haunts.some(({ outcome }) => outcome.haunt === haunt)
-    glide(g, g.room.gain, SOUND.roomTone * (over ? 0.4 : 1), 0.5)
-    glide(g, g.hum.gain, has('surroundHum') ? SOUND.surroundHum * (0.7 + 0.3 * Math.sin(time * 0.8)) : 0, 0.4)
+    glide(g, g.room.gain, outside ? 0 : SOUND.roomTone * (over ? 0.4 : 1), outside ? 0.2 : 0.5)
+    glide(g, g.hum.gain, has('surroundHum') && !outside ? SOUND.surroundHum * (0.7 + 0.3 * Math.sin(time * 0.8)) : 0, 0.4)
     // 風に乗って聞こえたり消えたりする遠いサイレン
     const sirenLevel = hasOmen(state.damage, 'siren') ? SOUND.riverSiren : hasOmen(state.damage, 'fire') ? 1 : 0
     glide(g, g.siren.gain, over ? 0 : SOUND.siren * Math.max(sirenLevel, raid * SOUND.raidSiren) * (0.6 + 0.4 * Math.sin(time * 0.35)), 0.8)
@@ -2600,7 +2707,7 @@ export function createSoundManager(): SoundManager {
 
     glide(g, g.crowd.gain, !over && hasOmen(state.damage, 'crowded') ? SOUND.crowd * (0.75 + 0.25 * Math.sin(time * 0.4)) : 0, 1)
 
-    if (state.phase === 'dying' || over) return
+    if (state.phase === 'dying' || over || outside) return
     if (has('breathBehind')) {
       // 発生した瞬間の息は playHaunt が鳴らす
       if (nextBreath === 0) nextBreath = now + 9
@@ -2834,7 +2941,7 @@ export function createSoundManager(): SoundManager {
       updateTv(graph, time, atmosphere, frame)
       updateIntrusion(graph, time, state, frame)
       const urgentSeconds = !frame.interlude && !frame.commentary && frame.urgent && frame.signal === 'on' ? frame.slotSeconds : 0
-      updateRoom(graph, time, state, smooth(8, 34, urgentSeconds))
+      updateRoom(graph, time, state, smooth(8, 34, urgentSeconds), atmosphere.outside)
     },
     play(event, state) {
       if (!graph) return
@@ -2878,6 +2985,21 @@ export function createSoundManager(): SoundManager {
           tone({ from: 65, to: 49, seconds: 2.6, gain: 0.5 })
           tone({ type: 'triangle', from: 196, to: 194, attack: 0.02, seconds: 2.2, gain: 0.09, lowpass: 700 })
           break
+        case 'walk':
+          leaveStore(graph)
+          break
+        case 'home':
+          playHome(graph)
+          break
+        case 'indoors':
+          closeFrontDoor(graph)
+          break
+        case 'supper':
+          putSupperDown(graph)
+          break
+        case 'seated':
+          takeSeat(graph)
+          break
         case 'checking':
           // 合っていても間違っていても同じ音。答えを先に知らせない
           for (const delay of [0, 0.16]) tone({ type: 'triangle', from: 660, attack: 0.004, seconds: 0.12, gain: 0.12, delay })
@@ -2914,6 +3036,9 @@ export function createSoundManager(): SoundManager {
           playBlueScreen(graph)
           break
       }
+    },
+    step(footing, pace, index) {
+      if (graph) ownStep(graph, footing, pace, index)
     },
     dispose() {
       removeUnlock()

@@ -144,17 +144,18 @@ export function createApartment(library: SurfaceLibrary): Apartment {
       if (own) {
         addMesh(object, sheet(24, 1, [0.24, h], 1, (u, v) => [u * 0.24, v * (h - 0.02), Math.sin(u * 25) * 0.005]), curtain, [x - w / 2 + 0.02, y - h / 2 + 0.01, 0.024])
       }
-      // 壁掛けの室外機と、壁の穴へ入る配管のカバー
+      // 壁掛けの室外機と、壁の穴へ入る配管のカバー。端の部屋では、建物の角からはみ出さないよう窓の下へ寄せる
+      const [unitX, pipe] = x + 1.6 > width / 2 ? [x + 0.62, 0.42] : [x + 1.1, 0.46]
       const unit = createOutdoorUnit(library, true)
-      unit.position.set(x + 1.1, y - 0.95, 0.2)
+      unit.position.set(unitX, y - 0.95, 0.2)
       object.add(unit)
       for (const dx of [-0.27, 0.27]) {
-        addMesh(object, worldBox(0.04, 0.04, 0.42), frame, [x + 1.1 + dx, y - 1.27, 0.21])
-        addMesh(object, worldBox(0.04, 0.5, 0.04), frame, [x + 1.1 + dx, y - 1.4, 0.03])
-        addRod(object, [x + 1.1 + dx, y - 1.6, 0.04], [x + 1.1 + dx, y - 1.29, 0.38], 0.014, frame)
+        addMesh(object, worldBox(0.04, 0.04, 0.42), frame, [unitX + dx, y - 1.27, 0.21])
+        addMesh(object, worldBox(0.04, 0.5, 0.04), frame, [unitX + dx, y - 1.4, 0.03])
+        addRod(object, [unitX + dx, y - 1.6, 0.04], [unitX + dx, y - 1.29, 0.38], 0.014, frame)
       }
-      addMesh(object, roundedBox([0.09, 1.15, 0.07], 0.011, 2), pale, [x + 1.56, y - 0.38, 0.035])
-      addMesh(object, roundedBox([0.14, 0.09, 0.09], 0.011, 2), pale, [x + 1.52, y - 0.92, 0.045])
+      addMesh(object, roundedBox([0.09, 1.15, 0.07], 0.011, 2), pale, [unitX + pipe, y - 0.38, 0.035])
+      addMesh(object, roundedBox([0.14, 0.09, 0.09], 0.011, 2), pale, [unitX + pipe - 0.04, y - 0.92, 0.045])
       // 換気口のフードと、下へ伸びた汚れ止めの板
       addMesh(object, new CylinderGeometry(0.09, 0.09, 0.09, 20), pale, [x + 0.86, y + 0.42, 0.045], [Math.PI / 2, 0, 0])
       addMesh(object, worldBox(0.14, 0.02, 0.05), frame, [x + 0.86, y + 0.36, 0.09])

@@ -458,11 +458,23 @@ export const TIMELINE = {
   erosion: { blackout: 4, end: 5.4 },
   /** 「○日目」の表示が消え、部屋が見えてくる */
   daybreak: { appear: 3.2, end: 4.6 },
+  /** 帰り道の独り言が出ている間 */
+  walk: { line: 1, lineEnd: 5.2 },
+  /** 鍵を開けて入る。fade から暗くなり、end までに真っ暗になって、部屋の中へ移る */
+  home: { unlock: 0.15, fade: 0.5, open: 1.1, dark: 1.3, end: 1.7 },
+  /** 部屋の中を歩く。背中でドアが閉まって暗くなり、人の動きで玄関の灯が点く（light）。line は独り言 */
+  indoors: { clear: 0.7, close: 0.95, light: 1.3, line: 1.7, lineEnd: 3.8 },
+  /** 弁当を机に置く。袋を持ち上げ、下ろし、口を下げて、手前へ引き抜く */
+  supper: { reach: 0.1, land: 0.95, slump: [1.1, 1.5], pull: [1.45, 2.05], end: 2.3 },
+  /** 椅子に座る。弁当の蓋を開けると、玄関の灯がひとりでに消え（dim）、テレビを点ける。line は独り言 */
+  seated: { across: 1, down: [0.55, 1.4], lid: [1.6, 2.3], dim: [2.5, 3.1], line: 2.9, tvOn: 4.3, end: 5.5 },
   sleep: { tvOff: 0.6, lampOff: 1.8, lieDown: 2.1, eyesClosed: 6.2, end: 7.4 },
 } as const
 
 /** 被害が部屋に現れる強さ。 */
 export const ESCALATION = {
+  /** 帰ってから、立って部屋を歩く間の画角（座っているときへの倍率）。狭いままでは、足元が見えず歩きにくい */
+  standingFov: 1.42,
   /** 爪痕と侵食が現れきるまでの秒数 */
   riseSeconds: 2.5,
   /** 侵食1段階ごとに霧が濃くなる倍率 */
@@ -746,6 +758,8 @@ export interface Atmosphere {
   /** 叩かれたドアの震えと、ノブの回り具合（0〜1） */
   doorShake: number
   knob: number
+  /** 人の動きで点く、玄関の灯の明るさ（0〜1） */
+  entryLight: number
   /** 振り向いたときに、ドアへ当たる TV の照り返し（0〜1） */
   doorLight: number
   /** 侵入者の進み具合。null は不在 */
@@ -762,6 +776,14 @@ export interface Atmosphere {
   crash: number | null
   /** 画角（平常時への倍率） */
   fov: number
+  /** 帰ってから座るまでの、立っている度合い。apart は椅子からの離れ方、raised は目の高さ（どちらも 0〜1）。null は座っている */
+  standing: { apart: number; raised: number } | null
+  /** 帰ってから放送が始まるまでの弁当。placed は置き始めてからの秒数（null は手に提げている）、opened は蓋の開き。null は普段どおり机にある */
+  supper: { placed: number | null; opened: number } | null
+  /** 帰り道にいて、部屋がまだ見えないか */
+  outside: boolean
+  /** 自室のドアへ向き直った割合（0〜1） */
+  facingDoor: number
   /** 迫ってきた顔で TV が隠れている。この間は、番組を撮らない */
   tvHidden: boolean
   /** 視界の傾き（ラジアン） */
@@ -783,6 +805,9 @@ export interface Atmosphere {
   edgeGlitch: number
   blackout: number
 }
+
+/** 弁当が、普段どおり机の上に開いているか。 */
+export const isServed = ({ supper }: Atmosphere): boolean => supper === null || supper.opened > 0
 
 /** 不規則な瞬断。seed ごとに異なるタイミングで 0 か 1 になる。 */
 function blink(time: number, seed: number, onRatio: number): number {
@@ -868,6 +893,11 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
     staged: null,
     crash: null,
     fov: 1,
+    outside: false,
+    facingDoor: 0,
+    entryLight: 0,
+    standing: null,
+    supper: null,
     tvHidden: false,
     roll: 0,
     submerged: 0,
@@ -894,8 +924,42 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
       break
     case 'daybreak': {
       const { appear, end } = TIMELINE.daybreak
-      a.signal = 'standby'
+      a.signal = 'off'
+      a.outside = a.tvHidden = true
       a.blackout = 1 - smooth(appear, end, t)
+      break
+    }
+    case 'walking':
+      a.signal = 'off'
+      a.outside = a.tvHidden = true
+      break
+    case 'home': {
+      const { fade, dark } = TIMELINE.home
+      a.signal = 'off'
+      a.outside = a.tvHidden = true
+      a.facingDoor = smooth(0, dark * 0.8, t)
+      a.blackout = smooth(fade, dark, t)
+      break
+    }
+    case 'indoors': {
+      const { clear, close, light } = TIMELINE.indoors
+      a.entryLight = t < light ? 0 : 0.35 + 0.65 * smooth(light, light + 0.5, t)
+      a.signal = 'off'
+      a.standing = { apart: 1, raised: 1 }
+      a.supper = { placed: state.supperAt === null ? null : t - state.supperAt, opened: 0 }
+      a.fov = ESCALATION.standingFov
+      a.door = 0.55 * (1 - smooth(0.15, close, t))
+      a.blackout = 1 - smooth(0, clear, t)
+      break
+    }
+    case 'seated': {
+      const { across, down, lid, dim, tvOn } = TIMELINE.seated
+      a.entryLight = 1 - smooth(dim[0], dim[1], t)
+      a.signal = t < tvOn ? 'off' : 'standby'
+      const raised = 1 - smooth(down[0], down[1], t)
+      if (raised > 0) a.standing = { apart: 1 - smooth(0, across, t), raised }
+      a.supper = { placed: TIMELINE.supper.end, opened: smooth(lid[0], lid[1], t) }
+      a.fov = 1 + (ESCALATION.standingFov - 1) * (1 - smooth(0.3, down[1] + 0.4, t))
       break
     }
     case 'airing':

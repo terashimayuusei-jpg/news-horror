@@ -28,10 +28,13 @@ import { createGame, currentCut, footageSeconds, GAME, isScripted, type Slot } f
 import { createEncyclopedia, ENCYCLOPEDIA } from './core/encyclopedia.ts'
 import { isTurned, PHONE, viewSize } from './core/device.ts'
 import { createInput, VIEW } from './core/input.ts'
+import { createWalker, WALK } from './core/walker.ts'
 import { beginLoadProfile, markLoad, PROFILING, reportLoad } from './core/profiler.ts'
 import { createHaunting } from './scene/haunting.ts'
 import { createRoom } from './scene/room.ts'
 import { createTv } from './scene/tv.ts'
+import { createHomecoming, type HomeStep, ROOM_WALK, type Stand } from './scene/homecoming.ts'
+import { createWayHome, WAY_HOME, type WayHome } from './scene/wayHome.ts'
 import { createDebugPanel, createHud, type DebugPanel } from './ui/hud.ts'
 
 const RENDER = {
@@ -47,6 +50,9 @@ const RENDER = {
   /** ベッド脇に座った目線 */
   eye: [0, 1.1, 0.55],
 } as const
+
+/** 準備で写す、部屋に立っている姿 */
+const STANDING = { standing: { apart: 1, raised: 1 }, fov: ESCALATION.standingFov, signal: 'off' } as const
 
 /** 番組の状態ごとに、画面が部屋を照らす強さ。 */
 const SCREEN_LIGHT: Record<Signal, number> = { standby: 0.45, on: 1, ended: 0.45, lost: 0.6, off: 0, blue: 1.25 }
@@ -151,6 +157,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
   )
   const tv = createTv(scene, program.texture, program.handprint, room.surfaces)
   const haunting = createHaunting(scene, program.library, createZombie, room.surfaces, tv.screen, program.texture)
+  const homecoming = createHomecoming(scene, room.surfaces)
   if (PROFILING) await markLoad('自室の怪異・結末 生成')
   const sound = createSoundManager()
 
@@ -169,11 +176,39 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     return createImageBitmap(renderer.domElement, x * width, y * height, w * width, h * height, { resizeWidth: photo.width, resizeHeight: photo.height })
   }
 
+  const walker = createWalker(renderer.domElement, WAY_HOME, () => act())
+  /** 部屋の中の、いまの立ち位置でできること */
+  const homeStep = (): HomeStep | null => {
+    const { phase, phaseSeconds, supperAt } = game.state
+    if (phase !== 'indoors' || (supperAt !== null && phaseSeconds - supperAt < TIMELINE.supper.end)) return null
+    return homecoming.within(walker, supperAt !== null)
+  }
+  const act = (): void => {
+    const step = homeStep()
+    if (step === 'supper') game.putDown()
+    if (step === 'sit') game.sitDown()
+  }
+  /** 帰り道。番組と材質を共有するので、番組のセットができてから作る */
+  let wayHome: WayHome | null = null
+  /** 最後に足音を鳴らした歩数 */
+  let steps = 0
+
   const encyclopedia = createEncyclopedia()
   const game = createGame({
     isReady,
     onEvent(event) {
-      if (event === 'reset') input.reset()
+      if (event === 'reset' || event === 'home') input.reset()
+      // マウスは、ボタンを押した中でしか留められない。歩き始める前の、眠る時とやり直す時に頼んでおく
+      if (event === 'daybreak' || event === 'sleep') walker.capture()
+      if (event === 'walk') {
+        steps = 0
+        walker.begin(WAY_HOME)
+      }
+      if (event === 'home') walker.hold()
+      if (event === 'indoors') {
+        steps = 0
+        walker.begin(ROOM_WALK)
+      }
       sound.play(event, game.state)
     },
     onFound(id, inPicture) {
@@ -185,7 +220,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
       if (import.meta.env.DEV) console.info(`[news] ${message}`)
     },
   })
-  const hud = createHud(game, isReady, encyclopedia)
+  const hud = createHud(game, isReady, encyclopedia, { hint: () => walker.hint(), step: homeStep, act })
 
   const { debug } = program.ui
   // 準備の前に放送を始められないよう、パネルは準備が済んでから出す
@@ -213,6 +248,11 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     bed: room.bed,
     regionAt: (point) => game.regionAt(point),
     onClick(click) {
+      if (game.state.phase === 'walking') return
+      if (game.state.phase === 'indoors') {
+        act()
+        return
+      }
       if (click.source === 'bed') game.sleep()
       game.report(click.region, click.point, click.point !== null && program.isOnProp(click.point))
       if (import.meta.env.DEV) {
@@ -237,17 +277,21 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY.roomPixelRatio))
     renderer.setSize(width, height)
     program.setDisplayWidth(tv.widthOnView(camera, renderer.domElement.height))
+    wayHome?.resize(camera.aspect)
   }
   document.documentElement.toggleAttribute('data-phone', PHONE)
   resize()
   window.addEventListener('resize', resize)
 
-  const stage = (atmosphere: Atmosphere, elapsedSeconds: number): void => {
+  /** stand は、帰ってから座るまでの、立っている所 */
+  const stage = (atmosphere: Atmosphere, elapsedSeconds: number, stand: Stand = walker): void => {
     room.update(atmosphere)
     tv.object.visible = atmosphere.crash === null
     tv.update(elapsedSeconds, SCREEN_LIGHT[atmosphere.signal], atmosphere.handprints, atmosphere.wreck)
     const [x, y, z] = atmosphere.eyeOffset
     camera.position.set(RENDER.eye[0] + x, RENDER.eye[1] + y, RENDER.eye[2] + z)
+    homecoming.place(camera, atmosphere, stand)
+    homecoming.update(atmosphere, stand)
     camera.rotation.z = atmosphere.roll
     const fov = fovNear(near) * atmosphere.fov
     if (camera.fov !== fov) {
@@ -268,7 +312,12 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
   if (PROFILING) await markLoad('タイトルの表示')
 
   // 怪異が現れる瞬間に止まらないよう、映りうる場面を一度ずつ描いておく。of は、その場面が起きる怪異か結末。書いていないものは、どの日にも準備する
-  const previews: { of?: HauntId | FatalEnding; yaw: number; pitch?: number; scene: Partial<Atmosphere> }[] = [
+  const previews: { of?: HauntId | FatalEnding; yaw: number; pitch?: number; stand?: Pick<Stand, 'x' | 'z'>; scene: Partial<Atmosphere> }[] = [
+    // 帰ってきた部屋。提げた袋・見上げた玄関の灯・机に置くところ・蓋を開けるところ
+    { yaw: 0, pitch: 1.2, stand: ROOM_WALK.start, scene: { ...STANDING, entryLight: 1 } },
+    { yaw: 0, pitch: -0.7, stand: ROOM_WALK.start, scene: { ...STANDING, door: 0.5, supper: { placed: null, opened: 0 } } },
+    { yaw: -0.2, pitch: -0.75, stand: { x: 0.7, z: -0.4 }, scene: { ...STANDING, supper: { placed: TIMELINE.supper.slump[0], opened: 0 } } },
+    { yaw: 0, stand: ROOM_WALK.start, scene: { ...STANDING, supper: { placed: TIMELINE.supper.end, opened: 0.4 } } },
     { yaw: ESCALATION.doorYaw, scene: { door: 1, intruder: 0.5 } },
     { of: 'doorVisitor', yaw: ESCALATION.doorYaw, scene: { door: 1, visitor: true } },
     { yaw: 0, scene: { shadow: 0.5, stain: 1, leak: 1 } },
@@ -334,7 +383,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
    * 影は1フレームに1度しか描かれないため、まとめず、その間はタイトルの裏の部屋も描かない
    */
   const visitPreviews = async (shots: typeof previews, draw: () => void): Promise<void> => {
-    for (const { yaw, pitch = 0, scene: preview } of shots) {
+    for (const { yaw, pitch = 0, stand, scene: preview } of shots) {
       // 放送を始めた後は、眠る演出や結果の画面が止まって見えないよう、合間に部屋を1枚描く
       if (prepared) await nextFrame()
       previewing = true
@@ -344,7 +393,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
       // いまの視線には足さない。結末で上を向いたままだと、見せたい物が画面から外れて準備されない
       camera.rotation.x = VIEW.basePitch + pitch
       camera.rotation.y = yaw
-      stage({ ...opening, ...preview }, 0)
+      stage({ ...opening, ...preview }, 0, stand && { ...stand, yaw, pitch, distance: 0, pace: 0 })
       draw()
       camera.rotation.x = x
       camera.rotation.y = y
@@ -387,6 +436,33 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     for (const shot of shots) previewed.add(shot)
   }
 
+  /** 帰り道を作り、道の途中の何か所かから写して、歩いている間に止まらないようにする。 */
+  const prepareWalk = async (): Promise<void> => {
+    const way = createWayHome(program.library, program.environment())
+    wayHome = way
+    way.resize(camera.aspect)
+    const standAt = ({ x, z, yaw }: (typeof way.stops)[number], pitch: number): void => way.update(0, 0, { x, z, yaw, pitch, distance: 0, pace: 0 }, 0)
+    const compiling: Promise<void>[] = []
+    for (const stop of way.stops) {
+      await nextFrame()
+      cancel.signal.throwIfAborted()
+      standAt(stop, 0)
+      compiling.push(renderer.compileAsync(way.scene, way.camera))
+    }
+    await Promise.all(compiling)
+    const offscreen = new RenderTarget(1, 1, { type: HalfFloatType, samples: renderer.samples, colorSpace: LinearSRGBColorSpace })
+    for (const [i, stop] of way.stops.entries()) {
+      await nextFrame()
+      cancel.signal.throwIfAborted()
+      // 手元の袋は、見下ろしたときだけ映る
+      standAt(stop, i === 0 ? WALK.glance : 0)
+      renderer.setRenderTarget(offscreen)
+      renderer.render(way.scene, way.camera)
+      renderer.setRenderTarget(null)
+    }
+    offscreen.dispose()
+  }
+
   /** タイトルの裏で、一日目の放送と結末に映りうるすべての場面を準備する。 */
   const prepare = async (): Promise<void> => {
     const today = game.state.program
@@ -394,6 +470,8 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     const compiling = await compileRoom(shots)
     await Promise.all([program.build(newsOf(today)), ...compiling])
     await program.rehearse()
+    await prepareWalk()
+    if (PROFILING) await markLoad('帰り道')
     await rehearseRoom(shots)
     await program.settle()
     // 最初の1枚は写し取りに時間がかかるため、放送中に止まらないよう、ここで一度済ませる
@@ -446,14 +524,36 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     const { phase } = game.state
     const watching = PHONE && (phase === 'airing' || phase === 'checking' || phase === 'resolved' || phase === 'blue')
     near = MathUtils.damp(near, watching ? 1 : 0, RENDER.phoneZoomSpeed, delta)
-    input.update(delta, atmosphere.view, near)
-    stage(atmosphere, elapsed)
+    if (phase === 'walking') walker.update(delta, game.state.phaseSeconds)
+    else if (phase === 'indoors') {
+      // 弁当を置く間は、足を止める
+      const { supperAt, phaseSeconds } = game.state
+      if (supperAt === null || phaseSeconds - supperAt >= TIMELINE.supper.end) walker.update(delta, phaseSeconds)
+      const step = Math.floor(walker.distance / WALK.stride)
+      if (step > steps) sound.step('floor', walker.pace, step)
+      steps = step
+    } else if (phase !== 'daybreak' && phase !== 'sleeping' && phase !== 'home') walker.release()
+    if (phase === 'walking' && wayHome) {
+      const step = Math.floor(walker.distance / WALK.stride)
+      if (step > steps) sound.step(wayHome.footing(walker), walker.pace, step)
+      steps = step
+      if (wayHome.isHome(walker)) game.arrive()
+    }
+    if (!atmosphere.outside) {
+      if (atmosphere.standing) homecoming.look(camera, atmosphere, walker)
+      else input.update(delta, atmosphere.view, near)
+      stage(atmosphere, elapsed)
+    }
     hud.update(atmosphere)
     debugPanel?.update()
     sound.update(elapsed, game.state, atmosphere, frame)
     // 振り向くなどして TV が映らない間は、番組を撮らない
     if (!atmosphere.tvHidden && frames++ % QUALITY.shotEvery === 0 && tv.isInView(camera)) program.render(elapsed, frame)
-    renderer.render(scene, camera)
+    if (!atmosphere.outside) renderer.render(scene, camera)
+    else if (wayHome && atmosphere.blackout < 1) {
+      wayHome.update(elapsed, delta, walker, atmosphere.facingDoor)
+      renderer.render(wayHome.scene, wayHome.camera)
+    }
   }
   await renderer.setAnimationLoop(loop)
   const preparing = prepare()
@@ -500,6 +600,8 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     window.removeEventListener('resize', resize)
     timer.dispose()
     input.dispose()
+    walker.dispose()
+    wayHome?.dispose()
     hud.dispose()
     sound.dispose()
     debugPanel?.dispose()

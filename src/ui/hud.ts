@@ -10,6 +10,7 @@ import type { BenchmarkGroup } from '../core/benchmark.ts'
 import { PHONE, settleIn } from '../core/device.ts'
 import { type Encyclopedia, ENCYCLOPEDIA } from '../core/encyclopedia.ts'
 import type { TvClick } from '../core/input.ts'
+import type { HomeStep } from '../scene/homecoming.ts'
 import { createButton, createElement, setText } from './dom.ts'
 import { createEncyclopediaView } from './encyclopediaView.ts'
 
@@ -21,15 +22,24 @@ const HUD = {
 
 const TITLE = {
   name: '報道違和感ホラー（仮）',
-  lead: '仕事を終えた深夜。寝る前に、最後のニュースを観る。そんな夜が、三日続く。',
+  lead: '仕事を終えた深夜。弁当を買って帰り、寝る前に、最後のニュースを観る。そんな夜が、三日続く。',
   rules: [
     `おかしいと感じた箇所を、テレビの画面かスピーカーで直接${PHONE ? 'タップ' : 'クリック'}する`,
-    'おかしな所は、放送の途中で突然現れることも、指摘した後にまた現れることもある',
+    'おかしな所は、指摘した後に、別の所へまた現れることもある',
     '文章のおかしな所は、その文が流れ去ると見逃したことになる',
     'おかしな所のないニュースは、何もせずに見送る',
     '放送が終わるまで無事なら、眠ることができる。三日目の夜を越せば終わり',
   ],
 } as const
+
+/** 帰り道と、部屋に着いたときの独り言 */
+const MUTTER = { walk: '「今日も遅くなっちゃったな……」', back: '「ただいま……」', home: '「寝る前にニュースでも見るか」' } as const
+
+/** 帰ってから座るまでの、すること */
+const HOME_STEP: Record<HomeStep, { goal: string; button: string }> = {
+  supper: { goal: 'テーブルに弁当を置く', button: '弁当を置く' },
+  sit: { goal: 'テレビの前の椅子に座る', button: '座る' },
+}
 
 const DAY_NAMES = ['一日目', '二日目', '三日目'] as const
 
@@ -63,20 +73,31 @@ const ENDING_TEXT: Record<Ending, string> = {
   airRaid: '最後まで、テレビを消せなかった。',
 }
 
+/** 帰り道と、部屋に着いてからの操作 */
+export interface WalkGuide {
+  hint(): string
+  /** いまの立ち位置でできること */
+  step(): HomeStep | null
+  act(): void
+}
+
 export interface Hud {
   update(atmosphere: Atmosphere): void
   dispose(): void
 }
 
-/** isReady は、放送の準備が済んだか。済む前に開始を選ばれたら、済むまで待って始める。 */
-export function createHud(game: Game, isReady: () => boolean, encyclopedia: Encyclopedia): Hud {
+/** isReady は、放送の準備が済んだか。済む前に開始を選ばれたら、済むまで待って始める。guide は、帰り道と部屋を歩く操作の案内。 */
+export function createHud(game: Game, isReady: () => boolean, encyclopedia: Encyclopedia, guide: WalkGuide): Hud {
   const { state } = game
   const edge = createElement('div', 'hud-edge')
   const blackout = createElement('div', 'hud-blackout')
   const status = createElement('div', 'hud-status')
   const message = createElement('div', 'hud-message')
   const screen = createElement('div', 'hud-screen')
-  document.body.append(edge, blackout, status, message, screen)
+  const prompt = createButton('', () => guide.act())
+  prompt.className = 'hud-prompt'
+  prompt.hidden = true
+  document.body.append(edge, blackout, status, message, prompt, screen)
   const encyclopediaView = createEncyclopediaView(encyclopedia, screen)
 
   const actions = (...buttons: HTMLButtonElement[]): HTMLElement => {
@@ -92,10 +113,10 @@ export function createHud(game: Game, isReady: () => boolean, encyclopedia: Ency
   /** 「○日目」に添える、前の晩からの続き。 */
   const daybreakText = (): string => {
     const { scars, haunts } = state.damage
-    if (state.day === 0) return '仕事が終わった。寝る前に、ニュースを観よう。'
+    if (state.day === 0) return '仕事が終わった。弁当を買って、帰ろう。'
     if (haunts.length > 0) return '眠っても、部屋の異変は消えていなかった。'
     if (scars.length > 0) return '窓の外は、昨日までと同じではない。'
-    return 'また、ニュースの時間になった。'
+    return 'また、帰りが遅くなった。'
   }
 
   const list = (className: string, items: readonly string[]): HTMLElement => {
@@ -122,7 +143,7 @@ export function createHud(game: Game, isReady: () => boolean, encyclopedia: Ency
       game.start()
     }
     startButton.disabled = waiting
-    setText(startButton, waiting ? '受信中……' : 'ニュースを観る')
+    setText(startButton, waiting ? '準備中……' : 'はじめる')
   }
 
   /** 画面全体を覆う案内。放送中は何も出さない。 */
@@ -176,7 +197,13 @@ export function createHud(game: Game, isReady: () => boolean, encyclopedia: Ency
   const messageText = (): string => {
     switch (state.phase) {
       case 'daybreak':
-        return state.phaseSeconds >= TIMELINE.daybreak.appear && !isReady() ? '受信中……' : ''
+        return state.phaseSeconds >= TIMELINE.daybreak.appear && !isReady() ? '準備中……' : ''
+      case 'walking':
+        return state.phaseSeconds >= TIMELINE.walk.line && state.phaseSeconds < TIMELINE.walk.lineEnd ? MUTTER.walk : ''
+      case 'indoors':
+        return state.phaseSeconds >= TIMELINE.indoors.line && state.phaseSeconds < TIMELINE.indoors.lineEnd ? MUTTER.back : ''
+      case 'seated':
+        return state.phaseSeconds >= TIMELINE.seated.line && state.phaseSeconds < TIMELINE.seated.end - 0.6 ? MUTTER.home : ''
       case 'airing':
         return state.sinceMistake < HUD.mistakeNoticeSeconds ? '……気のせいだったようだ。' : recordNotice()
       case 'checking':
@@ -217,15 +244,22 @@ export function createHud(game: Game, isReady: () => boolean, encyclopedia: Ency
         status,
         onAir
           ? `${DAY_NAMES[state.day]}　残り ${state.program.slice(state.slotIndex).filter(isCounted).length} 枠　誤指摘 ${state.mistakes}/${GAME.maxMistakes}　侵食 ${state.damage.haunts.length}/${GAME.maxErosion}`
-          : '',
+          : phase === 'walking'
+            ? `${DAY_NAMES[state.day]}　${guide.hint()}`
+            : phase === 'indoors'
+              ? `${HOME_STEP[state.supperAt === null ? 'supper' : 'sit'].goal}　　${guide.hint()}`
+              : '',
       )
+      const step = guide.step()
+      prompt.hidden = step === null
+      if (step) setText(prompt, `${HOME_STEP[step].button}${PHONE ? '' : '　［クリック / E］'}`)
       setText(message, messageText())
       edge.style.opacity = atmosphere.edgeGlitch.toFixed(3)
       blackout.style.opacity = atmosphere.blackout.toFixed(3)
     },
     dispose() {
       encyclopediaView.close()
-      for (const element of [edge, blackout, status, message, screen]) element.remove()
+      for (const element of [edge, blackout, status, message, prompt, screen]) element.remove()
     },
   }
 }
@@ -302,6 +336,11 @@ export function createDebugPanel(
     ]),
     row('日', DAY_NAMES.map((name, day) => [name, () => game.debugDay(day)] as const)),
     row('進行', [
+      ['家に着く', () => game.debugGoHome()],
+      ['テレビの前に座る', () => {
+        game.debugGoHome()
+        game.debugSit()
+      }],
       ['枠を終える', () => game.debugEndSlot()],
       ['放送終了', () => game.debugFinish()],
       ['就寝クリア', () => {

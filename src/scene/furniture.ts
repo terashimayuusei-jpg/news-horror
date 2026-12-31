@@ -15,7 +15,7 @@ import {
 } from 'three/webgpu'
 import { abs, mix, sin, smoothstep, texture, uv, vec3 } from 'three/tsl'
 import { addCable, addMesh, clamp01, markDynamic, mergeStatic, smooth, type Vec3 } from '../broadcast/kit.ts'
-import { DOOR, LAMP_AT, ROOM, WINDOW } from './room.ts'
+import { DOOR, ENTRY_LAMP_AT, LAMP_AT, ROOM, WINDOW } from './room.ts'
 import { createBentoPicture, createCanLabel, createIdCard, type RoomSurfaces, TILE } from './roomSurfaces.ts'
 import { createRelief, roundedBox, sheet, turned } from './shapes.ts'
 
@@ -271,10 +271,58 @@ export function createWindowFittings({ sash, trim, cloth, metal }: RoomSurfaces)
 export type BelongingId = 'table' | 'bento' | 'can' | 'remote' | 'card' | 'bag'
 export type Belongings = Readonly<Record<BelongingId, Group>>
 
+/** ローテーブルの上の、弁当を置く所 */
+export const SUPPER_AT: Vec3 = [0.78, 0.315, -1.13]
+
+/** 玄関の天井灯。glow は、乳白色のかさの色 */
+export function createEntryLamp({ trim }: RoomSurfaces, glow: Node<'vec3'>): Group {
+  const lamp = new Group()
+  addMesh(lamp, turned([[0, -0.022], [0.088, -0.022], [0.092, -0.016], [0.092, 0], [0, 0]], 32), trim, ENTRY_LAMP_AT)
+  const shade = new MeshBasicNodeMaterial()
+  shade.colorNode = glow
+  addMesh(lamp, turned([[0, -0.062], [0.04, -0.058], [0.066, -0.046], [0.08, -0.022]], 32), shade, ENTRY_LAMP_AT).castShadow = false
+  return lamp
+}
+
+/** テレビの前の、布張りの座面の椅子。原点は座面の中心の真下で、テレビ（-Z）を向く。帰ってから座るまでの間だけ映る */
+export function createChair({ wood, cloth }: RoomSurfaces): Group {
+  const chair = new Group()
+  const [seat, wide, deep] = [0.42, 0.42, 0.4]
+  // 前の脚は座面まで、後ろの脚は背もたれまで伸びて、少し後ろへ倒れる
+  for (const s of [-1, 1]) {
+    addMesh(chair, new CylinderGeometry(0.017, 0.012, seat - 0.02, 14), wood, [s * 0.18, half(seat - 0.02), -0.17])
+    addMesh(chair, new CylinderGeometry(0.017, 0.012, seat, 14), wood, [s * 0.18, half(seat), 0.185], [-0.05, 0, 0])
+    addMesh(chair, new CylinderGeometry(0.013, 0.017, 0.4, 14), wood, [s * 0.18, seat + 0.19, 0.213], [0.17, 0, 0])
+    board(chair, [0.016, 0.032, 0.34], [s * 0.18, seat - 0.045, 0.005], wood)
+    board(chair, [0.012, 0.02, 0.34], [s * 0.18, 0.17, 0.005], wood)
+  }
+  for (const z of [-0.17, 0.185]) board(chair, [0.35, 0.032, 0.016], [0, seat - 0.045, z], wood)
+  // 使い込んで、真ん中のへこんだ座面
+  const cushion = cloth(0x5a5348)
+  addMesh(chair, sheet(16, 16, [wide, deep], TILE.cloth, (u, v) => {
+    const [x, y] = [u * 2 - 1, v * 2 - 1]
+    const edge = ((1 - Math.abs(x) ** 8) * (1 - Math.abs(y) ** 8)) ** 0.5
+    return [half(wide) * x, seat - 0.022 + edge * (0.045 - 0.016 * Math.exp(-(x * x + y * y) * 2.4)), -half(deep) * y]
+  }), cushion)
+  board(chair, [wide - 0.02, 0.02, deep - 0.02], [0, seat - 0.028, 0], wood)
+  // 背に沿って曲がった、2枚の板
+  for (const [y, tall] of [[seat + 0.33, 0.085], [seat + 0.18, 0.05]] as const) {
+    for (const face of [-1, 1]) {
+      addMesh(chair, sheet(14, 3, [0.38, tall], TILE.wood, (u, v) => {
+        const x = (u * 2 - 1) * face
+        return [0.19 * x, y + (v - 0.5) * tall, 0.213 + (y - seat - 0.19) * 0.17 + 0.03 * (1 - x * x) + face * 0.008]
+      }), wood)
+    }
+    board(chair, [0.36, 0.008, 0.014], [0, y + half(tall), 0.232 + (y - seat - 0.19) * 0.17], wood)
+  }
+  mergeStatic(chair)
+  return chair
+}
+
 /** 仕事帰りのまま置かれた物: ローテーブル・食べかけの弁当・缶・社員証・リモコンと、鞄に掛けたネクタイ */
 export function createBelongings(surfaces: RoomSurfaces): Belongings {
   const { wood, plastic, metal, trim, cloth } = surfaces
-  const top = 0.315
+  const top = SUPPER_AT[1]
   /** at を回転の中心にした1つの物。中の部品は、部屋の座標のまま置く */
   const items: Group[] = []
   const item = (at: Vec3): Group => {
@@ -294,7 +342,7 @@ export function createBelongings(surfaces: RoomSurfaces): Belongings {
   for (const z of [-1.28, -1.02]) board(table, [0.48, 0.03, 0.014], [0.85, 0.27, z], wood)
 
   // 弁当
-  const [bx, bz] = [0.78, -1.13]
+  const [bx, , bz] = SUPPER_AT
   const bento = item([bx, top + 0.018, bz])
   addMesh(bento, roundedBox([0.2, 0.03, 0.14], 0.007), plastic, [bx, top + 0.015, bz])
   const meal = new MeshStandardMaterial({ map: createBentoPicture(), roughness: 0.7 })

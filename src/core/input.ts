@@ -149,6 +149,7 @@ export function createInput({ canvas, camera, scene, tv, bed, regionAt, onClick 
       }
     },
     reset() {
+      pointer.set(0, 0)
       camera.rotation.set(VIEW.basePitch, 0, 0, 'YXZ')
     },
     dispose() {

@@ -76,11 +76,15 @@ function placeThrown(object: Object3D, home: Vec3, { hover, tilt, via, rest, pos
 }
 
 /** 机の周りの物。普段は1つにまとめて描き、ポルターガイスト（ANM-65）の後だけ、1つずつ動かす物に差し替える。 */
-export function createScattering(surfaces: RoomSurfaces): { object: Group; update(wreck: number | null): void } {
+/** served は、弁当がもう机の上にあるか */
+export function createScattering(surfaces: RoomSurfaces): { object: Group; update(wreck: number | null, served: boolean): void } {
   const object = markDynamic(new Group())
   const tidy = new Group()
-  tidy.add(...Object.values(createBelongings(surfaces)))
+  // 弁当は、帰ってきて置くまで机にない
+  const { bento, ...others } = createBelongings(surfaces)
+  tidy.add(...Object.values(others))
   mergeStatic(tidy)
+  tidy.add(bento)
   const thrown = new Group()
   thrown.visible = false
   const items = Object.entries(createBelongings(surfaces)).map(([id, item], order) => {
@@ -96,8 +100,9 @@ export function createScattering(surfaces: RoomSurfaces): { object: Group; updat
   object.add(tidy, thrown)
   return {
     object,
-    update(wreck) {
+    update(wreck, served) {
       tidy.visible = wreck === null
+      bento.visible = served
       thrown.visible = wreck !== null
       if (wreck !== null) for (const { item, home, path, order } of items) placeThrown(item, home, path, order, wreck)
     },

@@ -1,10 +1,10 @@
 import { BoxGeometry, Color, FogExp2, Group, HemisphereLight, type Material, Mesh, MeshBasicNodeMaterial, MeshStandardMaterial, type Node, PlaneGeometry, PointLight, type Scene } from 'three/webgpu'
 import { atan, color, cos, float, floor as floorNode, fract, hash, max, mix, sin, smoothstep, step, texture, time as timeNode, uniform, uv, vec2, vec3 } from 'three/tsl'
-import { type Atmosphere, cardAt, cardCount, ESCALATION, stormGust, TIMELINE } from '../anomaly/escalation.ts'
+import { type Atmosphere, cardAt, cardCount, ESCALATION, isServed, stormGust, TIMELINE } from '../anomaly/escalation.ts'
 import { addMesh, markDynamic, mergeStatic, smooth, type Vec3 } from '../broadcast/kit.ts'
 import { createMoonPicture } from '../broadcast/models/moon.ts'
 import { bake } from '../core/profiler.ts'
-import { createBed, createFixtures, createFrontDoor, createLamp, createStand, createWindowFittings } from './furniture.ts'
+import { createBed, createEntryLamp, createFixtures, createFrontDoor, createLamp, createStand, createWindowFittings } from './furniture.ts'
 import { createRoomSurfaces, type RoomSurfaces, TILE } from './roomSurfaces.ts'
 import { projectUv } from './shapes.ts'
 import { createScattering, TOPPLED, toppleLevel } from './wreck.ts'
@@ -30,6 +30,8 @@ export const OUTSIDE = { width: 2.4, height: 2.6, x: WINDOW.x + 0.5, y: WINDOW.y
 
 /** 玄関。プレイヤーの背後（+Z 側の壁）にある。 */
 export const DOOR = { x: 0.5, width: 0.8, height: 1.95, corridorDepth: 1.9 } as const
+/** 玄関の天井の、人の動きで点く灯の位置 */
+export const ENTRY_LAMP_AT: Vec3 = [DOOR.x, ROOM.height, 1.45]
 
 const MOOD = {
   background: 0x030407,
@@ -74,6 +76,10 @@ const MOOD = {
   waterColor: 0x0a2b33,
   corridorColor: 0xa9c4d8,
   corridorIntensity: 5,
+  /** 帰ってから座るまでの間だけ点く、玄関の灯と、その間に暗がりへ慣れた目の明るさ */
+  entryColor: 0xffd0a0,
+  entryIntensity: 8,
+  entryAmbient: 1.2,
 } as const
 
 export interface Room {
@@ -301,6 +307,10 @@ export function createRoom(scene: Scene): Room {
   const corridorLight = new PointLight(MOOD.corridorColor, 0, 4.5, 2)
   corridorLight.position.set(DOOR.x + 0.2, 2.15, ROOM.frontZ + 1.5)
   scene.add(ambient, windowLight, lampLight, corridorLight)
+  const corridorColor = new Color(MOOD.corridorColor)
+  const entryColor = new Color(MOOD.entryColor)
+  const entryGlow = uniform(0)
+  ceiling.add(createEntryLamp(surfaces, color(MOOD.entryColor).mul(entryGlow.add(0.02))))
 
   return {
     bed: bed.object,
@@ -309,7 +319,8 @@ export function createRoom(scene: Scene): Room {
       const { redness } = atmosphere
       fog.density = MOOD.fogDensity * atmosphere.fog
       fog.color.copy(background).lerp(erosionTint, redness * 0.12).lerp(waterColor, atmosphere.submerged)
-      ambient.intensity = MOOD.ambientIntensity * atmosphere.ambient
+      const { entryLight } = atmosphere
+      ambient.intensity = MOOD.ambientIntensity * atmosphere.ambient * (1 + MOOD.entryAmbient * entryLight)
       ambient.color.copy(ambientSky).lerp(erosionTint, redness)
       ambient.groundColor.copy(ambientGround).lerp(erosionTint, redness * 0.3)
       lampLight.intensity = MOOD.lampIntensity * atmosphere.lamp
@@ -336,7 +347,7 @@ export function createRoom(scene: Scene): Room {
       near.value = since > 0 ? Math.min((since % ESCALATION.flightEvery) / ESCALATION.flightSeconds, 1) : 0
       gale.value = atmosphere.stormRoom === null ? 0 : 0.4 * Math.min(atmosphere.stormRoom, 1) + 0.6 * stormGust(atmosphere.stormRoom).level
       bed.setSwell(atmosphere.bedSwell)
-      belongings.update(atmosphere.wreck)
+      belongings.update(atmosphere.wreck, isServed(atmosphere))
       const toppled = toppleLevel(atmosphere.wreck) * TOPPLED.lamp
       lampStand.rotation.z = toppled
       lampLight.position.x = LAMP_AT[0] + 0.05 - Math.sin(toppled) * LAMP_AT[1]
@@ -356,7 +367,13 @@ export function createRoom(scene: Scene): Room {
         MOOD.heatIntensity * atmosphere.heat +
         MOOD.flashIntensity * atmosphere.flash
       door.setPose(atmosphere.door * 1.75 + atmosphere.doorShake * 0.012, atmosphere.knob, Math.max(slotLift(atmosphere.slotArm), cardLift(atmosphere.postcards)))
-      corridorLight.intensity = MOOD.corridorIntensity * Math.abs(atmosphere.door)
+      // 玄関の灯は、廊下の灯を部屋の中へ移して兼ねる。灯を足すと、すべての材質が重くなる。灯が点くのは、ドアが閉まった後だけ
+      const entered = entryLight > 0
+      corridorLight.position.set(entered ? ENTRY_LAMP_AT[0] : DOOR.x + 0.2, entered ? ENTRY_LAMP_AT[1] - 0.12 : 2.15, entered ? ENTRY_LAMP_AT[2] : ROOM.frontZ + 1.5)
+      corridorLight.color.copy(entered ? entryColor : corridorColor)
+      corridorLight.distance = entered ? 9 : 4.5
+      corridorLight.intensity = entered ? MOOD.entryIntensity * entryLight : MOOD.corridorIntensity * Math.abs(atmosphere.door)
+      entryGlow.value = entryLight
     },
   }
 }

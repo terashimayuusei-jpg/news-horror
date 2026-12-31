@@ -58,8 +58,8 @@ function createGondola(matte: Brush, gloss: Brush, long: number, random: () => n
   return unit
 }
 
-/** 窓ガラスを割って車が入った、コンビニ。正面は +Z、原点は間口の中央の地面。 */
-export function createConvenienceStore(library: SurfaceLibrary): Group {
+/** コンビニ。車が窓ガラスを割って入った姿か、intact なら、いつもの姿（帰り道の始まり）。正面は +Z、原点は間口の中央の地面。 */
+export function createConvenienceStore(library: SurfaceLibrary, intact = false): Group {
   const store = new Group()
   const [matte, gloss, steel] = [brush(0.82), brush(0.42), brush(0.34, 0.6)]
   const random = createRandom(801)
@@ -99,31 +99,43 @@ export function createConvenienceStore(library: SurfaceLibrary): Group {
   for (const [a, b] of [[posts[0], posts[2]], [posts[3], posts[5]]]) steel(store, roundedBox([b - a, 0.14, 0.12], 0.01), frame, [(a + b) / 2, 0.07, 0])
   const clear = new MeshStandardNodeMaterial({ color: 0x9fb0b4, roughness: 0.5, transparent: true, opacity: 0.13, depthWrite: false, side: DoubleSide })
   for (const [a, b] of [[posts[0], posts[1]], [posts[1], posts[2]], [posts[3], posts[4]], [posts[4], posts[5]]]) addMesh(store, new PlaneGeometry(b - a - 0.08, top - 0.14), clear, [(a + b) / 2, top / 2 + 0.07, 0]).castShadow = false
-  steel(store, pipe([[gap[0] + 0.04, top, 0], [gap[0] + 0.1, 1.9, -0.12], [gap[0] + 0.02, 1.2, -0.5], [gap[0] + 0.16, 0.6, -0.86], [gap[0] + 0.1, 0.05, -1.1]], 0.032, 30, 6), frame)
-  steel(store, pipe([[0.1, top, 0], [0.5, 2.2, -0.16], [1, 2.12, -0.3], [1.5, 2.3, -0.14], [1.84, top, 0]], 0.03, 30, 6), frame)
-  // 枠に残った、割れ残りのガラス
-  const jag = new MeshStandardNodeMaterial({ color: 0xa8bcc0, roughness: 0.12, metalness: 0.2, side: DoubleSide })
-  for (let i = 0; i < 15; i++) {
-    const x = gap[0] + 0.2 + i * 0.145
-    const long = 0.08 + random() ** 2 * 0.36
-    addMesh(store, sheet(2, 1, [1, 1], 1, (u, v) => [(u - 0.5) * 0.13 * (1 - v) + v * (random() - 0.5) * 0.05, -v * long, 0]), jag, [x, top, 0.01])
+  if (intact) {
+    // 閉まった自動ドア
+    for (const [a, b] of [[gap[0], (gap[0] + gap[1]) / 2], [(gap[0] + gap[1]) / 2, gap[1]]]) {
+      for (const x of [a + 0.03, b - 0.03]) steel(store, roundedBox([0.05, top, 0.05], 0.006), frame, [x, top / 2, -0.05])
+      steel(store, roundedBox([b - a, 0.09, 0.05], 0.006), frame, [(a + b) / 2, 0.09, -0.05])
+      addMesh(store, new PlaneGeometry(b - a - 0.1, top - 0.2), clear, [(a + b) / 2, top / 2, -0.05]).castShadow = false
+      matte(store, new PlaneGeometry(0.34, 0.1), 0x1c5a5c, [(a + b) / 2, 1.25, -0.02])
+    }
+  } else {
+    steel(store, pipe([[gap[0] + 0.04, top, 0], [gap[0] + 0.1, 1.9, -0.12], [gap[0] + 0.02, 1.2, -0.5], [gap[0] + 0.16, 0.6, -0.86], [gap[0] + 0.1, 0.05, -1.1]], 0.032, 30, 6), frame)
+    steel(store, pipe([[0.1, top, 0], [0.5, 2.2, -0.16], [1, 2.12, -0.3], [1.5, 2.3, -0.14], [1.84, top, 0]], 0.03, 30, 6), frame)
+    // 枠に残った、割れ残りのガラス
+    const jag = new MeshStandardNodeMaterial({ color: 0xa8bcc0, roughness: 0.12, metalness: 0.2, side: DoubleSide })
+    for (let i = 0; i < 15; i++) {
+      const x = gap[0] + 0.2 + i * 0.145
+      const long = 0.08 + random() ** 2 * 0.36
+      addMesh(store, sheet(2, 1, [1, 1], 1, (u, v) => [(u - 0.5) * 0.13 * (1 - v) + v * (random() - 0.5) * 0.05, -v * long, 0]), jag, [x, top, 0.01])
+    }
   }
 
   // 棚。車の前の1台は、押されて斜めに倒れかかっている
-  for (const x of [-3.5, 3]) {
+  for (const x of intact ? [-3.5, -0.9, 3] : [-3.5, 3]) {
     const shelf = createGondola(matte, gloss, 3.2, random, 0.94)
     shelf.position.set(x, 0, -3.3)
     store.add(shelf)
   }
-  const fallen = createGondola(matte, gloss, 2.6, random, 0.34)
-  fallen.position.set(0.72, 0.05, -2.75)
-  fallen.rotation.set(-0.95, 1.42, 0, 'YXZ')
-  store.add(fallen)
-  // 床へ落ちた商品
-  for (let i = 0; i < 74; i++) {
-    const [a, r] = [random() * Math.PI * 2, 0.5 + random() * 1.5]
-    const at: Vec3 = [0.45 + Math.cos(a) * r * 1.15, 0.055, -2.7 + Math.sin(a) * r * 0.75]
-    addItem(store, matte, gloss, at, [Math.PI / 2, 0, random() * 6], random)
+  if (!intact) {
+    const fallen = createGondola(matte, gloss, 2.6, random, 0.34)
+    fallen.position.set(0.72, 0.05, -2.75)
+    fallen.rotation.set(-0.95, 1.42, 0, 'YXZ')
+    store.add(fallen)
+    // 床へ落ちた商品
+    for (let i = 0; i < 74; i++) {
+      const [a, r] = [random() * Math.PI * 2, 0.5 + random() * 1.5]
+      const at: Vec3 = [0.45 + Math.cos(a) * r * 1.15, 0.055, -2.7 + Math.sin(a) * r * 0.75]
+      addItem(store, matte, gloss, at, [Math.PI / 2, 0, random() * 6], random)
+    }
   }
   // 奥の壁の、飲み物の冷蔵棚
   steel(store, roundedBox([7.4, 2.2, 0.6], 0.02), 0x5a5e60, [0, 1.1, -d + 0.36])

@@ -4,38 +4,23 @@ import {
   Group,
   HemisphereLight,
   type InstancedMesh,
-  MeshStandardNodeMaterial,
-  PlaneGeometry,
   PointLight,
   type Texture,
 } from 'three/webgpu'
 import { ANOMALY_TIMING } from './broadcastConfig.ts'
 import { addSky, baseScene, type FieldScene, place } from './fieldKit.ts'
-import { addCable, addMesh, clamp01, type CameraSet, createSpot, FieldCamera, freezeShadows, markDynamic, mergeStatic, type SurfaceLibrary, type Vec3, worldBox } from './kit.ts'
+import { addMesh, clamp01, type CameraSet, createSpot, FieldCamera, freezeShadows, markDynamic, mergeStatic, type SurfaceLibrary, worldBox } from './kit.ts'
 import { createCity } from './models/city.ts'
 import {
   createApartment,
   OWN_WINDOW,
 } from './models/infrastructure.ts'
-import {
-  createBicycle,
-  createCurveMirror,
-  createGarbageSpot,
-  createJizoShrine,
-  createNoticeStand,
-  createPlanter,
-  createStopSign,
-} from './models/props.ts'
+import { addLane, addRoadside, LANE_LAMPS } from './models/neighborhood.ts'
 import { addDistantUfo } from './models/ufo.ts'
 import type { ZombieFactory } from './models/zombie.ts'
 import {
-  addPowerLines,
-  createBlockWall,
-  createHouse,
   createRain,
   createStreetLamp,
-  createUtilityPole,
-  createVendingMachine,
   createWetGround,
   updateRain,
   type WetGround,
@@ -105,65 +90,23 @@ function createResidential(library: SurfaceLibrary, createZombie: ZombieFactory)
   ground.object.position.z = -28
   scene.add(ground.object)
 
-  const paint = new MeshStandardNodeMaterial({ ...library.get('concrete'), color: 0xe6e6e0 })
-  for (const x of [-2.35, 2.35]) {
-    const line = addMesh(scene, new PlaneGeometry(0.13, 70), paint, [x, 0.006, -28], [-Math.PI / 2, 0, 0])
-    line.castShadow = false
-  }
-  const wallTints = [0xc9bfa8, 0xaab2b4, 0xbfa995, 0xb7b9a8]
-  for (const side of [-1, 1]) {
-    for (let i = 0; i < 5; i++) {
-      const z = 1 - i * 9.4 - (side > 0 ? 3 : 0)
-      const house = createHouse(library, { width: 7.4, depth: 7, wall: wallTints[(i + (side > 0 ? 2 : 0)) % 4], seed: 11 + i * 3 + side, litWindows: [1, 0, 2, 1, 0][(i + (side > 0 ? 1 : 0)) % 5] })
-      house.position.set(side * 5.7, 0, z)
-      if (side > 0) house.rotation.y = Math.PI
-      scene.add(house)
-      const wall = createBlockWall(library, 6.6, 1.25)
-      wall.position.set(side * 3.85, 0, z + 1)
-      scene.add(wall)
-    }
-    addMesh(scene, worldBox(0.3, 0.05, 70, 1.2), library.material('concrete', 0x8d8c86), [side * 3.55, 0.025, -28])
-  }
-
-  const poles: Vec3[] = [[-3.1, 0, -4.2], [-3.1, 0, -27], [3.2, 0, -16]]
-  poles.forEach((at, i) => {
-    const pole = createUtilityPole(library, i !== 1)
-    pole.position.set(...at)
-    scene.add(pole)
+  addLane(scene, library)
+  const [near, far] = LANE_LAMPS.map(({ at, tint }, i) => {
+    const lamp = createStreetLamp(tint, [105, 75][i], 5)
+    lamp.object.position.set(...at)
+    scene.add(lamp.object)
+    return lamp
   })
-  addPowerLines(scene, [-3.1, 0, 14], poles[0])
-  addPowerLines(scene, poles[0], poles[1])
-  const rubber = new MeshStandardNodeMaterial({ color: 0x0b0b0c, roughness: 0.6 })
-  addCable(scene, [-3.1, 7.6, -4.2], [5.5, 5.8, -8], 0.4, 0.011, rubber)
-  addCable(scene, [3.2, 7.6, -16], [-5.5, 5.8, -13], 0.4, 0.011, rubber)
-
-  const near = createStreetLamp(0xe4efff, 105, 5)
-  near.object.position.set(-2.3, 5.2, -4.2)
-  addMesh(scene, worldBox(0.8, 0.05, 0.05), library.material('paintedMetal', 0x777c7e, 0.6), [-2.7, 5.32, -4.2])
-  const far = createStreetLamp(0xffd9a0, 75, 5)
-  far.object.position.set(2.4, 5.2, -16)
-  addMesh(scene, worldBox(0.8, 0.05, 0.05), library.material('paintedMetal', 0x777c7e, 0.6), [2.8, 5.32, -16])
-  scene.add(near.object, far.object)
-  const machine = createVendingMachine(library, 0xa8202a, 21)
-  machine.position.set(3.25, 0.05, -9.6)
-  machine.rotation.y = -Math.PI / 2
-  scene.add(machine)
   const machineLight = new PointLight(0xd8ecff, 7, 8, 1.8)
   machineLight.position.set(2.3, 1.3, -9.6)
   scene.add(machineLight)
 
   // 道端を埋める小物
   const props = markDynamic(new Group())
-  place(props, createStopSign(library).object, [-2.85, 0, -6.3], 0.25)
-  place(props, createCurveMirror(library, 'town').object, [2.7, 0, -12.5], -0.1)
-  place(props, createJizoShrine(library), [-3.05, 0, -9], 0.5)
   const clutter = new Group()
-  place(clutter, createNoticeStand(library), [-3.2, 0, -12.4], 0.6)
+  addRoadside(props, clutter, library)
   const squad = createSquadCar(createVehiclePaints(0x2c3440))
   place(props, squad.object, [1.35, 0, -9.4], -Math.PI / 2 - 0.05)
-  place(clutter, createBicycle(library, 0x8a2f2f), [3.25, 0, -7.6], 0.12)
-  place(clutter, createGarbageSpot(library), [3.2, 0, -14.6])
-  for (const [x, z, h] of [[-3.45, -7.3, 0.7], [-3.45, -7.8, 0.5], [3.3, -11.2, 0.8]] as const) place(clutter, createPlanter(library, h), [x, 0, z])
   mergeStatic(clutter)
   props.add(clutter)
   scene.add(props)

@@ -28,6 +28,8 @@ const tapButton = async (text) => {
 }
 try {
   check('スマートフォンとして開く', await game.evaluate(`document.documentElement.hasAttribute('data-phone')`))
+  // 描画の初期化が遅い回は、タイトルのボタンがまだ出ていない
+  for (let i = 0; i < 60 && !(await game.evaluate(`document.querySelector('.hud-actions button') !== null`)); i++) await new Promise((done) => setTimeout(done, 500))
   await shoot('title')
   await tapButton('異変の図鑑')
   await shoot('book')
@@ -42,7 +44,40 @@ try {
   const kinds = Object.entries(await game.evaluate('__gpuKinds')).sort(([, a], [, b]) => b - a).slice(0, 20)
   console.log(kinds.map(([kind, bytes]) => `  ${Math.round(bytes / 1e6)}MB ${kind}`).join('\n'))
   if (process.env.ONLY_MEMORY) process.exit(await game.close())
-  await tapButton('ニュースを観る')
+  await tapButton('はじめる')
+  await game.run('beginWalk', '')
+  // 左の輪で歩き、右で見回す。横に持っても、縦に持っても、同じ向きに動く
+  await game.run('wait', 3.4)
+  for (const turned of [false, true]) {
+    await game.hold(turned)
+    const turn = turned ? upright : (at) => at
+    const from = await game.run('whereabouts')
+    // コンビニの前は、道の向かいまで約5m しかない。横持ちで前へ進み、縦持ちで同じ所まで下がる
+    const [begin, end] = turned ? [200, 270] : [270, 200]
+    await game.press(turn([150, begin]), turn([150, end]), 1.5)
+    const ahead = await game.run('whereabouts')
+    const went = (from.z - ahead.z) * (turned ? -1 : 1)
+    check(`${turned ? '縦持ちで、左の輪を下へ引くと後ろへ下がる' : '横持ちで、左の輪を上へ引くと前へ進む'}（${went.toFixed(1)}m）`, went > 1.5 && Math.abs(ahead.x - from.x) < 0.4)
+    await game.touch(turn([600, 200]), turn([660, 200]))
+    const looked = await game.run('whereabouts')
+    check(`${turned ? '縦' : '横'}持ちで、右側を引くと見回せる（${(looked.yaw - ahead.yaw).toFixed(2)}）`, Math.abs(looked.yaw - ahead.yaw) > 0.1 && Math.abs(looked.z - ahead.z) < 0.4)
+    await shoot(turned ? 'walk-upright' : 'walk')
+    await game.touch(turn([660, 200]), turn([600, 200]))
+  }
+  // 部屋に入り、机まで歩いて弁当を置き、椅子に座る
+  await game.hold(false)
+  await game.run('enterRoom')
+  await game.run('wait', 1.8)
+  await shoot('room')
+  await game.press([150, 270], [150, 200], 2.2)
+  await shoot('room-table')
+  await tapButton('弁当を置く')
+  await game.run('wait', 2.6)
+  await game.press([150, 230], [150, 290], 0.5)
+  await shoot('room-chair')
+  await tapButton('座る')
+  await game.run('wait', 1)
+  check('部屋の中で、ボタンを押して弁当を置き、椅子に座れる', (await game.run('whereabouts')).phase === 'seated')
   await game.run('start')
   for (const turned of [false, true]) {
     await game.hold(turned)
