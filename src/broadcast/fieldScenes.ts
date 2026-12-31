@@ -42,7 +42,7 @@ import {
 import { createSquadCar, createVehiclePaints } from './models/vehicles.ts'
 import type { TvEffect } from './tvCanvas.ts'
 import type { SceneId } from './newsFeed.ts'
-import { createAquariumScene, createBackyard, createBakeryScene, createBalloonFestival, createBenchPark, createBonusScene, createCabbageFarm, createCapybaraScene, createCatSearch, createClinicScene, createClockShopScene, createCorridor, createExchange, createFishShopScene, createFuelStation, createGymnasiumScene, createHighland, createJizoRoadScene, createJubileeScene, createKeyShopScene, createKitchenScene, createLastRunScene, createLibraryHall, createLiveHouseScene, createLivingRoomScene, createLotteryHall, createMemorialScene, createOldBridgeScene, createOldTunnelScene, createPileupScene, createPoliceBoxScene, createPopupStoreScene, createPostOfficeScene, createRamenFair, createRoadworkScene, createRooftopScene, createSaleFloor, createSkewerBar, createSkyDeckScene, createSnowPassScene, createStarDome, createStargazing, createWarehouseFire, createWashroomScene, createWaterside, createYearMarketScene } from './reportScenes.ts'
+import { createAquariumScene, createBackyard, createBakeryScene, createBalloonFestival, createBenchPark, createBonusScene, createCabbageFarm, createCapybaraScene, createCatSearch, createClinicScene, createClockShopScene, createCorridor, createCrashedStoreScene, createExchange, createFishShopScene, createFuelStation, createGymnasiumScene, createHighland, createJizoRoadScene, createJubileeScene, createKeyShopScene, createKitchenScene, createLastRunScene, createLibraryHall, createLiveHouseScene, createLivingRoomScene, createLotteryHall, createMemorialScene, createOldBridgeScene, createOldTunnelScene, createPileupScene, createPoliceBoxScene, createPopupStoreScene, createPostOfficeScene, createRainyTownScene, createRamenFair, createRoadworkScene, createRooftopScene, createSaleFloor, createSkewerBar, createSkyDeckScene, createSnowPassScene, createStarDome, createStargazing, createWarehouseFire, createWashroomScene, createWaterside, createYearMarketScene } from './reportScenes.ts'
 
 /** 蛍光灯の寿命のような、不規則なちらつき。 */
 function flicker(time: number, seed: number): number {
@@ -297,6 +297,8 @@ const FACTORIES: Readonly<Record<SceneId, (resources: FieldResources) => FieldSc
   policeBox: ({ library }) => createPoliceBoxScene(library),
   bakeryShop: ({ library }) => createBakeryScene(library),
   ramenFair: ({ library }) => createRamenFair(library),
+  crashedStore: ({ library }) => createCrashedStoreScene(library),
+  rainyTown: ({ library }) => createRainyTownScene(library),
   balloonField: ({ library }) => createBalloonFestival(library),
 }
 

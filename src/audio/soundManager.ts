@@ -1,5 +1,5 @@
 import type { HauntId, WorldOmen } from '../anomaly/anomalies.ts'
-import { type Atmosphere, type Ending, ESCALATION, eyeballCount, footprintCount, hasOmen, intercomCall, TIMELINE, xrayFlash } from '../anomaly/escalation.ts'
+import { type Atmosphere, crackPeek, type Ending, ESCALATION, eyeballCount, footprintCount, hasOmen, intercomCall, needleDrop, TIMELINE, xrayFlash } from '../anomaly/escalation.ts'
 import { ANCHOR_MOTION, ANOMALY_TIMING } from '../broadcast/broadcastConfig.ts'
 import { cutAt, smooth } from '../broadcast/kit.ts'
 import { pulseBeats } from '../broadcast/models/pulse.ts'
@@ -86,6 +86,9 @@ export const SOUND = {
   /** その後も鳴るインターホンと、カーテンの裏の衣擦れ */
   doorChime: 0.13,
   curtain: 0.16,
+  /** 空中のひびの奥で目が開く音と、天井から針が落ちる音 */
+  airCrack: 0.2,
+  needle: 0.12,
   /** ANM-30 の後、窓の外から戻ってくる笑い声 */
   laughter: 0.1,
 } as const
@@ -139,6 +142,8 @@ const FIELD_AMBIENCE: Readonly<Record<SceneId, readonly [frequency: number, leve
   liveHouse: [260, 1],
   policeBox: [560, 0.6],
   bakeryShop: [640, 0.6],
+  crashedStore: [520, 0.8],
+  rainyTown: [3600, 1.5],
   ramenFair: [820, 0.8],
 }
 
@@ -761,6 +766,19 @@ function pullCloth({ tone, burst }: Graph, { bus = 'room', gain, pitch, delay = 
 }
 
 /** 木の戸が軋む音 */
+/** 張った物が割れて、筋が走る音。 */
+function splitAir({ tone, burst }: Graph, { bus = 'room', gain, pitch, delay = 0, pan = 0 }: VoiceOptions): void {
+  burst({ bus, filter: 'highpass', from: 2600, attack: 0.0008, seconds: 0.05, gain, delay, pan })
+  tone({ bus, type: 'square', from: pitch, to: pitch * 0.35, attack: 0.0008, seconds: 0.05, gain: gain * 0.6, delay, pan, lowpass: 3800 })
+  for (let i = 0; i < 9; i++) burst({ bus, filter: 'bandpass', from: 3400 + random01(pitch + i * 7) * 4200, q: 9, attack: 0.0006, seconds: 0.03, gain: gain * (0.7 - i * 0.06), delay: delay + 0.03 + i * 0.021 * (1 + random01(i)), pan })
+}
+
+/** 細い針が、硬い物に当たって鳴る音。 */
+function tinkNeedle({ tone }: Graph, { bus = 'room', gain, pitch, delay = 0, pan = 0 }: VoiceOptions): void {
+  tone({ bus, from: pitch, attack: 0.0006, seconds: 0.09, gain, delay, pan })
+  tone({ bus, from: pitch * 2.71, attack: 0.0006, seconds: 0.045, gain: gain * 0.5, delay, pan })
+}
+
 function creakDoor({ tone, burst }: Graph, { bus = 'room', gain, pitch, delay = 0, pan = 0 }: VoiceOptions, seconds: number): void {
   for (let i = 0; i < 7; i++) tone({ bus, type: 'sawtooth', from: pitch * (1 + i * 0.06), to: pitch * (1.1 + i * 0.06), attack: 0.01, seconds: seconds / 8, gain: gain * 0.4, delay: delay + (i * seconds) / 7, pan, lowpass: 1700 })
   burst({ bus, filter: 'bandpass', from: pitch * 3, q: 3, attack: seconds * 0.5, seconds, gain: gain * 0.4, delay, pan })
@@ -1103,6 +1121,18 @@ const RELAY_CUES: Partial<Record<TvEffect, readonly RelayCue[]>> = {
     { at: ANOMALY_TIMING.sheetFigure.press, play: (graph) => pullCloth(graph, { bus: 'tv', gain: 0.8, pitch: 620 }, 1.4) },
     ...every(ANOMALY_TIMING.sheetFigure.open, 17, 2.6, (graph) => resinBreath(graph, { bus: 'tv', gain: 0.55, pitch: 380 }, 2.1)),
   ],
+  // ひびが走るたびに乾いた音がし、破片が落ちた後、奥で何かが湿った音を立てる
+  airCrack: [
+    ...ANOMALY_TIMING.airCrack.cracks.map((at, i) => ({ at, play: (graph: Graph) => splitAir(graph, { bus: 'tv', gain: 0.5 + i * 0.12, pitch: 1900 - i * 260 }) })),
+    ...every(ANOMALY_TIMING.airCrack.fall, ANOMALY_TIMING.airCrack.fall + ANOMALY_TIMING.airCrack.span + 0.4, 0.11, (graph, i) => tinkNeedle(graph, { bus: 'tv', gain: 0.12, pitch: 2100 + random01(i) * 2300 })),
+    { at: ANOMALY_TIMING.airCrack.eye, play: (graph) => openEye(graph, 0.5, 0, 0, 87, 'tv') },
+    ...every(ANOMALY_TIMING.airCrack.eye + 1, 17, 2.7, (graph) => resinBreath(graph, { bus: 'tv', gain: 0.42, pitch: 260 }, 2.3)),
+  ],
+  // 雨の音が途切れ、細い金属の音に変わる
+  needleRain: every(0.1, 17.4, 0.075, (graph, i) => {
+    tinkNeedle(graph, { bus: 'tv', gain: 0.05 + random01(i) * 0.09, pitch: 2500 + random01(i * 3) * 3300 })
+    if (i % 7 === 3) splitAir(graph, { bus: 'tv', gain: 0.07, pitch: 1300 })
+  }),
   // 無数の羽音が集まってうねり、口が開くと、低い声のように揃う
   flockFace: [
     ...every(0, 17.4, 0.13, ({ burst }, i) => burst({ bus: 'tv', filter: 'bandpass', from: 900 + random01(i) * 1500, q: 1.6, attack: 0.012, seconds: 0.07, gain: Math.min(0.05 + i * 0.0025, 0.26) })),
@@ -1472,6 +1502,27 @@ function playHaunt(graph: Graph, haunt: HauntId): void {
     tone({ from: 86, to: 34, attack: 0.003, seconds: 0.8, gain: 1, delay: press + 0.55, pan: 0.3 })
     resinBreath(graph, { gain: 1, pitch: 430, delay: open - 0.05, pan }, 1.4)
     for (const from of [523, 554, 880]) tone({ type: 'sawtooth', from, to: from * 1.05, attack: 0.008, seconds: 0.95, gain: 0.1, delay: open, lowpass: 2400 })
+  } else if (haunt === 'airCrack') {
+    const { cracks, fall, eye } = TIMELINE.airCrack
+    const pan = -0.45
+    for (const [i, at] of cracks.entries()) splitAir(graph, { gain: 0.75 + i * 0.2, pitch: 2100 - i * 300, delay: at, pan })
+    for (let i = 0; i < 12; i++) tinkNeedle(graph, { gain: 0.13, pitch: 2300 + random01(i) * 2400, delay: fall + 0.25 + i * 0.055, pan: pan + random01(i * 5) * 0.3 })
+    // 穴の向こうは、低く唸っている
+    tone({ type: 'sawtooth', from: 41, to: 47, attack: 0.5, seconds: 2.4, gain: 0.5, delay: fall, pan, lowpass: 300 })
+    openEye(graph, 1, eye, pan, 87)
+    tone({ from: 104, to: 36, attack: 0.002, seconds: 0.8, gain: 1.1, delay: eye })
+    for (const from of [587, 622, 880]) tone({ type: 'sawtooth', from, to: from * 1.05, attack: 0.008, seconds: 0.95, gain: 0.11, delay: eye, lowpass: 2400 })
+  } else if (haunt === 'needleCeiling') {
+    const { patter, pierce, stab } = TIMELINE.needleCeiling
+    for (let i = 0; i < 62; i++) {
+      const at = patter + (i / 62) * (stab + 0.9 - patter)
+      tinkNeedle(graph, { gain: 0.05 + 0.05 * random01(i), pitch: 2300 + random01(i * 3) * 3000, delay: at, pan: random01(i * 7) * 1.4 - 0.7 })
+    }
+    for (let i = 0; i < 13; i++) splitAir(graph, { gain: 0.24, pitch: 900 + random01(i) * 500, delay: pierce + (i / 13) ** 1.5 * (stab - pierce - 0.2), pan: random01(i * 5) - 0.5 })
+    splitAir(graph, { gain: 1, pitch: 1500, delay: stab })
+    tinkNeedle(graph, { gain: 0.5, pitch: 1870, delay: stab + 0.06 })
+    tone({ from: 112, to: 38, attack: 0.001, seconds: 0.7, gain: 1.1, delay: stab })
+    for (const from of [659, 698, 988]) tone({ type: 'sawtooth', from, to: from * 1.05, attack: 0.006, seconds: 0.95, gain: 0.11, delay: stab, lowpass: 2600 })
   } else if (haunt === 'watched') {
     const { show, hide } = TIMELINE.watched
     burst({ filter: 'highpass', from: 1400, attack: 0.01, seconds: hide - show, gain: 0.35, delay: show })
@@ -1532,9 +1583,9 @@ function playDoorKnocker(graph: Graph): void {
 }
 
 /** 湿ったまぶたが開く音。 */
-function openEye({ tone, burst }: Graph, gain: number, delay: number, pan: number, seed: number): void {
-  burst({ filter: 'bandpass', from: 900 + random01(seed) * 700, to: 2300, q: 5, attack: 0.012, seconds: 0.07, gain, delay, pan })
-  tone({ from: 240 + random01(seed * 3) * 160, to: 520, attack: 0.01, seconds: 0.06, gain: gain * 0.35, delay: delay + 0.02, pan })
+function openEye({ tone, burst }: Graph, gain: number, delay: number, pan: number, seed: number, bus: Bus = 'room'): void {
+  burst({ bus, filter: 'bandpass', from: 900 + random01(seed) * 700, to: 2300, q: 5, attack: 0.012, seconds: 0.07, gain, delay, pan })
+  tone({ bus, from: 240 + random01(seed * 3) * 160, to: 520, attack: 0.01, seconds: 0.06, gain: gain * 0.35, delay: delay + 0.02, pan })
 }
 
 interface MutterOptions {
@@ -2036,6 +2087,8 @@ export function createSoundManager(): SoundManager {
   let nextDrum = 0
   let nextSlosh = 0
   let nextPull = 0
+  let lastPeek = -1
+  let lastNeedle = -1
   let lastCall = -1
   let lastFlash = -1
   let nextSqueak = 0
@@ -2295,6 +2348,23 @@ export function createSoundManager(): SoundManager {
         nextPull = now + 10 + Math.random() * 12
       }
     }
+    const cracked = haunts.find(({ outcome }) => outcome.haunt === 'airCrack')
+    if (cracked) {
+      // 初めの一度は playHaunt が鳴らす。その後は、haunting.ts の穴の奥で目が開くたびに鳴る
+      const { index } = crackPeek(cracked.age)
+      if (lastPeek >= 0 && index > lastPeek) openEye(g, SOUND.airCrack, 0.1, -0.45, index)
+      lastPeek = index
+    }
+    const pierced = haunts.find(({ outcome }) => outcome.haunt === 'needleCeiling')
+    if (pierced) {
+      // haunting.ts で針が1本落ちるたびに、刺さる時刻に合わせて鳴る
+      const { count } = needleDrop(pierced.age)
+      if (lastNeedle >= 0 && count > lastNeedle) {
+        splitAir(g, { gain: SOUND.needle, pitch: 1100 })
+        tinkNeedle(g, { gain: SOUND.needle * 1.6, pitch: 1900 + random01(count) * 500, delay: 0.66, pan: count <= 3 ? 0.3 : -0.1 })
+      }
+      lastNeedle = count
+    }
     const calling = haunts.find(({ outcome }) => outcome.haunt === 'intercom')
     if (calling) {
       // 初めの一度は playHaunt が鳴らす。その後は、haunting.ts の画面が点くたびに鳴る
@@ -2368,6 +2438,8 @@ export function createSoundManager(): SoundManager {
           nextDrum = 0
           nextSlosh = 0
           nextPull = 0
+          lastPeek = -1
+          lastNeedle = -1
           lastCall = -1
           lastFlash = -1
           nextSqueak = 0

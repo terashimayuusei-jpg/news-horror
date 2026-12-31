@@ -48,6 +48,7 @@ import { createSignalPost } from './models/railMemorial.ts'
 import { createPavementCore } from './models/roadwork.ts'
 import { type Brush, brush, createBookbinder, createDuck, createPlatformBench, tinted } from './models/props.ts'
 import { addRod, createTrafficCone } from './models/street.ts'
+import { createUmbrellaMaker } from './models/umbrellaShop.ts'
 import { createDetergent, createLaundryBasket, createWashingMachine } from './models/washer.ts'
 import type { InsertId } from './newsFeed.ts'
 import { createRelief, pipe, roundedBox, sheet, shell, turned } from '../scene/shapes.ts'
@@ -5106,6 +5107,90 @@ function createCatCorner(library: SurfaceLibrary): InsertSet {
   }
 }
 
+/** 車の足元の、アクセルとブレーキのペダル。 */
+function createPedals(library: SurfaceLibrary): InsertSet {
+  const object = new Group()
+  const [rubber, steel, resin, matte] = [brush(0.72), brush(0.3, 0.7), brush(0.45), brush(0.92)]
+  const relief = createRelief(481)
+  // 床から前の壁へ、丸く立ち上がる敷物
+  addMesh(object, sheet(60, 60, [2, 1.7], 1.9, (u, v) => {
+    const s = v * 1.7
+    const [y, z] = s < 0.9 ? [0, 0.62 - s] : [0.62 * Math.sin((s - 0.9) * 0.95), -0.28 - 0.42 * (1 - Math.cos((s - 0.9) * 0.95)) - (s - 0.9) * 0.12]
+    return [(u - 0.5) * 2, y + 0.004 * relief(u * 26, v * 22), z]
+  }), library.material('carpet', 0x55585c))
+  // ゴムの敷物。溝が並ぶ
+  resin(object, roundedBox([0.6, 0.012, 0.56], 0.005), 0x1a1c1e, [-0.02, 0.012, 0.3])
+  for (let i = 0; i < 17; i++) resin(object, roundedBox([0.52, 0.006, 0.012], 0.002), 0x26292b, [-0.02, 0.02, 0.07 + i * 0.029])
+  for (const s of [-1, 1]) resin(object, roundedBox([0.02, 0.014, 0.54], 0.004), 0x26292b, [-0.02 + s * 0.29, 0.02, 0.3])
+  // 左右の内張り
+  matte(object, roundedBox([0.16, 0.95, 1.2], 0.05), 0x2c2f33, [0.55, 0.42, -0.05], [0, 0.08, 0.05])
+  matte(object, roundedBox([0.12, 0.95, 1.2], 0.05), 0x2c2f33, [-0.72, 0.42, -0.05], [0, -0.08, -0.05])
+  resin(object, roundedBox([1.5, 0.2, 0.5], 0.05), 0x1c1e21, [0, 0.8, -0.36])
+  // 上から吊るされた、幅の広いブレーキ
+  const brake = new Group()
+  steel(brake, pipe([[0, 0.5, -0.2], [0, 0.32, -0.17], [0, 0.14, -0.06], [0, 0.02, -0.014]], 0.012, 30, 10), 0x5c6163)
+  rubber(brake, roundedBox([0.15, 0.085, 0.018], 0.007), 0x17191a)
+  steel(brake, roundedBox([0.158, 0.093, 0.012], 0.007), 0x8c9294, [0, 0, -0.008])
+  for (let i = 0; i < 5; i++) rubber(brake, roundedBox([0.128, 0.007, 0.008], 0.002), 0x2b2e30, [0, -0.028 + i * 0.014, 0.01])
+  brake.position.set(-0.1, 0.22, -0.13)
+  brake.rotation.x = -0.52
+  object.add(brake)
+  // 細長いアクセル。床の側に蝶番がある
+  const throttle = new Group()
+  rubber(throttle, roundedBox([0.068, 0.23, 0.016], 0.006), 0x17191a, [0, 0.115, 0])
+  steel(throttle, roundedBox([0.074, 0.236, 0.01], 0.006), 0x8c9294, [0, 0.115, -0.008])
+  for (let i = 0; i < 11; i++) rubber(throttle, roundedBox([0.052, 0.006, 0.007], 0.002), 0x2b2e30, [0, 0.026 + i * 0.018, 0.009])
+  steel(throttle, new CylinderGeometry(0.012, 0.012, 0.08, 16).rotateZ(Math.PI / 2), 0x6a6f71, [0, -0.004, -0.008])
+  throttle.position.set(0.14, 0.055, -0.05)
+  throttle.rotation.set(-0.55, 0, -0.05)
+  object.add(throttle)
+  // 左足を置く台
+  resin(object, roundedBox([0.12, 0.26, 0.03], 0.01), 0x25282a, [-0.44, 0.13, -0.16], [-0.62, 0, 0])
+  for (let i = 0; i < 6; i++) resin(object, roundedBox([0.096, 0.008, 0.008], 0.002), 0x34383a, [-0.44, 0.055 + i * 0.03, -0.094 - i * 0.0214], [-0.62, 0, 0])
+  // 床に落ちた砂粒
+  const random = createRandom(482)
+  for (let i = 0; i < 60; i++) matte(object, worldBox(0.004, 0.002, 0.003), 0x6a6458, [(random() - 0.5) * 0.7, 0.024, 0.04 + random() * 0.5], [0, random() * 3, 0])
+  return {
+    place: '車のペダル 左がブレーキ',
+    object,
+    views: [new FieldCamera(34, [0.24, 0.62, 1.02], [0.12, 0.2, -0.06], 0.22), new FieldCamera(30, [0.28, 0.5, 0.72], [0.12, 0.2, -0.08], 0.14, 0.1)],
+    lighting: { key: { at: [-0.7, 1.25, 1.15], to: [0, 0.1, 0], intensity: 20, tint: 0xf0f4ff, angle: 0.6 }, fill: { at: [0.6, 0.6, 0.8], intensity: 1.2, tint: 0xfff0dc }, sky: 2.2, backdrop: 0x0c0d0f },
+  }
+}
+
+/** 修理台に開いた、骨の折れた傘。 */
+function createUmbrellaRepair(library: SurfaceLibrary): InsertSet {
+  const object = createTable(library, library.material('wood', 0xa07a54), 0x8c7a60)
+  const [steel, matte, resin, wood] = [brush(0.3, 0.65), brush(0.88), brush(0.42), brush(0.5)]
+  const umbrella = createUmbrellaMaker().open(0x2f4c6e, 0xa4a08c)
+  // 裏を手前に向けて寝かせ、骨を見せる
+  umbrella.position.set(-0.16, 0.5, -0.34)
+  umbrella.rotation.set(-1.2, 0.35, 0.1, 'YXZ')
+  object.add(umbrella)
+  // 骨をつなぐ細い管・替えの骨・ペンチ・糸巻き
+  for (let i = 0; i < 7; i++) steel(object, pipe([[0, 0.006, 0], [0.26, 0.008, 0.004], [0.5, 0.006, 0]], 0.0028, 8, 6), 0x9a9ea0, [0.12 + i * 0.012, 0, 0.36 + i * 0.022], [0, 0.12 + (i % 3) * 0.05, 0])
+  matte(object, turned([[0, 0], [0.07, 0], [0.078, 0.028], [0.072, 0.028], [0.064, 0.006], [0, 0.006]], 30), 0x8a8270, [0.4, 0, 0.12])
+  const random = createRandom(484)
+  for (let i = 0; i < 22; i++) steel(object, new CylinderGeometry(0.0035, 0.0035, 0.02, 8).rotateZ(Math.PI / 2), 0xb0a070, [0.4 + (random() - 0.5) * 0.09, 0.01 + random() * 0.01, 0.12 + (random() - 0.5) * 0.09], [0, random() * 6, 0])
+  for (const s of [-1, 1]) {
+    resin(object, pipe([[0, 0.012, 0], [s * 0.024, 0.012, 0.05], [s * 0.028, 0.012, 0.12], [s * 0.014, 0.012, 0.17]], 0.0088, 20, 10), 0x8c2a22, [-0.42, 0, 0.34], [0, 0.7, 0])
+    steel(object, roundedBox([0.011, 0.012, 0.06], 0.003).translate(s * 0.006, 0.012, -0.03), 0x7c8284, [-0.42, 0, 0.34], [0, 0.7, 0])
+  }
+  steel(object, new CylinderGeometry(0.012, 0.012, 0.018, 18), 0x7c8284, [-0.42, 0.013, 0.34])
+  for (const [i, x] of [-0.72, -0.64, 0.66].entries()) {
+    const tone = [0x2f4c6e, 0x8a2c30, 0x3a3a3c][i]
+    const z = 0.05 + i * 0.08
+    for (const y of [0.004, 0.066]) wood(object, new CylinderGeometry(0.026, 0.026, 0.008, 24), 0xa88458, [x, y, z])
+    matte(object, new CylinderGeometry(0.021, 0.021, 0.054, 24), (_x, y) => new Color(tone).multiplyScalar(0.8 + 0.2 * Math.sin(y * 2600)), [x, 0.035, z])
+  }
+  return {
+    place: '骨を直す傘 修理店の作業台',
+    object,
+    views: [new FieldCamera(34, [0.4, 1.15, 2.2], [0.16, 0.5, -0.08], 0.25), new FieldCamera(30, [0.52, 0.8, 1.4], [0.12, 0.34, 0.02], 0.15, 0.1)],
+    lighting: { key: { at: [-1.2, 1.9, 1.5], to: [0, 0.2, 0], intensity: 21, tint: 0xffdca8, angle: 0.6 }, fill: { at: [1.5, 0.9, 1.2], intensity: 1.2, tint: 0xd8e4ff }, sky: 1, backdrop: 0x14110d },
+  }
+}
+
 const FACTORIES: Readonly<Record<InsertId, (library: SurfaceLibrary) => InsertSet>> = {
   goods: createGoods,
   sale: createSale,
@@ -5147,6 +5232,8 @@ const FACTORIES: Readonly<Record<InsertId, (library: SurfaceLibrary) => InsertSe
   babyScale: createBabyScale,
   catCorner: createCatCorner,
   cityAlbum: createCityAlbum,
+  pedals: createPedals,
+  umbrellaRepair: createUmbrellaRepair,
   observatory: createObservatory,
   ledTubes: createLedTubes,
   waterMeter: createWaterMeter,

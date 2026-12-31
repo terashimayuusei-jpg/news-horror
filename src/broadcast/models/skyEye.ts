@@ -1,4 +1,4 @@
-import { type Node, Vector2 } from 'three/webgpu'
+import { type Node, type Texture, Vector2 } from 'three/webgpu'
 import { color, exp, float, max, min, mix, pow, smoothstep, sqrt, step, texture, uniform, vec2, vec3 } from 'three/tsl'
 import { createPicture, type Ctx, type Random } from '../textures.ts'
 
@@ -94,9 +94,13 @@ export interface SkyEye {
   set(view: EyeView): void
 }
 
-/** ANM-78: 空いっぱいの目。天文台の空と望遠鏡の映像、放置した後の自室の窓で、同じ物を使う。 */
+/** 虹彩と白目の絵。どの目も同じ絵を使うので、1度だけ作る */
+let pictures: readonly [iris: Texture, white: Texture] | null = null
+
+/** ANM-78: 空いっぱいの目。天文台の空と望遠鏡の映像、放置した後の自室の窓で、同じ物を使う。ANM-87 のひびの奥にもいる。 */
 export function createSkyEye(): SkyEye {
-  const [irisMap, whiteMap] = [createPicture(1024, 1024, 78, paintIris), createPicture(1024, 512, 79, paintWhite)]
+  pictures ??= [createPicture(1024, 1024, 78, paintIris), createPicture(1024, 512, 79, paintWhite)]
+  const [irisMap, whiteMap] = pictures
   const [open, pupil, gaze] = [uniform(0), uniform(0.4), uniform(new Vector2())]
   return {
     over(p, behind) {

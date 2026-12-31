@@ -56,6 +56,7 @@ export interface WorldOutcome {
  * bentoFingers: 食べかけの弁当の中で、焼けた指が動き、1本がこちらを指す / foggedWindow: 窓が曇って「ついた」と書かれ、手のひらの跡が残る
  * xrayWall: 左の壁が一瞬ずつ透け、中に立つ骨が見える / speakerDrum: 右のスピーカーの丸い所が洗濯機の窓になり、中で顔が回る
  * intercom: 玄関脇のインターホンが鳴り、画面の顔が近づく。その後も鳴り続ける / curtain: カーテンがひとりでに閉まり、裏から人の形が押す
+ * airCrack: テレビの左手前の空中にひびが走り、欠けた穴の奥で目が開く。その後も、間を置いて覗く / needleCeiling: 天井から針の先が突き出し、増え続けて、1本ずつ落ちる
  */
 export type HauntId =
   | 'redDarkness'
@@ -82,6 +83,8 @@ export type HauntId =
   | 'speakerDrum'
   | 'intercom'
   | 'curtain'
+  | 'airCrack'
+  | 'needleCeiling'
 
 export interface ErodeOutcome {
   kind: 'player_erode'
@@ -1439,6 +1442,34 @@ export const ANOMALIES: readonly Anomaly[] = [
       kind: 'player_erode',
       message: 'カーテンが、ひとりでに閉まっていく。……裏に、誰かがいる。',
       haunt: 'curtain',
+    },
+  },
+  {
+    id: 'ANM-87',
+    name: '空中へ走るひび',
+    difficulty: 'easy',
+    target: 'video',
+    prop: true,
+    effect: 'airCrack',
+    fits: at('crashedStore'),
+    outcome: {
+      kind: 'player_erode',
+      message: '乾いた音がした。……テレビの前の空気に、ひびが入っている。',
+      haunt: 'airCrack',
+    },
+  },
+  {
+    id: 'ANM-88',
+    name: '針の雨',
+    difficulty: 'easy',
+    target: 'video',
+    prop: true,
+    effect: 'needleRain',
+    fits: at('rainyTown'),
+    outcome: {
+      kind: 'player_erode',
+      message: '屋根を叩く雨の音が、金属の音に変わった。……天井から、針の先が出ている。',
+      haunt: 'needleCeiling',
     },
   },
 ]

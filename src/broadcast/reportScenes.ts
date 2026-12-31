@@ -30,6 +30,7 @@ import { uniform } from 'three/tsl'
 import { ANOMALY_TIMING, QUALITY } from './broadcastConfig.ts'
 import { addSky, baseScene, boundsOf, type FieldScene, place, track } from './fieldKit.ts'
 import { addCable, addMesh, CAMERA_INDEXES, type CameraIndex, type CameraSet, createSpot, FieldCamera, freezeShadows, glow, markDynamic, mergeStatic, smooth, type SurfaceLibrary, type Vec3, worldBox } from './kit.ts'
+import { createAirCrack, crackSpread } from './models/airCrack.ts'
 import { createBakeryFront, createBakeryOven, createBreadShelf } from './models/bakeryShop.ts'
 import { createBuriedHead, createInterviewee, type IntervieweeId, type IntervieweeModel, SHELF_PALLOR } from './models/characters.ts'
 import { createClinicDesk, createClinicRoom, createExamBed, createLightBox, createNeckStethoscope, createPartition, createStethoscope, LIGHT_BOX } from './models/clinic.ts'
@@ -38,6 +39,7 @@ import { createAquariumHall, createDiver, createFishes, createGlassPrints, creat
 import { createCity } from './models/city.ts'
 import { CLOCK_SHOP, createClockShop } from './models/clockShop.ts'
 import { createChairRow, createGoldScreen, createLectern, createPhotoWall, createPopulationBoard, createStageBackdrop, createStageFlowers } from './models/ceremony.ts'
+import { createConvenienceStore, createCordon, createGlassCrumbs, STORE } from './models/convenienceStore.ts'
 import { createCorridorLamp, createDoorstep, createFlatDoor, createRailing, FLAT_DOOR } from './models/corridor.ts'
 import { createDealerDesk, createExchangeScreens, createOfficeChair, createPriceWall, createTickerRing } from './models/exchange.ts'
 import { createBouquet, createDriverCab } from './models/driverCab.ts'
@@ -68,6 +70,7 @@ import { createLiveCrowd, createLiveStage, createSinger, LIVE } from './models/l
 import { createBallTray, createClothedTable, createFestiveCurtain, createLotteryDrum, createPrizeBoard, createPrizeShelf, DRUM } from './models/lottery.ts'
 import { createCatBoard, createCatHome } from './models/lostCat.ts'
 import { createMannequin } from './models/mannequin.ts'
+import { createFalling, createSteel, createStuckNeedles, type NeedleSpot } from './models/needles.ts'
 import { createDome, createObservingDesk, createReflector, createStarViews, STAR_MONITOR } from './models/observatory.ts'
 import { createAbandonedRoad, createHillside, createTunnelGate, createTunnelPortal, createTunnelSign, hillLevel } from './models/oldTunnel.ts'
 import { createBridgePost, createNewBridge, createOldBridge } from './models/oldBridge.ts'
@@ -122,7 +125,8 @@ import { createExerciseMat, createFoldingTable, createGymnasium, createTrainingD
 import { createCharredCartons, createExtinguisher, createFireEngine, createWarehouseHall, HALL } from './models/warehouse.ts'
 import { createDetergent, createLaundryBasket, createWashingMachine, WASHER_WINDOW } from './models/washer.ts'
 import { createSoundMeter, createWashroom } from './models/washroom.ts'
-import { addDebris, createCar, createPatrolCar, createSkid, createTruck, createVehiclePaints } from './models/vehicles.ts'
+import { addDebris, createCar, createPatrolCar, createSkid, createSquadCar, createTruck, createVehiclePaints } from './models/vehicles.ts'
+import { canopyAt, createPuddles, createRainStreak, createTestStand, createUmbrellaMaker, createUmbrellaShop, GRIP } from './models/umbrellaShop.ts'
 import { createChestFilm } from './models/xray.ts'
 import { createCrab, createFishingBoat, createMarketStall } from './models/yearMarket.ts'
 import { createCapybaraYard } from './models/zoo.ts'
@@ -4345,6 +4349,218 @@ export function createRamenFair(library: SurfaceLibrary): FieldScene {
       glowing.intensity = camera === 0 ? 24 : 0
       ambient.intensity = [1.35, 1.1, 1.1][camera]
       refreshShadows(`${camera}`)
+    },
+    dispose() {},
+  }
+  return field
+}
+
+/** NRM-39・ANM-87: コンビニに車が突っ込んだ事故。店の前の引き・倒れた棚と車の鼻先・割れた窓と車の脇をつなぐ。人は映さない。 */
+export function createCrashedStoreScene(library: SurfaceLibrary): FieldScene {
+  const scene = baseScene(0xaab8c6, 0.006)
+  addSky(scene, 0x2f74c4, 0x9cbcd8, 0.9).set({ day: 1 })
+  const ambient = new HemisphereLight(0xc4d2e8, 0x82786a, 2.3)
+  scene.add(ambient)
+  addSun(scene, 0xffe8c8, 4.2, [-8, 11, 9], [0, 0.6, 0.5], 9)
+  scene.add(createConvenienceStore(library))
+
+  // 店の前の駐車場と、通りを挟んだ家並み。店の中からの映像に映る
+  addMesh(scene, worldBox(60, 0.1, 33, 2.4), library.material('asphalt', 0xa2a09c), [0, -0.07, -3.5]).castShadow = false
+  addMesh(scene, worldBox(60, 0.16, 1.8, 1.6), library.material('paving', 0xa8a49c), [0, -0.04, 13.8]).castShadow = false
+  addMesh(scene, worldBox(90, 0.1, 60, 2.4), library.material('asphalt', 0x86868a), [0, -0.08, 44]).castShadow = false
+  const paint = new MeshStandardNodeMaterial({ color: 0xa4a49e, roughness: 0.85 })
+  for (const x of [-4.6, -1.9, 0.8, 3.5, 6.2]) addMesh(scene, new PlaneGeometry(0.12, 4.6).rotateX(-Math.PI / 2), paint, [x + 1.1, -0.014, 4.3]).castShadow = false
+  for (const [i, [x, wall]] of ([[-13, 0xb8ac94], [-4.6, 0x9c9a90], [3.4, 0xb09c88], [11.5, 0xa4a89c]] as const).entries()) place(scene, createHouse(library, { width: 7, depth: 6, wall, seed: 810 + i, litWindows: 0 }), [x, 0, 21], Math.PI / 2)
+  for (const [x, h] of [[-8.6, 5], [7.4, 6]] as const) place(scene, createBareTree(library, x, h), [x, 0, 19])
+  for (const x of [-9, 6]) place(scene, createUtilityPole(library, x > 0), [x, 0, 14.4])
+  // 店の外の引きで、店の脇に見える隣の建物
+  for (const [x, wall, seed] of [[-10.5, 0xa89c88, 816], [10.5, 0x9ca0a4, 817]] as const) place(scene, createHouse(library, { width: 7, depth: 6, wall, seed, litWindows: 0 }), [x, 0, -2.6], -Math.PI / 2)
+
+  // 店へ突っ込んだ車
+  const paints = createVehiclePaints(0x9cb4cc)
+  place(scene, createCar(paints, { shape: 'sedan', paint: 0x8a9298, seed: 33, front: 0.34, hazard: true }), [0.62, 0.02, 0.42], Math.PI / 2 - 0.05)
+  place(scene, createSquadCar(paints).object, [6.1, 0, 5.4], Math.PI / 2 - 0.35)
+  const random = createRandom(811)
+  const wreckage = new Group()
+  addDebris(wreckage, paints, [0.6, 0.03, -2.1], 0.9, 90, 0x8a9298, random)
+  addDebris(wreckage, paints, [0.6, -0.02, 0.9], 1.6, 70, 0x33383a, random)
+  scene.add(wreckage)
+  scene.add(createGlassCrumbs([[[-0.5, -0.018, 0.8], [2.1, 1.3], 420], [[0.5, 0.022, -1.5], [2, 1.3], 360]]))
+  const rubber = new MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.95 })
+  for (const s of [-0.7, 0.7]) for (const strip of createSkid(Array.from({ length: 16 }, (_, i) => [0.72 + s + 0.02 * i, 2 + i * 0.3] as const), 0x1a1a1c)) addMesh(scene, strip, rubber, [0, -0.012, 0]).castShadow = false
+  // 規制の帯。支えのコーンごと、店の前を囲む
+  const posts: readonly Vec3[] = [[-4.7, 0.62, 3.1], [-2.6, 0.62, 3.9], [2.7, 0.62, 4.2], [4.5, 0.62, 2.4]]
+  for (const [x, , z] of posts) place(scene, createTrafficCone(library), [x, -0.02, z])
+  scene.add(createCordon(posts))
+
+  // 窓に入ったひび。異変では、窓の枠を越えて、空中へ伸びていく
+  const [hx, hy, hz] = STORE.hit
+  const [left, low, right, high] = STORE.pane
+  const crack = createAirCrack(createSkyEye(), { radius: 1.62, seed: 871, line: 0.0095, haze: 0.5, pane: [left - hx, low - hy, right - hx, high - hy] })
+  crack.object.position.set(hx, hy, hz)
+  markDynamic(crack.object)
+  scene.add(crack.object)
+  const lit = new PointLight(0xe4ecff, 9, 9, 1.4)
+  lit.position.set(-0.6, 2.4, -3.4)
+  scene.add(lit)
+
+  const views: CameraSet = [
+    new FieldCamera(42, [-3.9, 1.8, 8.8], [0.7, 1.95, 0], 0.6),
+    new FieldCamera(48, [-2.35, 1.72, -4.7], [-0.75, 1.2, 0], 0.5),
+    new FieldCamera(40, [-2.95, 1.5, 3.7], [-0.85, 1.22, 0], 0.6),
+  ]
+  const bounds = new Box3(new Vector3(hx - 1, hy - 0.9, hz - 0.02), new Vector3(hx + 1.15, hy + 0.85, hz + 0.02))
+  const field: FieldScene = {
+    scene,
+    view: views[0],
+    exposure: 0.95,
+    saturation: 0.96,
+    props: { airCrack: bounds },
+    update({ time, cut, effectSeconds, effect }) {
+      field.view = views[cut.camera]
+      field.view.update(time, cut.seconds)
+      paints.update(time)
+      ambient.intensity = cut.camera === 1 ? 1.7 : 2.3
+      const { cracks, fall, span, eye } = ANOMALY_TIMING.airCrack
+      const split = effect === 'airCrack'
+      const t = split ? effectSeconds : 0
+      const lids = smooth(0.985, 0.998, Math.sin(t * 1.21))
+      // 目は、放送に出ているカメラを追う
+      crack.set({
+        spread: split ? crackSpread(cracks, t) : 0,
+        fallen: split ? t - fall : -1,
+        span,
+        eye: { open: split ? smooth(eye, eye + 0.6, t) * (1 - lids) : 0, gaze: [[-0.12, -0.02, -0.1][cut.camera] + 0.02 * Math.sin(t * 0.9), 0.02 * Math.sin(t * 1.6)], pupil: 0.52 - 0.2 * smooth(eye + 0.4, eye + 1.2, t) },
+        level: 0.72,
+      })
+    },
+    dispose() {},
+  }
+  return field
+}
+
+/** 傘を雨に当てる所と、針の刺さる範囲（中心の X・Z と広がり） */
+const RAIN = { umbrella: [1.02, 1.28, 2.55], street: [1, 4.7, 11, 3.1] } as const
+
+/** NRM-40・ANM-88: 長雨の続く港町。雨の通りと店先・雨に当てた傘・軒下の店主の話をつなぐ。 */
+export function createRainyTownScene(library: SurfaceLibrary): FieldScene {
+  const scene = baseScene(0x5c6674, 0.021)
+  addSky(scene, 0x3c4654, 0x7c8694, 1.1).set({ day: 0.45 })
+  scene.add(new HemisphereLight(0x9cacc4, 0x4c4a48, 2.7))
+  const street = library.material('asphalt', 0x7c8088).clone()
+  street.roughness = 0.42
+  addMesh(scene, worldBox(70, 0.1, 5.6, 2.4), street, [0, -0.06, 4.6]).castShadow = false
+  const walk = library.material('paving', 0x7c7e80).clone()
+  walk.roughness = 0.5
+  for (const z of [1.1, 8.1]) addMesh(scene, worldBox(70, 0.12, 1.6, 1.6), walk, [0, -0.03, z]).castShadow = false
+  const maker = createUmbrellaMaker()
+  scene.add(createUmbrellaShop(library, maker))
+  for (const [x, name, sign, seed] of [[5.7, '浜の魚 干物', '#2a4a5c', 831], [11.9, '港湯', '#5c2c2c', 832], [-5.9, '釣具 えびす', '#2c4c3c', 833]] as const) place(scene, createShop(library, { width: 6, name, sign, lit: seed === 832, seed }), [x, 0, 0.1], -Math.PI / 2)
+  for (const [i, x] of [-7, 0.6, 8, 15.4].entries()) place(scene, createHouse(library, { width: 6.6, depth: 5, wall: [0x7c7468, 0x6c7074, 0x847a6c, 0x747068][i], seed: 836 + i, litWindows: i % 2 ? 0.6 : 0.25 }), [x, 0, 9.4], Math.PI / 2)
+  // 通りの先は、雨に霞む家並みで突き当たる
+  for (const [i, z] of [-1.5, 5.4, 12.2].entries()) place(scene, createHouse(library, { width: 6.8, depth: 5, wall: [0x847c70, 0x747c80, 0x8c8474][i], seed: 844 + i, litWindows: 0.6 }), [21, 0, z], Math.PI)
+  addMesh(scene, worldBox(80, 0.1, 60, 2.4), library.material('concrete', 0x5c6064), [0, -0.14, 4]).castShadow = false
+  const poles: readonly Vec3[] = [[-3.4, 0, 7.5], [5.2, 0, 7.5], [13.8, 0, 7.5]]
+  for (const at of poles) place(scene, createUtilityPole(library, at[0] > 10), at)
+  const wire = new MeshStandardNodeMaterial({ color: 0x1c1e20, roughness: 0.6 })
+  for (let i = 1; i < poles.length; i++) for (const y of [7.6, 7.9]) addCable(scene, [poles[i - 1][0], y, 7.5], [poles[i][0], y, 7.5], 0.5, 0.014, wire)
+
+  // 直したばかりの傘を、雨に当てる
+  const [ux, uy, uz] = RAIN.umbrella
+  const canopy = new Group()
+  canopy.add(maker.open(0x9a2c30, 0xb4a890))
+  canopy.position.set(ux, uy, uz)
+  canopy.rotation.set(0.2, 0.3, 0.1)
+  scene.add(canopy)
+  const grip = new Vector3(...GRIP).applyEuler(canopy.rotation).add(canopy.position)
+  place(scene, createTestStand(grip.y), [grip.x, 0, grip.z])
+  // 順番を待つ、もう1本の傘
+  const waiting = maker.open(0x2c4a6c, 0x8ca0ac)
+  waiting.position.set(-1.65, 0.42, 1.2)
+  waiting.rotation.set(1.15, 0.4, 0.35)
+  scene.add(waiting)
+
+  const puddles = createPuddles([[[2.8, -0.004, 3.7], [1.5, 0.62]], [[-0.6, -0.004, 4.6], [1.7, 0.7]], [[5.6, -0.004, 5.4], [2, 0.8]], [[0.7, -0.004, 5.9], [1.2, 0.42]], [[9.2, -0.004, 3.9], [2.4, 0.7]]])
+  markDynamic(puddles.object)
+  scene.add(puddles.object)
+  // 雨は、軒の外だけに降る。軒の端からは、しずくが筋になって落ちる
+  const streak = createRainStreak()
+  const [falling, dripping] = [
+    createFalling('rain', streak, 1500, [5, 3, 5], [18, 6, 5.4], { long: 0.34, thick: 0.0022, speed: 8.6 }),
+    createFalling('rain', streak, 60, [0, 1.25, 1.66], [5.2, 2.5, 0.03], { long: 0.07, thick: 0.004, speed: 4.4 }),
+  ]
+  const steel = createSteel()
+  const needles = createFalling('needle', steel, 420, [5, 3, 5], [18, 6, 5.4], { long: 0.34, thick: 0.0034, speed: 11 })
+  // 傘の布を貫いた針と、道に立った針
+  const random = createRandom(841)
+  const onUmbrella: NeedleSpot[] = Array.from({ length: 74 }, () => {
+    const [x, y, z] = canopyAt(random() * Math.PI * 2, Math.sqrt(random()) * 0.94)
+    return { at: [x, y - 0.05 - random() * 0.12, z], lean: [-0.1 + (random() - 0.5) * 0.16, 1, -0.2 + (random() - 0.5) * 0.16], long: 0.3 + random() * 0.09 }
+  })
+  const [sx, sz, sw, sd] = RAIN.street
+  const onStreet: NeedleSpot[] = Array.from({ length: 900 }, (_, i) => {
+    const near = i % 3 > 0
+    const [x, z] = near ? [sx + (random() - 0.5) * sw, sz + (random() - 0.5) * 2 * sd] : [-4 + random() * 20, 1.65 + random() ** 1.5 * 7]
+    return { at: [x, -0.05, z], lean: [0.08 + (random() - 0.5) * 0.3, 1, (random() - 0.5) * 0.3], long: 0.3 + random() * 0.1 }
+  })
+  // 軒の波板も貫いて、先が下へ出ている
+  for (let i = 0; i < 70; i++) {
+    const deep = random()
+    onStreet.splice(Math.floor(random() * onStreet.length), 0, { at: [(random() - 0.5) * 5, 2.4 + deep * 0.42 - random() * 0.1, 1.6 - deep * 1.3], lean: [0.06, 1, (random() - 0.5) * 0.12], long: 0.36 })
+  }
+  const [pinned, planted] = [createStuckNeedles(steel, onUmbrella, 0.0026), createStuckNeedles(steel, onStreet, 0.0036)]
+  canopy.add(pinned.mesh)
+  scene.add(falling.mesh, dripping.mesh, needles.mesh, planted.mesh)
+  for (const mesh of [falling.mesh, dripping.mesh, needles.mesh, pinned.mesh, planted.mesh]) {
+    mesh.castShadow = false
+    markDynamic(mesh)
+  }
+
+  const keeper = addInterview(scene, library, 'umbrellaMaker', [-0.62, 0.06, 0.92], -1.15, [-1.02, 1.28, 1.12], 0x5a4a38)
+  const inside = new PointLight(0xffb870, 15, 9, 1.5)
+  inside.position.set(0, 2.1, -0.7)
+  const porch = new PointLight(0xffe2c4, 10, 6, 1.5)
+  porch.position.set(-2.3, 1.95, 2)
+  scene.add(inside, porch)
+  const key = createSpot(scene, 0xffd4a0, 16, [-0.3, 2.35, 1.5], [1.1, 0.8, 2.8], 0.85, 9)
+  key.castShadow = false
+
+  const views: CameraSet = [
+    new FieldCamera(44, [-4.6, 1.8, 5.4], [1.9, 1.62, 1.5], 0.6),
+    new FieldCamera(36, [-0.1, 1.95, 5.5], [0.85, 1.4, 2.2], 0.5),
+    new FieldCamera(36, [-2.75, 1.58, 1.6], [-0.1, 1.56, 1.3], 0.7),
+  ]
+  // 指摘できるのは、針の刺さった傘と、手前の道
+  const street0 = new Box3(new Vector3(-0.2, 0, 2.3), new Vector3(4.6, 1.4, 4.4))
+  const areas = [street0, new Box3(new Vector3(ux - 0.72, uy - 0.2, uz - 0.7), new Vector3(ux + 0.72, uy + 0.52, uz + 0.7)), new Box3(new Vector3(0.7, 0, 1.7), new Vector3(9, 1.7, 5))]
+  const bounds = new Box3()
+  const field: FieldScene = {
+    scene,
+    view: views[0],
+    exposure: 1.02,
+    saturation: 0.95,
+    props: { needleRain: bounds },
+    update({ time, cut, effectSeconds, effect }) {
+      const { camera } = cut
+      field.view = views[camera]
+      field.view.update(time, cut.seconds)
+      keeper.person.visible = camera === 2
+      keeper.update(time, camera === 2)
+      bounds.copy(areas[camera])
+      // 雨の筋が消え、同じ所から針が落ちてくる
+      const sharp = effect === 'needleRain'
+      const changed = sharp ? smooth(0, 0.6, effectSeconds) : 0
+      falling.mesh.visible = changed < 1
+      dripping.mesh.visible = changed < 1
+      needles.mesh.scale.setScalar(sharp ? 1 : 0)
+      const amount = sharp ? 0.06 + 0.94 * smooth(0, ANOMALY_TIMING.needleSeconds, effectSeconds) ** 0.8 : 0
+      pinned.setAmount(amount)
+      planted.setAmount(amount)
+      for (const { mesh } of [pinned, planted]) mesh.scale.setScalar(sharp ? 1 : 0)
+      falling.update(time)
+      dripping.update(time)
+      needles.update(time)
+      puddles.update(time, 1 - changed)
     },
     dispose() {},
   }

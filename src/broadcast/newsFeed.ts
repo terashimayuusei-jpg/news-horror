@@ -50,6 +50,8 @@ export type SceneId =
   | 'policeBox'
   | 'bakeryShop'
   | 'ramenFair'
+  | 'crashedStore'
+  | 'rainyTown'
 
 /**
  * 中継の合間に挟む、題材だけを見せる映像（insertScenes.ts）。中継現場は映らない。
@@ -125,6 +127,8 @@ export type InsertId =
   | 'babyScale'
   | 'catCorner'
   | 'cityAlbum'
+  | 'pedals'
+  | 'umbrellaRepair'
   | 'zooGate'
   | 'roadBoard'
   | 'flowers'
@@ -932,6 +936,41 @@ export const NEWS: readonly NewsContent[] = [
     // カニ汁の大鍋 → 露店の並ぶ岸壁 → しめ飾りの店先 → 店主の話 → 岸壁 → 店主の話
     cuts: ['insert', 0, 1, 2, 0, 2],
     speaker: { camera: 2, role: '鮮魚店 店主', name: '浜田 源さん（61）' },
+  },
+  {
+    id: 'NRM-39',
+    headline: 'コンビニに車が突っ込む ペダル踏み間違いか',
+    body: [
+      '市内のコンビニに車が突っ込み、入り口のガラスが割れました。',
+      'けさ9時ごろ、駐車しようとした車が、そのまま店に突っ込みました。',
+      '店内の棚が倒れましたが、客と運転手にけがはありませんでした。',
+      '運転手は「ブレーキと間違えてアクセルを踏んだ」と話しています。',
+      '割れたガラスは広い範囲に飛び散り、店はきょう臨時休業です。',
+      '警察は「慌てず、足元を確かめて運転を」と呼びかけています。',
+    ],
+    scene: 'crashedStore',
+    caption: { kind: 'report', place: '市内のコンビニ（きょう午前）' },
+    inserts: ['pedals'],
+    // 車のペダル → 店の前の引き → 倒れた棚と車の鼻先 → 割れた窓と車の脇 → 引き → 店内
+    cuts: ['insert', 0, 1, 2, 0, 1],
+  },
+  {
+    id: 'NRM-40',
+    headline: '冬の長雨12日目 傘の修理に追われる店',
+    body: [
+      '隣県の港町で冬の長雨が続き、傘の修理店が大忙しです。',
+      '雨はきょうで12日目、町では洗濯物も魚も干せない日が続きます。',
+      '直した傘は店先で雨に当て、漏れないかを1本ずつ確かめます。',
+      '店主は「骨が1本折れただけなら、30分で直ります」と話します。',
+      '持ち込まれる傘は、いつもの冬の5倍、1日およそ40本です。',
+      '店主は「雨は、あさってには上がりそうです」と話しています。',
+    ],
+    scene: 'rainyTown',
+    caption: { kind: 'report', place: '隣県の港町（きょう夕方）' },
+    inserts: ['umbrellaRepair'],
+    // 修理台の傘 → 雨の通りと店先 → 雨に当てた傘 → 店主の話 → 通り → 店主の話
+    cuts: ['insert', 0, 1, 2, 0, 2],
+    speaker: { camera: 2, role: '傘の修理店 店主', name: '鳥越 正さん（71）' },
   },
 ]
 

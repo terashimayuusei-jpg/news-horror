@@ -109,6 +109,10 @@ export const TIMELINE = {
   intercom: { ring: 0.15, turn: 0.45, lit: 0.5, steps: [1.35, 1.9, 2.35], open: 2.65, away: 3.6 },
   /** curtain: カーテンが動き出す時刻・そちらを見る間・閉まりきる時刻・裏から押される時刻・口を開ける時刻 */
   curtain: { slide: 0.2, look: 0.4, drawn: 1.25, press: 1.5, open: 2.6, away: 3.6 },
+  /** airCrack: 空中のひびが伸びる時刻・そちらを見る間・破片が抜け始める時刻・穴の奥の目が開く時刻 */
+  airCrack: { cracks: [0.25, 0.95, 1.6], look: 0.5, fall: 2.05, eye: 2.75, away: 3.7 },
+  /** needleCeiling: 屋根の音が変わる時刻・見上げる間・針の先が出始める時刻・長い1本が目の前まで突き抜ける時刻 */
+  needleCeiling: { patter: 0.15, look: 0.5, pierce: 0.95, stab: 2.6, away: 3.7 },
   /** breathBehind: 背後で息を吐く時刻 */
   breathBehind: { exhale: 0.7 },
   doorIntruder: { message: 3.5, messageEnd: 8.1, turn: 1.9, unlock: 3.5, open: 4.2, enter: 5, lunge: 7.6, blackout: 8.1, end: 9.4 },
@@ -433,6 +437,13 @@ export const ESCALATION = {
   intercomLit: 5,
   /** curtain が、その後も窓を覆っている割合 */
   curtainRemain: 0.62,
+  /** airCrack を見る向き（ラジアン）と、その後も奥の目が覗く間隔（秒） */
+  crackView: { yaw: 0.4, pitch: 0.2 },
+  crackPeekEvery: 19,
+  /** needleCeiling で見上げる角度（ラジアン）と、その後、針が1本ずつ落ちてくる間隔（秒）と本数 */
+  needleView: 0.62,
+  needleEvery: 12,
+  needleDrops: 7,
   /** cupboard の中で、隣の人を見る向き（ラジアン） */
   neighborView: { yaw: 1.32, pitch: -0.02 },
   /** resuscitation で、床から見上げる目線（左右・上下・傾き、ラジアン）と、目の位置のずれ（m） */
@@ -556,6 +567,9 @@ export interface Atmosphere {
   /** インターホンが鳴り始めてからの秒数と、カーテンが動き始めてからの秒数。null は不在 */
   intercom: number | null
   curtain: number | null
+  /** 空中にひびが走り始めてからの秒数と、天井から針が出始めてからの秒数。null は不在 */
+  airCrack: number | null
+  needleCeiling: number | null
   /** ベッドの布団が、下からの息で持ち上がる度合い */
   bedSwell: number
   /** 天井からの水滴と、床の水溜まりの広がり */
@@ -666,6 +680,8 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
     speakerDrum: ageOf('speakerDrum'),
     intercom: ageOf('intercom'),
     curtain: ageOf('curtain'),
+    airCrack: ageOf('airCrack'),
+    needleCeiling: ageOf('needleCeiling'),
     bedSwell: underBed ? bedBreath(underBed.age) : 0,
     leak: hauntLevel('leak'),
     handprints: hauntLevel('handprints'),
@@ -857,6 +873,21 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
         const { yaw, pitch } = ESCALATION.windowView
         a.view = { yaw: watching * yaw - near * 0.06, pitch: watching * pitch - near * 0.03, freedom: 1 - watching, haste: 1.8 }
         a.eyeOffset = [near * 0.6, near * 0.36, near * -1.15]
+      } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'airCrack') {
+        // 何もない所に走るひびへ顔を寄せ、奥の目と目が合って身を引く
+        const { cracks, look, eye, away } = TIMELINE.airCrack
+        const watching = smooth(look, look + 0.55, t) * (1 - smooth(away, away + 0.7, t))
+        const near = smooth(cracks[1], eye - 0.15, t) * (1 - smooth(eye + 0.2, eye + 0.45, t) * 0.5) * watching
+        const { yaw, pitch } = ESCALATION.crackView
+        a.view = { yaw: watching * yaw, pitch: watching * pitch, freedom: 1 - watching, haste: 2 }
+        a.eyeOffset = [near * -0.24, near * 0.2, near * -0.62]
+      } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'needleCeiling') {
+        // 天井を見上げ、目の前まで突き抜けた針から身を引く
+        const { look, stab, away } = TIMELINE.needleCeiling
+        const up = smooth(look, look + 0.55, t) * (1 - smooth(away, away + 0.8, t))
+        const flinch = smooth(stab, stab + 0.12, t) * up
+        a.view = { yaw: 0, pitch: up * ESCALATION.needleView - flinch * 0.3, freedom: 1 - up, haste: 2 }
+        a.eyeOffset = [0, flinch * -0.05, flinch * 0.16]
       } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'surroundHum') {
         // TV の電源が勝手に入り切りを繰り返す
         if (t > 0.3 && t < 3 && blink(time * 0.45, 9, 0.5) === 0) a.signal = 'off'
@@ -879,6 +910,23 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
       break
   }
   return a
+}
+
+/** airCrack の穴の奥で、目が開いている度合い（0〜1）と、何度目か。初めに目が合った後は、間を置いて覗く。 */
+export function crackPeek(age: number): { open: number; index: number } {
+  const { eye, away } = TIMELINE.airCrack
+  const first = away + 1.2
+  if (age < first) return { open: smooth(eye, eye + 0.14, age) * (1 - smooth(first - 0.25, first, age)), index: 0 }
+  const index = Math.floor((age - first) / ESCALATION.crackPeekEvery)
+  const since = age - first - index * ESCALATION.crackPeekEvery
+  return { open: index === 0 ? 0 : smooth(0, 0.7, since) * (1 - smooth(5.2, 5.5, since)), index }
+}
+
+/** needleCeiling で、これまでに落ちた針の本数と、最後の1本が落ち始めてからの秒数。 */
+export function needleDrop(age: number): { count: number; since: number } {
+  const passed = age - TIMELINE.needleCeiling.away - 4
+  const count = Math.min(Math.max(Math.ceil(passed / ESCALATION.needleEvery), 0), ESCALATION.needleDrops)
+  return { count, since: count === 0 ? 0 : passed - (count - 1) * ESCALATION.needleEvery }
 }
 
 /** footprints が付いている歩数。壁を登りきると、天井を伝って、間を置きながら近づいてくる。 */

@@ -18,8 +18,9 @@ import {
   Vector3,
 } from 'three/webgpu'
 import { cameraPosition, color, cos, exp, float, max, mix, mx_noise_float, positionWorld, reflect, sin, smoothstep, step, texture, uniform, uv, vec2, vec3 } from 'three/tsl'
-import { type Atmosphere, drumStare, ESCALATION, footprintCount, intercomCall, TIMELINE, xrayFlash } from '../anomaly/escalation.ts'
-import { addMesh, clamp01, loft, type Ring, smooth, type SurfaceLibrary } from '../broadcast/kit.ts'
+import { type Atmosphere, crackPeek, drumStare, ESCALATION, footprintCount, intercomCall, needleDrop, TIMELINE, xrayFlash } from '../anomaly/escalation.ts'
+import { addMesh, clamp01, loft, type Ring, smooth, type SurfaceLibrary, type Vec3 } from '../broadcast/kit.ts'
+import { createAirCrack, crackSpread } from '../broadcast/models/airCrack.ts'
 import { createBuriedHead, createDoorIntruder, SHELF_PALLOR } from '../broadcast/models/characters.ts'
 import { createDrapedFigure } from '../broadcast/models/drapedFigure.ts'
 import { createDrumLoad } from '../broadcast/models/drumLoad.ts'
@@ -29,12 +30,15 @@ import { createFingers, FINGER } from '../broadcast/models/fingers.ts'
 import { createFogGlass, type FogGlass } from '../broadcast/models/fogWriting.ts'
 import { createFootprints, createWetSole, type Footprints, walk } from '../broadcast/models/footprints.ts'
 import { createIntercom } from '../broadcast/models/intercom.ts'
+import { createNeedleMesh, createPuncture, createRoomSteel, setNeedle } from '../broadcast/models/needles.ts'
 import { createPressedHand, pushOf } from '../broadcast/models/pressedHand.ts'
 import { createDropGeometry, createDropMaterial } from '../broadcast/models/phenomena.ts'
 import { createFacelessFigure, createPedestrian, TURNING_PEDESTRIAN } from '../broadcast/models/people.ts'
+import { createSkyEye } from '../broadcast/models/skyEye.ts'
 import { createSlotArms } from '../broadcast/models/slotArm.ts'
 import { createWallBones } from '../broadcast/models/xray.ts'
 import type { ZombieFactory } from '../broadcast/models/zombie.ts'
+import { createRandom } from '../broadcast/textures.ts'
 import { SLOT } from './furniture.ts'
 import { createFatalScenes } from './fatalScenes.ts'
 import { createNoiseVolume } from './noiseVolume.ts'
@@ -166,6 +170,19 @@ const HAUNTING = {
   /** ひとりでに閉まるカーテンの左端・幅と高さ（m）・裏の人の足元までの深さと大きさ・照り返しの強さ */
   curtain: { left: 1.17, size: [0.62, 1.108], top: 2.173, drop: 1.83, scale: 0.9, tint: 0x39465c },
   curtainGlare: [0.34, 0.06],
+  /** 空中のひびの中心・半径（m）・線の太さの半分（m）と、灯を受けない分の明るさ */
+  crackAt: [-0.66, 1.45, -1.05],
+  crackRadius: 0.44,
+  crackLine: 0.0018,
+  crackLevel: 0.34,
+  /** 天井を突き抜けた針。出てくる範囲（X と Z の端）・本数・太さの半径（m）。目の前まで伸びる1本の位置と、止まる高さ */
+  needleArea: [[-0.75, 0.95], [-1.5, 0.05]],
+  needleCount: 120,
+  needleThick: 0.0044,
+  stabAt: [0.07, 0.02],
+  stabTo: 1.17,
+  /** 天井から1本ずつ落ちて、刺さる所。先頭の3本はローテーブル、ほかは床 */
+  dropsAt: [[0.63, 0.312, -1.05], [0.95, 0.312, -1.2], [0.72, 0.312, -1.27], [0.2, 0, -1.12], [-0.42, 0, -1.24], [0.36, 0, -0.86], [-0.16, 0, -0.98]],
   /** 影が立ち上がる位置（TV の手前）と、覆いかぶさる位置 */
   shadowFrom: -1.62,
   shadowTo: -0.45,
@@ -473,6 +490,79 @@ function createOwnCurtain(surfaces: RoomSurfaces) {
   }
 }
 
+/** ANM-87: 事故現場の窓から空中へ走ったのと、同じひび。 */
+function createOwnCrack() {
+  const { crackAt, crackRadius, crackLine } = HAUNTING
+  const crack = createAirCrack(createSkyEye(), { radius: crackRadius, seed: 872, line: crackLine })
+  crack.object.position.set(...crackAt)
+  crack.object.rotation.set(-0.16, 0.38, 0.1, 'YXZ')
+  return {
+    object: crack.object,
+    update(age: number, time: number, brightness: number) {
+      const { cracks, fall, eye } = TIMELINE.airCrack
+      const { open } = crackPeek(age)
+      const lids = smooth(0.985, 0.998, Math.sin(time * 1.3))
+      crack.set({
+        spread: crackSpread(cracks, age),
+        fallen: age - fall,
+        span: (eye - fall) * 0.8,
+        eye: { open: open * (1 - lids), gaze: [0.02 * Math.sin(time * 0.9), -0.05 + 0.02 * Math.sin(time * 1.7)], pupil: 0.62 - 0.3 * smooth(eye, eye + 0.5, age) },
+        level: HAUNTING.crackLevel * brightness,
+      })
+    },
+  }
+}
+
+/** ANM-88: 屋根と天井を突き抜けた針。天井より上に残る分は、天井に隠れる。 */
+function createCeilingNeedles() {
+  const { needleArea: [[x0, x1], [z0, z1]], needleCount, needleThick, stabAt, stabTo, dropsAt } = HAUNTING
+  const random = createRandom(881)
+  const material = createRoomSteel([0, 0.95, ROOM.backZ])
+  const { pierce, stab, away } = TIMELINE.needleCeiling
+  const ceiling = ROOM.height
+  const spots = Array.from({ length: needleCount }, (_, i) => {
+    const early = i < needleCount * 0.6
+    return {
+      at: [x0 + (x1 - x0) * random(), z0 + (z1 - z0) * random()] as const,
+      lean: [(random() - 0.5) * 0.12, 1, (random() - 0.5) * 0.12] as Vec3,
+      out: 0.05 + random() ** 1.6 * 0.2,
+      // 初めの針は次々に、残りは、その後の2分ほどをかけて増える
+      birth: early ? pierce + (stab - pierce - 0.15) * (i / (needleCount * 0.6)) ** 0.62 : away + 3 + ((i - needleCount * 0.6) / (needleCount * 0.4)) * 120,
+    }
+  })
+  const [hanging, dropped] = [createNeedleMesh(material, needleCount + 1), createNeedleMesh(material, dropsAt.length)]
+  const holes = createPuncture(needleCount + 1)
+  const matrix = new Matrix4()
+  const object = new Group()
+  object.add(hanging, dropped, holes)
+  for (const mesh of [hanging, dropped, holes]) mesh.castShadow = false
+  return {
+    object,
+    update(age: number) {
+      const place = (i: number, x: number, z: number, tip: number, lean: Vec3, shown: boolean): void => {
+        setNeedle(hanging, i, { at: [x, shown ? tip : -30, z], lean, long: 1.6 }, needleThick)
+        const size = shown ? needleThick * 2.6 : 0
+        // 針は傾いているので、穴は天井の高さで合わせる
+        const up = (ceiling - tip) / lean[1]
+        holes.setMatrixAt(i, matrix.makeScale(size, 1, size).setPosition(x + lean[0] * up, ceiling - 0.002, z + lean[2] * up))
+      }
+      for (const [i, { at: [x, z], lean, out, birth }] of spots.entries()) place(i, x, z, ceiling - out * smooth(birth, birth + 0.07, age), lean, age > birth)
+      // 長い1本が、目の前で止まる。しばらくして、天井の中へ戻っていく
+      const reach = clamp01((age - stab) / 0.07) * (1 - smooth(away + 0.2, away + 1.6, age) * 0.86)
+      place(needleCount, stabAt[0], stabAt[1], ceiling - (ceiling - stabTo) * reach, [0.02, 1, -0.03], age > stab)
+      hanging.instanceMatrix.needsUpdate = true
+      holes.instanceMatrix.needsUpdate = true
+      const { count, since } = needleDrop(age)
+      for (const [i, [x, y, z]] of dropsAt.entries()) {
+        const fall = i === count - 1 ? Math.max(ceiling - y - 4.9 * since ** 2, 0) : 0
+        const quiver = i === count - 1 && fall === 0 ? 0.05 * Math.exp(-since * 2.4) * Math.sin(since * 60) : 0
+        setNeedle(dropped, i, { at: [x, i < count ? y - 0.02 + fall : -30, z], lean: [0.08 * Math.sin(i * 2.3) + quiver, 1, 0.08 * Math.cos(i * 1.7)], long: 0.3 }, needleThick)
+      }
+      dropped.instanceMatrix.needsUpdate = true
+    },
+  }
+}
+
 /** at の時刻ごとに1段ずつ広がる、ひびの進み（0〜1） */
 function crackLevel(at: readonly number[], t: number): number {
   return at.reduce((sum, start) => sum + smooth(start, start + 0.09, t), 0) / at.length
@@ -563,6 +653,9 @@ export function createHaunting(
   })
   const ownCurtain = createOwnCurtain(surfaces)
   scene.add(intercom.object, ownCurtain.mesh)
+  const ownCrack = createOwnCrack()
+  const ceilingNeedles = createCeilingNeedles()
+  scene.add(ownCrack.object, ceilingNeedles.object)
   // 玄関から入ってくる男。外部モデルが無いときは、窓の侵入者が代わりに入ってくる
   const doorIntruder = createDoorIntruder()
   // 画面を覆うほど迫るため、背後の部屋を計算せずに済むよう先に描く
@@ -924,6 +1017,13 @@ export function createHaunting(
           glare.position.set(WINDOW.x - 0.42, 1.35, ROOM.backZ + 0.42)
         }
       }
+      const { airCrack: cracked, needleCeiling: pierced } = atmosphere
+      // 目の前を覆う結末の間は、空中に残さない
+      ownCrack.object.visible = cracked !== null && atmosphere.crash === null && atmosphere.staged === null
+      if (cracked !== null) ownCrack.update(cracked, elapsedSeconds, Math.min(atmosphere.ambient, 1))
+      // 天井から何かが下りてくる結末と、壁の幻覚では、そちらを見せる
+      ceilingNeedles.object.visible = pierced !== null && atmosphere.crash === null && atmosphere.staged === null
+      if (pierced !== null) ceilingNeedles.update(pierced)
       if (ringing === null) intercom.set({ lit: 0, near: null, mouth: 0, eyes: 0, noise: 0, seconds: 0 })
       else {
         const { lit, steps, open, away } = TIMELINE.intercom

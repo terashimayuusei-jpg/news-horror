@@ -263,6 +263,8 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     { of: 'speakerDrum', yaw: ESCALATION.drumView.yaw, pitch: ESCALATION.drumView.pitch, scene: { speakerDrum: TIMELINE.speakerDrum.stare } },
     { of: 'intercom', yaw: ESCALATION.intercomView.yaw, pitch: ESCALATION.intercomView.pitch, scene: { doorLight: 0.35, intercom: TIMELINE.intercom.away } },
     { of: 'curtain', yaw: ESCALATION.windowView.yaw, scene: { curtain: TIMELINE.curtain.away } },
+    { of: 'airCrack', yaw: ESCALATION.crackView.yaw, pitch: ESCALATION.crackView.pitch, scene: { airCrack: TIMELINE.airCrack.eye + 0.3 } },
+    { of: 'needleCeiling', yaw: 0, pitch: ESCALATION.needleView, scene: { needleCeiling: TIMELINE.needleCeiling.stab + 0.3 } },
     { of: 'windowIntruder', yaw: ESCALATION.windowView.yaw, scene: { breakIn: TIMELINE.windowIntruder.bangs[1] + 0.1 } },
     { of: 'windowIntruder', yaw: 0, scene: { breakIn: TIMELINE.windowIntruder.aware } },
     { of: 'windowPeeper', yaw: ESCALATION.windowView.yaw, scene: { peeper: TIMELINE.windowPeeper.press } },
