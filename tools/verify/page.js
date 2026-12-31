@@ -30,7 +30,7 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
     game.sitDown?.()
   }
   /** 眺めと重さの確認で、帰り道に映す跡 */
-  let traces = { waders: 0, devoured: 0 }
+  let traces = {}
   // ---- 決めた場面を1枚ずつ描く ----
   const newsSlot = (content, anomaly = null, presented = false) => ({ kind: 'news', content, presented, seconds: 60, pageSeconds: PAGE_SECONDS, anomalies: anomaly ? [anomaly] : [] })
   const viewOf = (slot, seconds, anomaly = null, effect = 0, change = {}, page = 0) => ({

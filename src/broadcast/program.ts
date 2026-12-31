@@ -67,6 +67,8 @@ export interface BroadcastProgram {
   library: SurfaceLibrary
   /** 夜の中継の映り込み。帰り道でも使う。セットを作った後にだけ取れる */
   environment(): Texture
+  /** ANM-67 の写真。放送の準備が済むまでは null */
+  humanPhoto(): HTMLCanvasElement | null
   /** 中継レンズの手形。自室の TV 画面にも同じものが残る */
   handprint: Texture
   /** TV 画面に貼る完成映像。左上が原点（V が下向き）。 */
@@ -787,6 +789,7 @@ export function createBroadcastProgram(
     ui,
     library,
     environment: () => onSet().environment,
+    humanPhoto: () => ui.photos?.human ?? null,
     handprint,
     texture: output.texture,
     build,

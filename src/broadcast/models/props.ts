@@ -483,7 +483,7 @@ export interface CurveMirror extends PropModel {
 }
 
 /** カーブミラー。鏡は +Z を向き、原点は足元。後ろの道は、town が住宅街の路地、mountain が夕方の山道。ANM-35 では、誰もいない山道に立つ人が映り、近づいてくる。 */
-export function createCurveMirror(library: SurfaceLibrary, behind: 'town' | 'mountain'): CurveMirror {
+export function createCurveMirror(library: SurfaceLibrary, behind: 'town' | 'mountain', haunted = behind === 'mountain'): CurveMirror {
   const object = new Group()
   const target = new Group()
   target.position.y = 2.75
@@ -600,7 +600,7 @@ export function createCurveMirror(library: SurfaceLibrary, behind: 'town' | 'mou
   const mirror = glow(0xffffff, mountain ? 0.62 : 0.75, reflection)
   mirror.roughness = mountain ? 1 : 0.5
   const [present, near] = [uniform(0), uniform(0)]
-  if (mountain) {
+  if (haunted) {
     // 道の奥から、足元を道に付けたまま大きくなる
     const figure = createPicture(768, 768, 17, paintStranger)
     const size = mix(float(0.15), float(1.5), near)
@@ -612,7 +612,7 @@ export function createCurveMirror(library: SurfaceLibrary, behind: 'town' | 'mou
     // 遠いうちは、夕もやに霞む
     const shade = mix(seen.rgb, color(0x3a4450), near.oneMinus().mul(0.45))
     mirror.colorNode = mix(back.rgb, shade, level).mul(0.05)
-    mirror.emissiveNode = mix(back.rgb, shade, level).mul(0.62)
+    mirror.emissiveNode = mix(back.rgb, shade, level).mul(mountain ? 0.62 : 0.75)
   }
   addMesh(target, new CircleGeometry(0.46, 48), mirror, [0, 0, 0.05])
   const orange = library.material('paintedMetal', 0xe06a18)

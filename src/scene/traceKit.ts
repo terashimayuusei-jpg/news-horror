@@ -1,0 +1,105 @@
+import { Group, type Object3D, type Scene } from 'three/webgpu'
+import { markDynamic, mergeStatic, type SurfaceLibrary, type Vec3 } from '../broadcast/kit.ts'
+import type { CurveMirror, PropModel } from '../broadcast/models/props.ts'
+import type { SoakedKit } from '../broadcast/models/soakedFigures.ts'
+
+/** 跡が立てる音の種類 */
+export type TraceSound = 'wetStep' | 'chew' | 'step' | 'breath' | 'roll' | 'creak' | 'drip' | 'swing'
+
+/** 跡が立てる音。pan は左右（-1〜1）、level は大きさ（0〜1） */
+export interface TraceCue {
+  kind: TraceSound
+  pan: number
+  level: number
+}
+
+/** 準備で写しておく地点 */
+export interface TraceStop {
+  x: number
+  z: number
+  yaw: number
+}
+
+/** 跡を入れる区画と、普段の物を欠けさせる口 */
+export interface TraceHost {
+  library: SurfaceLibrary
+  scene: Scene
+  town: Readonly<Record<'west' | 'north' | 'arcade' | 'branch' | 'laneNorth' | 'laneSouth' | 'deadEnd' | 'rear', Group>>
+  /** もとから道にある、放送と同じ物 */
+  post: PropModel
+  nobori: readonly PropModel[]
+  mirror: CurveMirror
+  soaked(): SoakedKit
+  /** ANM-67 の写真。番組の準備が済む前は、まだない */
+  humanPhoto(): HTMLCanvasElement | null
+  /** その家だけを欠いた並びに替える。初めて呼ばれたときに作る */
+  clear(house: 'lane' | 'beside', gone: boolean): void
+}
+
+/** 1枚分の、歩いている人から見た様子 */
+export interface TraceView {
+  x: number
+  z: number
+  yaw: number
+  /** 歩いた長さ（m） */
+  distance: number
+  delta: number
+  /** この道を歩き始めてからの秒数 */
+  clock: number
+  away(px: number, pz: number): number
+  /** 正面から右回りの角度。右が正 */
+  bearing(px: number, pz: number): number
+  /** 体の幅の分も、画面の外に出ているか */
+  hidden(px: number, pz: number): boolean
+  /** そこから音を立てる */
+  cue(kind: TraceSound, px: number, pz: number, level: number): void
+  /** 物が動いたので、影を描き直す */
+  moved(): void
+}
+
+/** 見逃した異変1つが残す跡。stage は見逃してから眠った回数（1か2）で、進むほど灯荘に近づく */
+export interface Trace {
+  /** 要る物を作る。準備で写しておく地点を返す。もう作ってあれば空 */
+  build(stage: number): readonly TraceStop[]
+  /** その段階の、初めの姿にする。0 は、跡のない普段の姿 */
+  show(stage: number): void
+  update?(view: TraceView, stage: number): void
+  /** 帰り道に1つだけある点の灯を借りるなら、その位置と明るさ */
+  bulb?(x: number, stage: number): { at: Vec3; intensity: number } | null
+  /** そこには、人や物が立っているか */
+  blocks?(x: number, z: number, stage: number): boolean
+}
+
+export const turnBetween = (from: number, to: number): number => Math.atan2(Math.sin(to - from), Math.cos(to - from))
+
+/** 段階ごとの物。parent の区画へ入れる */
+interface Setting {
+  parts: readonly { parent: Object3D; object: Object3D }[]
+  stops: readonly TraceStop[]
+}
+
+/** 物を作って出し入れするだけの跡。made は、段階 stage で足す物。keep なら、前の段階の物も残したまま足す */
+export function createFixture(made: (stage: number) => Setting, { keep = false, ...rest }: Omit<Partial<Trace>, 'build'> & { keep?: boolean } = {}): Trace {
+  const built = new Map<number, readonly Object3D[]>()
+  return {
+    ...rest,
+    build(stage) {
+      const stops: TraceStop[] = []
+      for (const at of keep ? [1, 2].slice(0, stage) : [stage]) {
+        if (built.has(at)) continue
+        const { parts, stops: added } = made(at)
+        for (const { parent, object } of parts) {
+          if (object instanceof Group) mergeStatic(object)
+          parent.add(markDynamic(object))
+        }
+        built.set(at, parts.map(({ object }) => object))
+        stops.push(...added)
+      }
+      return stops
+    },
+    show(stage) {
+      for (const [at, objects] of built) for (const object of objects) object.visible = stage > 0 && (keep ? at <= stage : at === stage)
+      rest.show?.(stage)
+    },
+  }
+}

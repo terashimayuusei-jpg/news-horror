@@ -815,18 +815,24 @@ export interface Atmosphere {
   blackout: number
 }
 
-/** 見逃した異変が、帰り道に残す跡。値は、見逃してから眠った回数で、進むほど自宅に近づく。0 はまだ無い */
-export interface Traces {
-  /** ANM-50: 川から上がった、濡れた人の列 */
-  waders: number
-  /** ANM-93: 食い荒らされた近所の家 */
-  devoured: number
-}
+/** 帰り道に跡を残す異変。一度に残る数は限られるので、自宅へ近づいてくるものから先に並べる */
+export const TRACED = [
+  'ANM-50', 'ANM-93',
+  'ANM-11', 'ANM-18', 'ANM-25', 'ANM-31', 'ANM-33', 'ANM-35', 'ANM-37', 'ANM-39', 'ANM-60', 'ANM-61', 'ANM-62', 'ANM-67', 'ANM-75', 'ANM-99',
+] as const
+export type TraceId = (typeof TRACED)[number]
+
+/** 見逃した異変が、帰り道に残す跡。値は、見逃してから眠った回数で、進むほど自宅に近づく。書いていないものは、まだ無い */
+export type Traces = Readonly<Partial<Record<TraceId, number>>>
 
 /** 指定した日（0 から）の帰り道に残る跡。一日目は、必ず何もない */
 export function tracesOn(day: number, misses: readonly Miss[]): Traces {
-  const nights = (id: string): number => Math.max(0, ...misses.filter((miss) => miss.id === id).map((miss) => day - miss.day))
-  return { waders: nights('ANM-50'), devoured: nights('ANM-93') }
+  const traces: Partial<Record<TraceId, number>> = {}
+  for (const id of TRACED) {
+    const nights = Math.max(0, ...misses.filter((miss) => miss.id === id).map((miss) => day - miss.day))
+    if (nights > 0) traces[id] = nights
+  }
+  return traces
 }
 
 /** 次に歩く帰り道に残る跡。放送が終わったら翌日の、ゲームオーバーならその日の最初の道になる */

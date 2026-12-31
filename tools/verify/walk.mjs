@@ -1,7 +1,7 @@
 // 帰り道を、コンビニの前から自室まで実際に歩き、途中の写真を撮る（約1分）。使い方:
 //   node tools/verify/walk.mjs <写真を置くフォルダ> [look|draw|retry|room|wreck|traces1|traces2]
 // look を付けると歩かず、決めた所からの眺めだけを撮る。draw は、地点ごとの1枚の重さを測る。retry は、ゲームオーバーの後に、その日のコンビニの前から始まるかを確かめる。room は、帰り道を飛ばして、部屋に入ってから放送までを確かめる。wreck は、物が飛び散った後の部屋に帰ったとき。
-// traces1 と traces2 は、跡の残る異変（TRACED）を見逃してから、一夜・二夜明けた帰り道を歩く。look と draw では、環境変数 TRACES に '{"waders":1,"devoured":1}' のように書くと、跡のある道になる。
+// traces1 と traces2 は、跡の残る異変（環境変数 IDS。書かなければ ANM-50 と 93）を見逃してから、一夜・二夜明けた帰り道を歩く。look と draw では、環境変数 TRACES に '{"ANM-50":1,"ANM-93":1}' のように書くと、跡のある道になる。
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { openGame } from './game.mjs'
@@ -13,8 +13,8 @@ if (!out) {
 }
 mkdirSync(out, { recursive: true })
 
-/** 帰り道に跡が残る異変 */
-const TRACED = ['ANM-50', 'ANM-93']
+/** 見逃したことにする異変。環境変数 IDS に 'ANM-33,ANM-60' のように書くと、選べる */
+const TRACED = (process.env.IDS ?? 'ANM-50,ANM-93').split(',')
 // 眺めと重さだけなら、番組の準備を待たない
 const game = await openGame(undefined, mode === 'look' || mode === 'draw' ? '?way' : '')
 let failed = false

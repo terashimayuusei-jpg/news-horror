@@ -277,7 +277,7 @@ export function createCapybaras(library: SurfaceLibrary, count: number, furry = 
 }
 
 /** 白い菊の花。花びらを3段に重ねる。中心が原点で、+Y を向いて開く。 */
-function createChrysanthemum(seed: number): BufferGeometry {
+export function createChrysanthemum(seed: number): BufferGeometry {
   const random = createRandom(seed)
   const blades = new Blades()
   for (const [petals, reach, lift] of [[21, 0.05, 0.006], [18, 0.041, 0.018], [14, 0.029, 0.03]] as const) {

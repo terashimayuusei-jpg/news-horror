@@ -1,7 +1,7 @@
 import { MeshStandardNodeMaterial, type Object3D, PlaneGeometry } from 'three/webgpu'
 import { place } from '../fieldKit.ts'
 import { addCable, addMesh, type SurfaceLibrary, type Vec3, worldBox } from '../kit.ts'
-import { createBicycle, createCurveMirror, createGarbageSpot, createJizoShrine, createNoticeStand, createPlanter, createStopSign } from './props.ts'
+import { createBicycle, createCurveMirror, createGarbageSpot, createJizoShrine, createNoticeStand, createPlanter, createStopSign, type CurveMirror } from './props.ts'
 import { addPowerLines, createBlockWall, createHouse, createUtilityPole, createVendingMachine } from './street.ts'
 
 /**
@@ -57,13 +57,15 @@ export function addLane(parent: Object3D, library: SurfaceLibrary): void {
   parent.add(machine)
 }
 
-/** 道端の小物。動く部品のある物は signs、まとめて描ける物は clutter へ入れる。 */
-export function addRoadside(signs: Object3D, clutter: Object3D, library: SurfaceLibrary): void {
+/** 道端の小物。動く部品のある物は signs、まとめて描ける物は clutter へ入れる。haunted なら、鏡の中にだけ人が映せる（ANM-35 の跡）。 */
+export function addRoadside(signs: Object3D, clutter: Object3D, library: SurfaceLibrary, haunted = false): { mirror: CurveMirror } {
+  const mirror = createCurveMirror(library, 'town', haunted)
   place(signs, createStopSign(library).object, [-2.85, 0, -6.3], 0.25)
-  place(signs, createCurveMirror(library, 'town').object, [2.7, 0, -12.5], -0.1)
+  place(signs, mirror.object, [2.7, 0, -12.5], -0.1)
   place(signs, createJizoShrine(library), [-3.05, 0, -9], 0.5)
   place(clutter, createNoticeStand(library), [-3.2, 0, -12.4], 0.6)
   place(clutter, createBicycle(library, 0x8a2f2f), [3.25, 0, -7.6], 0.12)
   place(clutter, createGarbageSpot(library), [3.2, 0, -14.6])
   for (const [x, z, h] of [[-3.45, -7.3, 0.7], [-3.45, -7.8, 0.5], [3.3, -11.2, 0.8]] as const) place(clutter, createPlanter(library, h), [x, 0, z])
+  return { mirror }
 }

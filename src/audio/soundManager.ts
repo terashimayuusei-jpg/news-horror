@@ -8,7 +8,7 @@ import type { SceneId } from '../broadcast/newsFeed.ts'
 import { cardLevel, type InterludeKind } from '../broadcast/titleCards.ts'
 import { audioMeter, type BroadcastFrame, intrusionLevel, isVoiceReplaced, KNOCK_TIMES, speechLevel, type TvEffect, whisperLevel } from '../broadcast/tvCanvas.ts'
 import type { GameEvent, GameState } from '../core/gameState.ts'
-import type { TraceCue } from '../scene/wayTraces.ts'
+import type { TraceCue } from '../scene/traceKit.ts'
 import type { Footing } from '../scene/wayHome.ts'
 
 /** 音量の調整値。0 でそれぞれ無音。 */
@@ -3079,7 +3079,15 @@ export function createSoundManager(): SoundManager {
       if (kind === 'wetStep') {
         wetStep(graph, SOUND.waders * 2 * level, seed, 0, pan)
         dripOnFloor(graph, SOUND.drip * 0.3 * level, seed, 0.4)
-      } else for (let i = 0; i < 2; i++) crunch(graph, { gain: SOUND.gnaw * 2.6 * level, pitch: 76 + seed * 0.2, delay: i * 0.75, pan })
+      } else if (kind === 'chew') for (let i = 0; i < 2; i++) crunch(graph, { gain: SOUND.gnaw * 2.6 * level, pitch: 76 + seed * 0.2, delay: i * 0.75, pan })
+      else if (kind === 'step') hardStep(graph, { gain: SOUND.footstep * 0.9 * level, pitch: 150 + seed, pan })
+      else if (kind === 'breath') breatheBehind(graph, SOUND.breath * 0.7 * level)
+      else if (kind === 'roll') {
+        wetStep(graph, SOUND.footstep * 0.7 * level, seed, 0, pan)
+        rollBall(graph, { gain: SOUND.eyeball * 1.3 * level, pitch: 210, delay: 0.24, pan })
+      } else if (kind === 'creak') creakDoor(graph, { gain: 0.42 * level, pitch: 150 + seed, pan }, 0.9)
+      else if (kind === 'drip') dripOnFloor(graph, SOUND.drip * 0.9 * level, seed)
+      else creakDoor(graph, { gain: 0.3 * level, pitch: 420 + seed * 0.6, pan }, 0.34)
     },
     dispose() {
       removeUnlock()

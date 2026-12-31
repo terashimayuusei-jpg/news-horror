@@ -1,4 +1,4 @@
-import { DoubleSide, InstancedMesh, MeshLambertMaterial, Object3D, PlaneGeometry } from 'three/webgpu'
+import { DoubleSide, InstancedMesh, MeshLambertMaterial, Object3D, PlaneGeometry, type Texture } from 'three/webgpu'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { cardAt, ESCALATION } from '../anomaly/escalation.ts'
 import { clamp01, smooth, type Vec3 } from '../broadcast/kit.ts'
@@ -19,7 +19,7 @@ function writeDown(ctx: CanvasRenderingContext2D, text: string, x: number, y: nu
   }
 }
 
-/** 左が宛名の面、右が裏の文面 */
+/** この部屋宛てのはがき。左が宛名の面、右が裏の文面 */
 const createOwnCard = () => createPicture(800, 592, 991, (ctx, w, h, random) => {
   ctx.fillStyle = '#b4ae9e'
   ctx.fillRect(0, 0, w, h)
@@ -53,6 +53,10 @@ const createOwnCard = () => createPicture(800, 592, 991, (ctx, w, h, random) => 
   writeDown(ctx, 'むかっています', 500, 110, 60)
 })
 
+let ownCard: Texture | null = null
+/** 自室と帰り道で、同じ1枚を使う */
+export const ownCardPicture = (): Texture => (ownCard ??= createOwnCard())
+
 /** ANM-99: 郵便受けから差し込まれ、床に積もり続ける、この部屋宛てのはがき。tidy は、机が元の場所にあるか */
 export function createPostcards(): { mesh: InstancedMesh; update(age: number, tidy: boolean): void } {
   const count = ESCALATION.cardMax
@@ -63,7 +67,7 @@ export function createPostcards(): { mesh: InstancedMesh; update(age: number, ti
     for (let i = 0; i < uv.count; i++) uv.setX(i, (column + uv.getX(i)) / 2)
     return column === 0 ? face.translate(0, 0, 0.0002) : face.rotateY(Math.PI).translate(0, 0, -0.0002)
   })
-  const mesh = new InstancedMesh(mergeGeometries(sides.map((side) => side.rotateX(-Math.PI / 2))), new MeshLambertMaterial({ map: createOwnCard(), side: DoubleSide }), count)
+  const mesh = new InstancedMesh(mergeGeometries(sides.map((side) => side.rotateX(-Math.PI / 2))), new MeshLambertMaterial({ map: ownCardPicture(), side: DoubleSide }), count)
   mesh.frustumCulled = false
   mesh.castShadow = false
   mesh.raycast = () => {}

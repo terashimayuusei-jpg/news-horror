@@ -37,7 +37,8 @@ import { createTownHouse, HOUSES } from './townHouses.ts'
 import { buildRow, createTownKit } from './townKit.ts'
 import { createTownShop, SHOP_ROWS, type ShopLook } from './townShops.ts'
 import { createSkyline } from './townSkyline.ts'
-import { createWayTraces, type TraceCue, type TraceHost, type WayTraces } from './wayTraces.ts'
+import type { TraceCue, TraceHost } from './traceKit.ts'
+import { createWayTraces, type WayTraces } from './wayTraces.ts'
 import { createPoolPicture, createStreetWorks, LAMP_HEIGHT, type Pole } from './townStreet.ts'
 
 /**
@@ -325,7 +326,7 @@ function buildFlats(library: SurfaceLibrary, { deadEnd, rear }: Town): void {
   place(rear, createBareTree(library, 5, 5.4), [71.2, 0, 46.2])
 }
 
-export function createWayHome(library: SurfaceLibrary, environment: Texture, soakedKit: () => SoakedKit): WayHome {
+export function createWayHome(library: SurfaceLibrary, environment: Texture, soakedKit: () => SoakedKit, humanPhoto: () => HTMLCanvasElement | null): WayHome {
   const scene = baseScene(0x0c0f16, 0.019)
   scene.environment = environment
   scene.environmentIntensity = 0.5
@@ -364,10 +365,15 @@ export function createWayHome(library: SurfaceLibrary, environment: Texture, soa
   place(town.west, createBicycle(library, 0x2f5a8a), [-24.4, 0.12, 4.0], Math.PI / 2 - 0.08)
   place(town.west, createVendingMachine(library, 0xb8bcc0, 8), [-37.4, 0.06, 4.6], Math.PI)
   const arcade = town.arcade
-  place(arcade, createPostBox(library).object, [-3.75, 0.12, 6.6], 0.9)
+  const post = createPostBox(library)
+  place(arcade, post.object, [-3.75, 0.12, 6.6], 0.9)
   const clock = createStreetClock(library)
   place(arcade, clock.object, [3.45, 0.06, 17.2], Math.PI + 0.25)
-  for (const z of [20.2, 22, 23.8]) place(arcade, createNobori(library, '大売出').object, [-3.55, 0.06, z], Math.PI - 0.35)
+  const nobori = [20.2, 22, 23.8].map((z) => {
+    const flag = createNobori(library, '大売出')
+    place(arcade, flag.object, [-3.55, 0.06, z], Math.PI - 0.35)
+    return flag
+  })
   place(arcade, createBicycle(library, 0x4a5a52), [3.6, 0.12, 12.4], 0.2)
   for (const [x, z, h] of [[-3.8, 10.8, 0.8], [3.8, 11, 0.62], [3.8, 24.4, 0.7], [-3.8, 31, 0.75], [-3.8, 43.8, 0.7]] as const) place(arcade, createPlanter(library, h), [x, 0.12, z])
   place(town.branch, createVendingMachine(library, 0xa8202a, 21), [17.3, 0.12, branch - 4.15], 0)
@@ -375,7 +381,7 @@ export function createWayHome(library: SurfaceLibrary, environment: Texture, soa
   for (const [x, z, h] of [[24.2, branch - 3.9, 0.7], [18, branch + 3.9, 0.8]] as const) place(town.branch, createPlanter(library, h), [x, 0.12, z])
   // 放送の住宅街と同じ小物を、同じ並びで置く。異変の跡が、同じ場所に残るようにするため
   const [signs, clutter] = [new Group(), new Group()]
-  addRoadside(signs, clutter, library)
+  const { mirror } = addRoadside(signs, clutter, library, true)
   for (const group of [signs, clutter]) place(town.laneSouth, group, [lane, 0, ROUTE.roadside], Math.PI)
   place(town.laneSouth, createVendingMachine(library, 0xa8202a, 21), [lane - 3.25, 0.05, ROUTE.roadside + 9.6], Math.PI / 2)
   place(town.laneSouth, createBlockWall(library, 8.6, 1.5), [lane + 3.85, 0, 55.2])
@@ -504,7 +510,7 @@ export function createWayHome(library: SurfaceLibrary, environment: Texture, soa
       .slice(0, ROUTE.lights)
       .map(({ index }) => index)
 
-  const traced = createWayTraces(library, soakedKit, { arcade: town.arcade, laneSouth: town.laneSouth, deadEnd: town.deadEnd, clear })
+  const traced = createWayTraces({ library, scene, town, post, nobori, mirror, soaked: soakedKit, humanPhoto, clear })
 
   let settled = false
   let clockAt = -Infinity

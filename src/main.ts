@@ -449,7 +449,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
 
   /** 帰り道を作り、道の途中の何か所かから写して、歩いている間に止まらないようにする。 */
   const prepareWalk = async (): Promise<void> => {
-    const way = createWayHome(program.library, program.environment(), kitOfSoaked)
+    const way = createWayHome(program.library, program.environment(), kitOfSoaked, () => program.humanPhoto())
     wayHome = way
     way.resize(camera.aspect)
     await visitWay(way, way.stops, tracesOn(0, []))
