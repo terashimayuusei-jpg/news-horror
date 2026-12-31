@@ -1,13 +1,14 @@
-import { type BufferGeometry, ConeGeometry, CylinderGeometry, Group, MeshStandardNodeMaterial, SphereGeometry, type Texture } from 'three/webgpu'
-import { materialEmissive, mix, normalView, smoothstep } from 'three/tsl'
+import { type BufferGeometry, ConeGeometry, CylinderGeometry, Group, MeshStandardNodeMaterial, NoColorSpace, SphereGeometry, type Texture } from 'three/webgpu'
+import { castFigure, type RaisedHand } from './castShadow.ts'
+import { float, materialEmissive, mix, normalView, positionLocal, smoothstep, texture, uniform, vec2 } from 'three/tsl'
 import { pipe, roundedBox, turned } from '../../scene/shapes.ts'
-import { addMesh, glow, markDynamic, mergeStatic, sampleRings, type SurfaceLibrary, type Vec3, worldBox } from '../kit.ts'
+import { addMesh, glow, markDynamic, mergeStatic, sampleRings, smooth, type SurfaceLibrary, type Vec3, worldBox } from '../kit.ts'
 import { createPicture, createRandom, type Ctx } from '../textures.ts'
 import { brush } from './props.ts'
 import { addRod } from './street.ts'
 
-/** 熱気球の寸法（m）。mouth は袋の口の高さ、top は頂の高さ、radius はいちばん太い所の半径 */
-export const BALLOON = { mouth: 3.4, top: 19, radius: 7.4 } as const
+/** 熱気球の寸法（m）。mouth は袋の口の高さ、top は頂の高さ、radius はいちばん太い所の半径、crowd は ANM-100 の人影の足元の高さ */
+export const BALLOON = { mouth: 3.4, top: 19, radius: 7.4, crowd: 7.9 } as const
 
 /** 袋の輪郭（半径, 高さ）。下が絞られた、しずくを逆さにした形 */
 const OUTLINE: readonly (readonly [number, number])[] = [[0.95, 3.4], [2.1, 4.7], [3.9, 6.9], [5.7, 9.2], [7, 11.6], [7.4, 13.6], [6.9, 15.7], [5.3, 17.5], [2.9, 18.6], [0.02, 19]]
@@ -155,6 +156,8 @@ export interface HotAirBalloon {
   setCorrupted(corrupted: boolean): void
   /** バーナーの炎の強さ（0〜1）。袋も、内側から照らされる */
   setFlame(level: number): void
+  /** ANM-100: 炎で布に透ける、中の人影の数（端数は、現れかけの濃さ）。haunted で作った気球だけ */
+  setCrowd(count: number): void
 }
 
 export interface BalloonLook {
@@ -162,7 +165,44 @@ export interface BalloonLook {
   band: string | null
   /** 顔を描くか */
   smile?: boolean
+  /** ANM-100 で、中の人影が透ける1機か */
+  haunted?: boolean
   basket: number
+}
+
+/** 人影の立つ所（正面から見た横の位置）と高さ（m）。現れる順 */
+const CROWD: readonly { at: number; tall: number; lean: number; raised: RaisedHand }[] = [
+  { at: 1.5, tall: 5.6, lean: 0.03, raised: 'none' },
+  { at: -1.9, tall: 5.1, lean: -0.05, raised: 'right' },
+  { at: 3.7, tall: 4.9, lean: 0.05, raised: 'none' },
+  { at: -0.2, tall: 6, lean: 0, raised: 'left' },
+  { at: -3.8, tall: 5, lean: -0.02, raised: 'both' },
+]
+
+/** 布に落ちた人影の絵。赤が濃さ、緑が現れる順番。炎が足元の下にあるので、影は大きく、縁がにじむ */
+function createCrowdPicture(): Texture {
+  const picture = createPicture(1024, 768, 356, (ctx, w, h) => {
+    ctx.fillStyle = '#000000'
+    ctx.fillRect(0, 0, w, h)
+    const scale = w / 12
+    CROWD.forEach(({ at, tall, lean, raised }, i) => {
+      ctx.save()
+      ctx.translate(w / 2 + at * scale, h * 0.97)
+      ctx.scale((tall / 5) * scale, (-tall / 5) * scale)
+      ctx.rotate(lean)
+      const tone = `rgb(255, ${Math.round(((i + 0.5) / CROWD.length) * 255)}, 0)`
+      ctx.fillStyle = tone
+      ctx.strokeStyle = tone
+      ctx.globalCompositeOperation = 'lighten'
+      ctx.filter = 'blur(7px)'
+      // 手を上げて、内側から布に触れている者が混ざる
+      castFigure(ctx, raised)
+      ctx.restore()
+    })
+  })
+  // 順番の値がずれないよう、色として読み替えない
+  picture.colorSpace = NoColorSpace
+  return picture
 }
 
 /** 袋の布。内側の炎に照らされて光り、縁へ向かって暗くなる。 */
@@ -174,7 +214,7 @@ function clothMaterial(map: Texture): MeshStandardNodeMaterial {
 }
 
 /** 地上につないだ熱気球。正面は +Z、原点は籠の底の中央。 */
-export function createHotAirBalloon(library: SurfaceLibrary, { tones, band, smile = false, basket }: BalloonLook, detail = 3): HotAirBalloon {
+export function createHotAirBalloon(library: SurfaceLibrary, { tones, band, smile = false, haunted = false, basket }: BalloonLook, detail = 3): HotAirBalloon {
   const object = markDynamic(new Group())
   const target = new Group()
   const [wide, tall] = smile ? [2048, 1024] : [512, 256]
@@ -185,6 +225,14 @@ export function createHotAirBalloon(library: SurfaceLibrary, { tones, band, smil
     }))
   const shape = createEnvelope(detail)
   const skins = smile ? [paint(false), paint(true)] : [paint(false)]
+  // 中の人影は、布を透かした光を遮る。立つ所は、袋の太くなる手前の高さ
+  const [crowd, burning] = [uniform(0), uniform(0)]
+  if (haunted) {
+    const cast = texture(createCrowdPicture(), vec2(positionLocal.x.div(12).add(0.5), positionLocal.y.sub(BALLOON.crowd).div(9).add(0.03)))
+    const shown = smoothstep(0, 0.12, crowd.div(CROWD.length).sub(cast.g).add(0.1))
+    const inside = smoothstep(0, 0.4, positionLocal.z).mul(smoothstep(0, 0.2, positionLocal.y.sub(BALLOON.crowd))).mul(smoothstep(9, 8.8, positionLocal.y.sub(BALLOON.crowd)))
+    for (const skin of skins) skin.emissiveNode = materialEmissive.mul(mix(0.26, 1.02, smoothstep(0.04, 0.95, normalView.z))).mul(float(1).sub(cast.r.mul(shown).mul(inside).mul(burning).mul(0.62)))
+  }
   const envelopes = skins.map((skin, i) => {
     const mesh = addMesh(target, i ? shape.clone() : shape, skin)
     mesh.castShadow = false
@@ -247,6 +295,11 @@ export function createHotAirBalloon(library: SurfaceLibrary, { tones, band, smil
     setFlame(level) {
       for (const [i, flame] of flames.entries()) flame.scale.set(0.5 + level * 0.6, Math.max(level, 0.02) * (1 + 0.12 * Math.sin(level * 60 + i)), 0.5 + level * 0.6)
       for (const skin of skins) skin.emissiveIntensity = 0.24 + level * 0.62
+      // 炎が弱い間は、影も薄れて見えない
+      burning.value = smooth(0.45, 0.95, level)
+    },
+    setCrowd(count) {
+      crowd.value = count
     },
   }
 }

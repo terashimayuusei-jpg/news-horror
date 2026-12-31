@@ -1,6 +1,6 @@
 import { BoxGeometry, Color, FogExp2, Group, HemisphereLight, type Material, Mesh, MeshBasicNodeMaterial, MeshStandardMaterial, type Node, PlaneGeometry, PointLight, type Scene } from 'three/webgpu'
 import { atan, color, cos, float, floor as floorNode, fract, hash, max, mix, sin, smoothstep, step, texture, time as timeNode, uniform, uv, vec2, vec3 } from 'three/tsl'
-import { type Atmosphere, ESCALATION, stormGust, TIMELINE } from '../anomaly/escalation.ts'
+import { type Atmosphere, cardAt, cardCount, ESCALATION, stormGust, TIMELINE } from '../anomaly/escalation.ts'
 import { addMesh, markDynamic, mergeStatic, smooth, type Vec3 } from '../broadcast/kit.ts'
 import { createMoonPicture } from '../broadcast/models/moon.ts'
 import { bake } from '../core/profiler.ts'
@@ -70,6 +70,8 @@ const MOOD = {
   moonIntensity: 1.5,
   /** ANM-93 の後に、窓の外の街並みへ付く、食い千切られた跡。中心（ガラスの左下が原点）と半径（m） */
   bites: [[0.42, 0.172, 0.08], [0.255, 0.18, 0.062], [0.335, 0.098, 0.052]],
+  /** ANM-98 の結末で、水に沈んだ部屋の色 */
+  waterColor: 0x0a2b33,
   corridorColor: 0xa9c4d8,
   corridorIntensity: 5,
 } as const
@@ -87,6 +89,14 @@ function slotLift(t: number | null): number {
   const { clack, reach, away } = TIMELINE.slotArm
   const rattle = 0.4 * smooth(clack - 0.1, clack, t) * (1 - smooth(clack + 0.05, clack + 0.14, t))
   return Math.max(rattle, smooth(reach - 0.35, reach, t) * (1 - smooth(away + 0.35, away + 0.5, t)))
+}
+
+/** 郵便受けの蓋の開き（ANM-99）。はがきが差し込まれるたびに、押し上げられる。 */
+function cardLift(age: number | null): number {
+  if (age === null) return 0
+  const count = cardCount(age)
+  const since = count === 0 ? Infinity : age - cardAt(count - 1)
+  return 0.5 * smooth(0, 0.08, since) * (1 - smooth(0.3, 0.42, since))
 }
 
 export function createRoom(scene: Scene): Room {
@@ -275,6 +285,7 @@ export function createRoom(scene: Scene): Room {
   const ambientGround = new Color(MOOD.ambientGround)
   const background = new Color(MOOD.background)
   const erosionTint = new Color(MOOD.erosionTint)
+  const waterColor = new Color(MOOD.waterColor)
   const windowColor = new Color(MOOD.windowColor)
   const fireColor = new Color(MOOD.fireColor)
   const daylightColor = new Color(MOOD.daylightColor)
@@ -297,7 +308,7 @@ export function createRoom(scene: Scene): Room {
     update(atmosphere) {
       const { redness } = atmosphere
       fog.density = MOOD.fogDensity * atmosphere.fog
-      fog.color.copy(background).lerp(erosionTint, redness * 0.12)
+      fog.color.copy(background).lerp(erosionTint, redness * 0.12).lerp(waterColor, atmosphere.submerged)
       ambient.intensity = MOOD.ambientIntensity * atmosphere.ambient
       ambient.color.copy(ambientSky).lerp(erosionTint, redness)
       ambient.groundColor.copy(ambientGround).lerp(erosionTint, redness * 0.3)
@@ -344,7 +355,7 @@ export function createRoom(scene: Scene): Room {
         MOOD.daylightIntensity * atmosphere.daylight +
         MOOD.heatIntensity * atmosphere.heat +
         MOOD.flashIntensity * atmosphere.flash
-      door.setPose(atmosphere.door * 1.75 + atmosphere.doorShake * 0.012, atmosphere.knob, slotLift(atmosphere.slotArm))
+      door.setPose(atmosphere.door * 1.75 + atmosphere.doorShake * 0.012, atmosphere.knob, Math.max(slotLift(atmosphere.slotArm), cardLift(atmosphere.postcards)))
       corridorLight.intensity = MOOD.corridorIntensity * Math.abs(atmosphere.door)
     },
   }

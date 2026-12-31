@@ -117,6 +117,10 @@ export const TIMELINE = {
   clawWall: { look: 0.5, swipes: [0.75, 1.45, 2.05, 2.75], away: 3.9 },
   /** stormRoom: 突風が吹き込んで強まりきる時刻・TV に割り込む文の出る間・収まり始める時刻 */
   stormRoom: { rise: 1.1, show: 1.5, hide: 3.6, fall: 3.5 },
+  /** postcards: 初めの1枚が差し込まれる時刻・玄関へ振り向く間・床のはがきを見る時刻・続けて溢れ出す間 */
+  postcards: { first: 0.35, turn: 0.6, down: 1.25, burst: [2.5, 3.6], away: 4 },
+  /** wallShadows: 電気スタンドが瞬いて影が増える時刻・壁を見る間 */
+  wallShadows: { flickers: [0.55, 1.75, 2.8], look: 0.75, away: 3.9 },
   /** gnawed: 窓の外の街並みが齧られる時刻（被害が起きてからの秒数） */
   gnawed: [1.2, 34, 71],
   /** flyingTown: 初めの家が、窓の外へ現れる時刻 */
@@ -416,6 +420,22 @@ export const TIMELINE = {
     blackout: 10,
     end: 11.6,
   },
+  drowned: {
+    message: 0.7,
+    messageEnd: 3.8,
+    /** 床が濡れ、足元を見る。水かさが増えて、顔を上げる */
+    seep: 0.3,
+    look: 0.7,
+    rise: 2.6,
+    /** 電気スタンドが水に浸かって消える */
+    lampOut: 4.9,
+    /** 体が浮いて、天井との隙間へ運ばれていく */
+    float: 5.4,
+    /** 隙間がなくなる */
+    close: 9,
+    blackout: 14,
+    end: 15.6,
+  },
   airRaid: {
     message: 1,
     messageEnd: 4.2,
@@ -551,6 +571,16 @@ export const ESCALATION = {
   gustRoll: 0.012,
   gustEvery: 17,
   gustRemain: 0.5,
+  /** postcards の、床を見下ろす角度（ラジアン）・初めに溢れる枚数・その後に増える間隔（秒）と1度の枚数・全部の枚数 */
+  cardView: -0.74,
+  cardFirst: 15,
+  cardEvery: 9,
+  cardBatch: 3,
+  cardMax: 105,
+  /** wallShadows の壁を見る向き（ラジアン）と、その後、影が1人ずつ増える間隔（秒）・全部の人数 */
+  shadowView: { yaw: -1, pitch: 0.03 },
+  shadowEvery: 19,
+  shadowMax: 8,
   /** flyingTown で、近くを飛ぶ家が横切る間隔と、横切るのにかかる長さ（秒） */
   flightEvery: 21,
   flightSeconds: 5.5,
@@ -591,7 +621,7 @@ export const ESCALATION = {
   /** roomFire の煙の濃さ（霧の倍率に足す） */
   smoke: 3.2,
   /** ゆっくり暗転する結末。ほかは断ち切るように暗転する */
-  slowBlackouts: ['capybaraFlood', 'mistakes', 'erosion', 'roomFire', 'sealedFace', 'drainHair', 'flatline', 'skyEye', 'resuscitation', 'cupboard', 'airRaid'] as readonly Ending[],
+  slowBlackouts: ['drowned', 'capybaraFlood', 'mistakes', 'erosion', 'roomFire', 'sealedFace', 'drainHair', 'flatline', 'skyEye', 'resuscitation', 'cupboard', 'airRaid'] as readonly Ending[],
 } as const
 
 interface Aged<T> {
@@ -637,6 +667,9 @@ export function createTicker({ scars }: Damage): Ticker {
   const bulletins = scars.map(({ outcome }) => outcome.bulletin)
   return { items: items.flatMap((item) => [...bulletins, item]), alert: scars.length > 0 }
 }
+
+/** 天井の高さ（m）。scene/room.ts の ROOM.height と同じ */
+const ROOM_HEIGHT = 2.4
 
 /** 1フレーム分の部屋の様子。room / haunting / tv / hud はこの値を映すだけにする。 */
 export interface Atmosphere {
@@ -694,6 +727,9 @@ export interface Atmosphere {
   clawWall: number | null
   /** 部屋に突風が吹き始めてからの秒数。null は不在 */
   stormRoom: number | null
+  /** 郵便受けから、はがきが差し込まれ始めてからの秒数と、壁に影が増え始めてからの秒数。null は不在 */
+  postcards: number | null
+  wallShadows: number | null
   /** ベッドの布団が、下からの息で持ち上がる度合い */
   bedSwell: number
   /** 天井からの水滴と、床の水溜まりの広がり */
@@ -730,6 +766,8 @@ export interface Atmosphere {
   tvHidden: boolean
   /** 視界の傾き（ラジアン） */
   roll: number
+  /** 目の位置が、水の中にある度合い（0〜1）。部屋の霧が、水の色になる */
+  submerged: number
   /** 耳が塞がり、TV の音がこもる度合い（0〜1） */
   muffle: number
   /** 鳴り続ける音と残響が、一切聞こえないか。結末の効果音だけは残る */
@@ -811,6 +849,8 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
     needleCeiling: ageOf('needleCeiling'),
     clawWall: ageOf('clawWall'),
     stormRoom: ageOf('stormRoom'),
+    postcards: ageOf('postcards'),
+    wallShadows: ageOf('wallShadows'),
     bedSwell: underBed ? bedBreath(underBed.age) : 0,
     leak: hauntLevel('leak'),
     handprints: hauntLevel('handprints'),
@@ -830,6 +870,7 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
     fov: 1,
     tvHidden: false,
     roll: 0,
+    submerged: 0,
     muffle: 0,
     deafened: false,
     visitor: false,
@@ -1033,6 +1074,24 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
         a.view = { yaw: tense * ESCALATION.windowView.yaw * 0.4, pitch: tense * 0.05, freedom: 1 - tense, haste: 1.8 }
         if (t >= show && t < hide) a.interrupt = '台風の中心は　いま　この部屋です'
         a.interference = Math.max(a.interference, 0.5 * smooth(0.3, show, t) * (1 - smooth(hide, hide + 1, t)))
+      } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'postcards') {
+        // 蓋の音に振り向き、落ちた1枚の宛名を読もうと屈む。顔を上げる前に、次々と溢れてくる
+        const { turn, down, burst, away } = TIMELINE.postcards
+        const back = smooth(turn, turn + 0.6, t) * (1 - smooth(away, away + 0.6, t))
+        const low = smooth(down, down + 0.55, t) * (1 - smooth(burst[0] + 0.1, burst[0] + 0.5, t) * 0.62) * back
+        const { yaw, pitch } = ESCALATION.slotView
+        a.view = { yaw: back * yaw, pitch: back * pitch + low * (ESCALATION.cardView - pitch), freedom: 1 - back, haste: 2.4 }
+        a.eyeOffset = [low * 0.16, low * -0.5, back * 0.2 + low * 0.12]
+        a.fov = 1 - 0.16 * low
+        a.doorLight = back * 2.2
+      } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'wallShadows') {
+        // 影のほうへ向くと、瞬くたびに増えている
+        const { flickers, look, away } = TIMELINE.wallShadows
+        const watching = smooth(look, look + 0.6, t) * (1 - smooth(away, away + 0.7, t))
+        const recoil = smooth(flickers[2], flickers[2] + 0.2, t) * watching
+        const { yaw, pitch } = ESCALATION.shadowView
+        a.view = { yaw: watching * yaw, pitch: watching * pitch, freedom: 1 - watching, haste: 2 }
+        a.eyeOffset = [watching * -0.35 - recoil * 0.12, 0, watching * 0.1]
       } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'surroundHum') {
         // TV の電源が勝手に入り切りを繰り返す
         if (t > 0.3 && t < 3 && blink(time * 0.45, 9, 0.5) === 0) a.signal = 'off'
@@ -1063,7 +1122,49 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
     a.roll += (Math.sin(time * 5.3) + 0.4 * Math.sin(time * 13)) * level * gustRoll
     if (level > 0.3) a.lamp *= 0.3 + 0.7 * blink(time, 17, 0.68)
   }
+  // 瞬いた灯が戻ると、影が増えている
+  if (a.wallShadows !== null) {
+    const { since } = shadowCount(a.wallShadows)
+    if (since < 0.34) a.lamp *= since < 0.16 || (since > 0.22 && since < 0.29) ? 0.03 : 0.7
+  }
   return a
+}
+
+/** postcards で、i 枚目（0 から）が差し込まれる時刻。初めの1枚の後に一度途切れ、続けて溢れ、その後も数枚ずつ届く。 */
+export function cardAt(i: number): number {
+  const { first, burst: [from, to], away } = TIMELINE.postcards
+  const { cardFirst, cardEvery, cardBatch } = ESCALATION
+  if (i === 0) return first
+  if (i < cardFirst) return from + (to - from) * ((i - 1) / (cardFirst - 1)) ** 0.7
+  const later = i - cardFirst
+  return away + 5 + Math.floor(later / cardBatch) * cardEvery + (later % cardBatch) * 0.42
+}
+
+/** postcards で、これまでに差し込まれた枚数。 */
+export function cardCount(age: number): number {
+  let count = 0
+  while (count < ESCALATION.cardMax && cardAt(count) <= age) count++
+  return count
+}
+
+/** wallShadows で、これまでに現れた影の数と、最後に灯が瞬いてからの秒数。 */
+export function shadowCount(age: number): { count: number; since: number } {
+  const { flickers, away } = TIMELINE.wallShadows
+  const { shadowEvery, shadowMax } = ESCALATION
+  const later = Array.from({ length: shadowMax - flickers.length }, (_, i) => away + 9 + i * shadowEvery)
+  const passed = [...flickers, ...later].filter((at) => age >= at)
+  return { count: passed.length, since: passed.length === 0 ? Infinity : age - passed[passed.length - 1] }
+}
+
+/** drowned で、部屋に満ちた水の高さ（m）。 */
+export function floodLevel(t: number): number {
+  const line = TIMELINE.drowned
+  const steps = [[line.seep, 0], [line.seep + 0.5, 0.012], [line.rise, 0.13], [line.lampOut, 0.98], [line.float, 1.13], [line.close - 0.7, 2.24], [line.close, ROOM_HEIGHT]] as const
+  const next = steps.findIndex(([at]) => t < at)
+  if (next === 0) return 0
+  if (next < 0) return ROOM_HEIGHT
+  const [[from, low], [to, high]] = [steps[next - 1], steps[next]]
+  return low + (high - low) * ((t - from) / (to - from))
 }
 
 /** airCrack の穴の奥で、目が開いている度合い（0〜1）と、何度目か。初めに目が合った後は、間を置いて覗く。 */
@@ -1768,6 +1869,7 @@ function applyEnding(a: Atmosphere, ending: Ending, t: number, time: number): vo
       }
       a.eyeOffset = [Math.sin(time * 63) * caught * 0.006, Math.sin(time * 2.1) * 0.004 + Math.sin(time * 79) * caught * 0.006, 0.09 * caught - 0.03 * drawn]
       a.fov = 1 - 0.1 * drawn
+      a.tvHidden = t > line.face + 0.5
       // 向き直る間に、番組の音が遠のく。画面は、点いたまま動かない
       a.muffle = smooth(line.turn, line.back, t) * 0.9
       if (t > line.bells[1]) a.lamp *= 1 - 0.75 * smooth(line.bells[1], line.back, t)
@@ -1791,11 +1893,38 @@ function applyEnding(a: Atmosphere, ending: Ending, t: number, time: number): vo
       a.eyeOffset = [Math.sin(time * 2.3) * 0.012 * press, 0.04 * press + Math.sin(time * 3.1) * 0.006 * press, 0.05 * press]
       a.roll = Math.sin(time * 1.7) * 0.03 * press
       a.muffle = 0.9 * smooth(line.near[3], line.blackout, t)
+      a.tvHidden = t > line.rise + 0.6
       if (line.near.some((at) => t > at - line.flicker && t < at)) {
         a.lamp = 0
         a.ambient *= ESCALATION.outageDark
         a.signal = 'off'
       }
+      break
+    }
+    case 'drowned': {
+      const line = TIMELINE.drowned
+      a.staged = { ending, seconds: t }
+      const level = floodLevel(t)
+      const down = smooth(line.look, line.look + 0.6, t) * (1 - smooth(line.rise, line.rise + 0.9, t))
+      const gasp = smooth(line.float + 1.2, line.close - 0.6, t) * (1 - smooth(line.close - 0.1, line.close + 0.7, t))
+      const sunk = smooth(line.close, line.close + 0.7, t)
+      const sinking = smooth(line.close + 0.3, line.blackout - 0.6, t)
+      const afloat = smooth(line.float - 0.4, line.float + 0.6, t)
+      // 水面から顔を出して浮き、天井で行き場がなくなると、沈んでいく
+      const eye = Math.min(Math.max(1.1, level + 0.085), ROOM_HEIGHT - 0.07) - 1.02 * sinking
+      a.view = {
+        yaw: 0.12 * Math.sin(time * 0.9) * afloat * (1 - sinking * 0.7),
+        pitch: -0.46 * down + 0.36 * gasp - 0.04 * sunk,
+        freedom: 1 - smooth(line.look, line.look + 0.5, t),
+        haste: 1.8,
+      }
+      a.eyeOffset = [Math.sin(time * 0.8) * 0.05 * afloat, eye - 1.1 + Math.sin(time * 1.9) * 0.012 * afloat, 0.05 * afloat - 0.1 * sinking]
+      a.roll = Math.sin(time * 0.75) * 0.055 * afloat + 0.12 * sinking
+      if (t > line.lampOut - 0.5) a.lamp *= t < line.lampOut ? blink(time, 9, 0.5) : 0
+      a.interference = Math.max(a.interference, 0.35 * smooth(line.lampOut - 1.6, line.lampOut, t) * (1 - 0.6 * sunk))
+      a.submerged = t >= line.close - 0.05 ? 1 : 0
+      a.fog += 3 * a.submerged
+      a.muffle = Math.max(0.3 * smooth(line.float, line.close - 1, t), 0.93 * a.submerged)
       break
     }
     case 'airRaid': {

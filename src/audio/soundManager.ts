@@ -1,5 +1,5 @@
 import type { HauntId, WorldOmen } from '../anomaly/anomalies.ts'
-import { type Atmosphere, clawStrokes, crackPeek, type Ending, ESCALATION, eyeballCount, footprintCount, gnawCount, hasOmen, intercomCall, needleDrop, stormGust, TIMELINE, xrayFlash } from '../anomaly/escalation.ts'
+import { type Atmosphere, cardAt, cardCount, clawStrokes, crackPeek, type Ending, ESCALATION, eyeballCount, footprintCount, gnawCount, hasOmen, intercomCall, needleDrop, shadowCount, stormGust, TIMELINE, xrayFlash } from '../anomaly/escalation.ts'
 import { ANCHOR_MOTION, ANOMALY_TIMING } from '../broadcast/broadcastConfig.ts'
 import { cutAt, smooth } from '../broadcast/kit.ts'
 import { clingSeconds } from '../broadcast/models/forestSearch.ts'
@@ -96,6 +96,9 @@ export const SOUND = {
   gust: 0.34,
   gnaw: 0.2,
   flight: 0.22,
+  /** はがきが差し込まれる音と、影が増えるときに瞬く電球の音 */
+  postcard: 0.2,
+  bulb: 0.4,
   /** ANM-30 の後、窓の外から戻ってくる笑い声 */
   laughter: 0.1,
 } as const
@@ -155,6 +158,9 @@ const FIELD_AMBIENCE: Readonly<Record<SceneId, readonly [frequency: number, leve
   bearTown: [880, 0.55],
   islandPort: [600, 1.1],
   forestSearch: [430, 0.7],
+  dominoHall: [640, 0.7],
+  modelRailway: [720, 0.6],
+  strawberryHouse: [300, 0.5],
   ramenFair: [820, 0.8],
 }
 
@@ -706,6 +712,21 @@ function clackSlot({ tone, burst }: Graph, { bus = 'room', gain, pitch, delay = 
     const level = gain * (i === 0 ? 0.6 : 1)
     for (const [ratio, share] of [[1, 0.5], [2.71, 0.3], [4.36, 0.16]] as const) tone({ bus, type: 'triangle', from: pitch * ratio, to: pitch * ratio * 0.985, attack: 0.001, seconds: 0.2 / ratio + 0.05, gain: level * share, delay: delay + at, pan })
     burst({ bus, filter: 'bandpass', from: pitch * 5, q: 1.4, attack: 0.001, seconds: 0.04, gain: level, delay: delay + at, pan })
+  }
+}
+
+/** はがきが口を擦って落ち、床に当たる音。 */
+function dropCard({ burst }: Graph, { bus = 'room', gain, delay = 0, pan = 0 }: Omit<VoiceOptions, 'pitch'>): void {
+  burst({ bus, filter: 'bandpass', from: 1900, to: 3100, q: 1.2, attack: 0.05, seconds: 0.13, gain: gain * 0.7, delay, pan })
+  burst({ bus, filter: 'bandpass', from: 1500, to: 800, q: 1, attack: 0.002, seconds: 0.06, gain, delay: delay + 0.72, pan })
+  burst({ bus, filter: 'highpass', from: 2600, attack: 0.06, seconds: 0.22, gain: gain * 0.3, delay: delay + 0.76, pan })
+}
+
+/** 切れかけた電球が瞬く音。 */
+function buzzBulb({ tone, burst }: Graph, gain: number, delay = 0): void {
+  for (const at of [0, 0.22]) {
+    burst({ filter: 'bandpass', from: 3600, q: 4, attack: 0.001, seconds: 0.025, gain, delay: delay + at, pan: -0.6 })
+    tone({ type: 'sawtooth', from: 100, attack: 0.004, seconds: 0.09, gain: gain * 0.4, delay: delay + at + 0.02, pan: -0.6, lowpass: 1600 })
   }
 }
 
@@ -1605,6 +1626,22 @@ function playHaunt(graph: Graph, haunt: HauntId): void {
     howl(graph, { gain: 0.7, pitch: 520, delay: rise, pan: -0.4 }, fall - rise)
     for (const [i, at] of [rise, rise + 0.8, rise + 1.7].entries()) creakDoor(graph, { gain: 0.7, pitch: 105 + i * 18, delay: at, pan: 0.6 - i * 0.6 }, 0.9)
     tone({ from: 96, to: 30, attack: 0.003, seconds: 0.9, gain: 1, delay: rise - 0.1, pan: 0.5 })
+  } else if (haunt === 'postcards') {
+    for (let i = 0; i < ESCALATION.cardFirst; i++) {
+      if (i < 9) clackSlot(graph, { gain: i === 0 ? 0.95 : 0.6, pitch: 600 + random01(i) * 80, delay: cardAt(i), pan: 0.1 })
+      dropCard(graph, { gain: i === 0 ? 0.9 : 0.5, delay: cardAt(i) + 0.05, pan: random01(i * 3) * 0.4 - 0.1 })
+    }
+    const { burst: [from] } = TIMELINE.postcards
+    tone({ from: 98, to: 34, attack: 0.002, seconds: 0.9, gain: 0.9, delay: from })
+    for (const pitch of [494, 523, 740]) tone({ type: 'sawtooth', from: pitch, to: pitch * 1.06, attack: 0.3, seconds: 1.5, gain: 0.09, delay: from, lowpass: 2200 })
+  } else if (haunt === 'wallShadows') {
+    const { flickers } = TIMELINE.wallShadows
+    for (const [i, at] of flickers.entries()) {
+      buzzBulb(graph, 0.7, at)
+      tone({ from: 74 - i * 9, to: 30, attack: 0.004, seconds: 1.1, gain: 0.55 + i * 0.3, delay: at + 0.3 })
+    }
+    breatheBehind(graph, 0.34, flickers[1] + 0.2)
+    for (const pitch of [466, 494, 698]) tone({ type: 'sawtooth', from: pitch, to: pitch * 1.05, attack: 0.02, seconds: 1.2, gain: 0.1, delay: flickers[2] + 0.3, lowpass: 2300 })
   } else if (haunt === 'clawWall') {
     const { swipes } = TIMELINE.clawWall
     const pan = 0.75
@@ -2249,6 +2286,40 @@ function playCapybaraFlood(graph: Graph): void {
   tone({ from: 84, to: 23, attack: 0.002, seconds: 1.3, gain: 1.3, delay: blackout - 0.05 })
 }
 
+/** 床の染み出す音が、部屋じゅうの水音になる。耳まで浸かると、番組の声も遠のき、泡と心臓の音だけが残る。 */
+function playDrowned(graph: Graph): void {
+  const { tone, burst } = graph
+  const { seep, rise, lampOut, float, close, blackout } = TIMELINE.drowned
+  for (let i = 0; i < 7; i++) dripOnFloor(graph, 0.4, i, seep + i * 0.24)
+  // 床の隙間と玄関から、水が押し寄せる
+  burst({ filter: 'lowpass', from: 420, to: 1500, attack: rise + 0.8, hold: close - rise - 1.2, seconds: close - seep, gain: 0.62, delay: seep })
+  burst({ filter: 'bandpass', from: 700, to: 2300, q: 0.8, attack: rise + 1.6, hold: close - rise - 2.4, seconds: close - seep, gain: 0.34, delay: seep, pan: 0.4 })
+  for (let i = 0; i < 26; i++) {
+    const [delay, pan] = [rise + (i / 26) * (close - rise - 0.4), random01(i * 3) * 1.6 - 0.8]
+    const from = 210 + random01(i * 5) * 260
+    tone({ from, to: from * 2.1, attack: 0.01, seconds: 0.12, gain: 0.16, delay, pan })
+    if (i % 3 === 0) burst({ filter: 'bandpass', from: 900, to: 380, q: 1, attack: 0.03, seconds: 0.4, gain: 0.34, delay, pan })
+  }
+  // 電気スタンドが浸かって、弾ける
+  burst({ filter: 'highpass', from: 2400, attack: 0.001, seconds: 0.22, gain: 0.9, delay: lampOut, pan: -0.6 })
+  tone({ type: 'square', from: 100, to: 48, attack: 0.002, seconds: 0.3, gain: 0.3, delay: lampOut, pan: -0.6, lowpass: 1200 })
+  // 天井際の、荒い息
+  for (let at = float + 0.6, beat = 1; at < close - 0.5; at += beat, beat = Math.max(beat * 0.84, 0.45)) {
+    burst({ filter: 'bandpass', from: 700, to: 1500, q: 1.4, attack: 0.16, seconds: 0.3, gain: 0.5, delay: at })
+    burst({ filter: 'bandpass', from: 900, to: 480, q: 1.2, attack: 0.05, seconds: 0.28, gain: 0.34, delay: at + beat * 0.45 })
+  }
+  burst({ filter: 'bandpass', from: 600, to: 2100, q: 1.3, attack: 0.3, seconds: 0.42, gain: 0.9, delay: close - 0.45 })
+  // 閉じた瞬間に、音が水の底へ落ちる
+  tone({ from: 120, to: 32, attack: 0.004, seconds: 1.6, gain: 1.2, delay: close })
+  burst({ filter: 'lowpass', from: 1200, to: 150, attack: 0.01, seconds: 1.4, gain: 1, delay: close })
+  for (const [i, from] of [54, 57.3, 81].entries()) tone({ type: 'triangle', from, to: from * 0.86, attack: 1.2, hold: blackout - close - 2, seconds: blackout - close + 0.3, gain: 0.5 - i * 0.1, delay: close, lowpass: 260 })
+  for (let i = 0; i < 30; i++) {
+    const from = 180 + random01(i * 7) * 380
+    tone({ from, to: from * 2.3, attack: 0.008, seconds: 0.09, gain: 0.2 * (1 - i / 36), delay: close + 0.2 + (i / 30) ** 1.4 * 3.6, pan: random01(i) * 0.6 - 0.3 })
+  }
+  for (let at = close + 0.4, beat = 0.6; at < blackout; at += beat, beat *= 1.12) heartbeat(graph, 0.8, at)
+}
+
 function playAirRaid(graph: Graph): void {
   const { tone, burst } = graph
   const { siren, impacts, booms, incoming, burst: strike, blackout } = TIMELINE.airRaid
@@ -2330,6 +2401,7 @@ const ENDING_SOUNDS: Readonly<Record<Ending, (graph: Graph) => void>> = {
   abduction: playAbduction,
   spiritedAway: playSpiritedAway,
   capybaraFlood: playCapybaraFlood,
+  drowned: playDrowned,
   airRaid: playAirRaid,
   erosion: playErosionEnd,
   mistakes: playMistakesEnd,
@@ -2366,6 +2438,8 @@ export function createSoundManager(): SoundManager {
   let lastFlight = -1
   let lastBite = -1
   let lastGust = -1
+  let lastCard = -1
+  let lastShade = -1
   let nextChew = 0
   let lastCall = -1
   let lastFlash = -1
@@ -2595,6 +2669,23 @@ export function createSoundManager(): SoundManager {
       }
       lastGust = index
     }
+    const posted = haunts.find(({ outcome }) => outcome.haunt === 'postcards')
+    if (posted) {
+      // 初めに溢れる分は playHaunt が鳴らす。その後は、1枚届くたびに鳴る
+      const count = cardCount(posted.age)
+      if (lastCard >= ESCALATION.cardFirst && count > lastCard) {
+        clackSlot(g, { gain: SOUND.postcard, pitch: 600 + Math.random() * 60, pan: 0.1 })
+        dropCard(g, { gain: SOUND.postcard, delay: 0.05, pan: 0.15 })
+      }
+      lastCard = count
+    }
+    const shaded = haunts.find(({ outcome }) => outcome.haunt === 'wallShadows')
+    if (shaded) {
+      // 初めの3人は playHaunt が鳴らす。その後は、灯が瞬くたびに鳴る
+      const { count } = shadowCount(shaded.age)
+      if (lastShade >= TIMELINE.wallShadows.flickers.length && count > lastShade) buzzBulb(g, SOUND.bulb)
+      lastShade = count
+    }
     if (has('mewing')) {
       // 発生した瞬間の鳴き声は playHaunt が鳴らす
       if (nextMew === 0) nextMew = now + 14
@@ -2770,6 +2861,8 @@ export function createSoundManager(): SoundManager {
           lastFlight = -1
           lastBite = -1
           lastGust = -1
+          lastCard = -1
+          lastShade = -1
           nextChew = 0
           lastCall = -1
           lastFlash = -1

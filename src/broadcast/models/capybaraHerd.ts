@@ -1,4 +1,4 @@
-import { Box3, Euler, Group, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3 } from 'three/webgpu'
+import { Box3, Euler, Group, InstancedMesh, Matrix4, Mesh, MeshLambertNodeMaterial, MeshStandardNodeMaterial, Quaternion, Vector3 } from 'three/webgpu'
 import { type Cut, markDynamic, smooth, type SurfaceLibrary, type Vec3 } from '../kit.ts'
 import { createCapybaras } from './park.ts'
 
@@ -7,18 +7,22 @@ export interface CapybaraHerd {
   object: Group
   /** i 頭目を置く。turn は向き（ラジアン）、size は大きさ（0 なら見えない）、tip は前後の傾き。置き終えたら commit を呼ぶ */
   put(i: number, at: Vec3, turn: number, size: number, tip?: number): void
-  commit(): void
+  /** count を渡すと、その頭数だけを描く */
+  commit(count?: number): void
 }
 
-/** furry は毛の本数の割合。何十頭も並ぶときは減らす */
-export function createCapybaraHerd(library: SurfaceLibrary, count: number, furry: number): CapybaraHerd {
+const matte = ({ map, normalMap, normalScale, color, vertexColors, side }: MeshStandardNodeMaterial): MeshLambertNodeMaterial =>
+  new MeshLambertNodeMaterial({ map, normalMap, normalScale, color, vertexColors, side })
+
+/** furry は毛の本数の割合。何十頭も並ぶときは減らす。dull は、画面を埋めるときのための、つやを計算しない材質 */
+export function createCapybaraHerd(library: SurfaceLibrary, count: number, furry: number, dull = false): CapybaraHerd {
   const object = markDynamic(new Group())
   const [model] = createCapybaras(library, 1, furry)
   model.object.updateMatrixWorld(true)
   const parts: { mesh: InstancedMesh; local: Matrix4 }[] = []
   model.object.traverse((part) => {
     if (!(part instanceof Mesh)) return
-    const mesh = new InstancedMesh(part.geometry, part.material, count)
+    const mesh = new InstancedMesh(part.geometry, dull && part.material instanceof MeshStandardNodeMaterial && part.material.roughness > 0.5 ? matte(part.material) : part.material, count)
     mesh.frustumCulled = false
     mesh.castShadow = true
     mesh.receiveShadow = true
@@ -32,8 +36,11 @@ export function createCapybaraHerd(library: SurfaceLibrary, count: number, furry
       whole.compose(place.set(...at), spin.setFromEuler(euler.set(tip, turn, 0, 'YXZ')), scale.setScalar(size))
       for (const { mesh, local } of parts) mesh.setMatrixAt(i, matrix.multiplyMatrices(whole, local))
     },
-    commit() {
-      for (const { mesh } of parts) mesh.instanceMatrix.needsUpdate = true
+    commit(shown = count) {
+      for (const { mesh } of parts) {
+        mesh.count = shown
+        mesh.instanceMatrix.needsUpdate = true
+      }
     },
   }
 }

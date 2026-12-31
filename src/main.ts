@@ -3,6 +3,7 @@ import {
   ACESFilmicToneMapping,
   HalfFloatType,
   LinearSRGBColorSpace,
+  MathUtils,
   PCFShadowMap,
   PerspectiveCamera,
   RenderTarget,
@@ -17,6 +18,7 @@ import { QUALITY } from './broadcast/broadcastConfig.ts'
 import { disposeSceneResources, nextFrame } from './broadcast/kit.ts'
 import { createBroadcastProgram } from './broadcast/program.ts'
 import { DETAIL_LAYER, loadCharacters } from './broadcast/models/characters.ts'
+import { receivedBytes } from './broadcast/models/loadModel.ts'
 import { loadZombieFactory } from './broadcast/models/zombie.ts'
 import type { BroadcastFrame, CanvasPoint, Signal } from './broadcast/tvCanvas.ts'
 import { FINALE, FINALE_TARGET } from './broadcast/interruptions.ts'
@@ -24,6 +26,7 @@ import { assertOwnPictures, LIGHT_NEWS, NEWS, type NewsContent } from './broadca
 import type { BenchmarkGroup, GameView } from './core/benchmark.ts'
 import { createGame, GAME, isScripted, type Slot } from './core/gameState.ts'
 import { createEncyclopedia, ENCYCLOPEDIA } from './core/encyclopedia.ts'
+import { isTurned, PHONE, viewSize } from './core/device.ts'
 import { createInput, VIEW } from './core/input.ts'
 import { beginLoadProfile, markLoad, PROFILING, reportLoad } from './core/profiler.ts'
 import { createHaunting } from './scene/haunting.ts'
@@ -34,6 +37,9 @@ import { createDebugPanel, createHud, type DebugPanel } from './ui/hud.ts'
 const RENDER = {
   exposure: 1.1,
   fov: 40,
+  /** スマートフォンで、放送中だけテレビへ寄る画角の倍率と、寄る速さ。部屋を見せる場面では、元の画角に戻る */
+  phoneZoom: 0.62,
+  phoneZoomSpeed: 3,
   /** 普段の部屋には長すぎるが、奥の壁を突き破る電車（ANM-46）が、遠くまで続いて見えるようにする（m） */
   far: 60,
   /** 放送の準備中に、タイトルの裏の部屋を描き直す間隔（秒）。短いほど滑らかで、準備は遅くなる */
@@ -96,7 +102,15 @@ function showLoading(container: HTMLElement): () => void {
   message.className = 'loading'
   message.textContent = '受信中……'
   container.append(message)
-  return () => message.remove()
+  // 回線が遅いと、人物のモデルに時間がかかる。止まって見えないよう、読んだ量を出す
+  const counting = window.setInterval(() => {
+    const megabytes = Math.floor(receivedBytes() / 1e6)
+    if (megabytes > 0) message.textContent = `受信中……　${megabytes} MB`
+  }, 500)
+  return () => {
+    window.clearInterval(counting)
+    message.remove()
+  }
 }
 
 async function start(container: HTMLElement): Promise<() => Promise<void>> {
@@ -208,15 +222,23 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     },
   })
 
+  /** テレビへ寄っている割合（0〜1）。スマートフォンの放送中だけ 1 になる */
+  let near = 0
+  const fovNear = (amount: number): number => RENDER.fov * MathUtils.lerp(1, RENDER.phoneZoom, amount)
+
   const resize = (): void => {
-    const { innerWidth: width, innerHeight: height } = window
+    const { width, height } = viewSize()
     if (width === 0 || height === 0) return
+    document.documentElement.toggleAttribute('data-turned', isTurned())
     camera.aspect = width / height
+    // 番組は、いちばん大きく映るときに合わせた細かさで撮る
+    camera.fov = fovNear(PHONE ? 1 : 0)
     camera.updateProjectionMatrix()
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY.roomPixelRatio))
     renderer.setSize(width, height)
     program.setDisplayWidth(tv.widthOnView(camera, renderer.domElement.height))
   }
+  document.documentElement.toggleAttribute('data-phone', PHONE)
   resize()
   window.addEventListener('resize', resize)
 
@@ -227,7 +249,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     const [x, y, z] = atmosphere.eyeOffset
     camera.position.set(RENDER.eye[0] + x, RENDER.eye[1] + y, RENDER.eye[2] + z)
     camera.rotation.z = atmosphere.roll
-    const fov = RENDER.fov * atmosphere.fov
+    const fov = fovNear(near) * atmosphere.fov
     if (camera.fov !== fov) {
       camera.fov = fov
       camera.updateProjectionMatrix()
@@ -267,6 +289,9 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     { of: 'needleCeiling', yaw: 0, pitch: ESCALATION.needleView, scene: { needleCeiling: TIMELINE.needleCeiling.stab + 0.3 } },
     { of: 'clawWall', yaw: ESCALATION.clawView.yaw, pitch: ESCALATION.clawView.pitch, scene: { clawWall: 60 } },
     { of: 'stormRoom', yaw: ESCALATION.windowView.yaw * 0.4, scene: { stormRoom: TIMELINE.stormRoom.rise + 0.6 } },
+    { of: 'postcards', yaw: ESCALATION.slotView.yaw, pitch: ESCALATION.cardView, scene: { doorLight: 2.2, postcards: TIMELINE.postcards.away } },
+    { of: 'postcards', yaw: 0, scene: { postcards: 60 } },
+    { of: 'wallShadows', yaw: ESCALATION.shadowView.yaw, scene: { wallShadows: 200 } },
     { of: 'windowIntruder', yaw: ESCALATION.windowView.yaw, scene: { breakIn: TIMELINE.windowIntruder.bangs[1] + 0.1 } },
     { of: 'windowIntruder', yaw: 0, scene: { breakIn: TIMELINE.windowIntruder.aware } },
     { of: 'windowPeeper', yaw: ESCALATION.windowView.yaw, scene: { peeper: TIMELINE.windowPeeper.press } },
@@ -299,6 +324,9 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     { of: 'spiritedAway', yaw: 0, scene: { staged: { ending: 'spiritedAway', seconds: TIMELINE.spiritedAway.face + 1 } } },
     { of: 'capybaraFlood', yaw: 0, scene: { staged: { ending: 'capybaraFlood', seconds: TIMELINE.capybaraFlood.near[1] + 0.3 } } },
     { of: 'capybaraFlood', yaw: ESCALATION.windowView.yaw, pitch: ESCALATION.windowView.pitch, scene: { staged: { ending: 'capybaraFlood', seconds: TIMELINE.capybaraFlood.rise } } },
+    { of: 'drowned', yaw: 0, pitch: -0.46, scene: { staged: { ending: 'drowned', seconds: TIMELINE.drowned.rise } } },
+    { of: 'drowned', yaw: 0, pitch: 0.36, scene: { eyeOffset: [0, 1.2, 0], staged: { ending: 'drowned', seconds: TIMELINE.drowned.close - 0.4 } } },
+    { of: 'drowned', yaw: 0, scene: { submerged: 1, staged: { ending: 'drowned', seconds: TIMELINE.drowned.close + 2 } } },
   ]
   let previewing = false
   /**
@@ -404,6 +432,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
   const timer = new Timer()
   timer.connect(document)
   let drawnAt = -Infinity
+  let frames = 0
   const loop = (time: number): void => {
     if (previewing || (!prepared && time - drawnAt < RENDER.preparingInterval * 1000)) return
     drawnAt = time
@@ -414,13 +443,16 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     prepareToday()
     const atmosphere = computeAtmosphere(game.state, elapsed)
     const frame = toBroadcastFrame(game, atmosphere, input.gaze())
-    input.update(delta, atmosphere.view)
+    const { phase } = game.state
+    const watching = PHONE && (phase === 'airing' || phase === 'resolved' || phase === 'blue')
+    near = MathUtils.damp(near, watching ? 1 : 0, RENDER.phoneZoomSpeed, delta)
+    input.update(delta, atmosphere.view, near)
     stage(atmosphere, elapsed)
     hud.update(atmosphere)
     debugPanel?.update()
     sound.update(elapsed, game.state, atmosphere, frame)
     // 振り向くなどして TV が映らない間は、番組を撮らない
-    if (!atmosphere.tvHidden && tv.isInView(camera)) program.render(elapsed, frame)
+    if (!atmosphere.tvHidden && frames++ % QUALITY.shotEvery === 0 && tv.isInView(camera)) program.render(elapsed, frame)
     renderer.render(scene, camera)
   }
   await renderer.setAnimationLoop(loop)

@@ -8,6 +8,7 @@ import {
   Color,
   CylinderGeometry,
   Group,
+  type Light,
   type Material,
   MathUtils,
   Mesh,
@@ -28,7 +29,7 @@ import {
   Vector3,
 } from 'three/webgpu'
 import { attribute, color, float, lights, luminance, mix, normalMap, texture, vec2, vec3, vec4, vertexColor } from 'three/tsl'
-import { type GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import type { GLTF } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import { bake } from '../../core/profiler.ts'
@@ -38,6 +39,7 @@ import { addMesh, smooth, type SurfaceLibrary, type Vec3 } from '../kit.ts'
 import { dressStandoffMan, STANDOFF, type StandoffPose } from './balaclava.ts'
 import { createDriverCap } from './driverCap.ts'
 import { createHead } from './head.ts'
+import { loadModel } from './loadModel.ts'
 import type { AnchorModel, AnchorPose, FacelessModel, PedestrianModel } from './people.ts'
 
 /** 外部モデルの人物。public/ からの相対パス。どれも原点は足元、正面は +Z で、骨の初期姿勢に回転はない。 */
@@ -144,11 +146,10 @@ function splitHair(root: Object3D): void {
 
 /** 人物の外部モデルを読み込む。シーンを作る前に呼ぶ。読めなかった人物は、コードで作った仮モデルのまま続ける。 */
 export async function loadCharacters(): Promise<void> {
-  const loader = new GLTFLoader()
   await Promise.all(
     (Object.keys(FILES) as CharacterId[]).map(async (id) => {
       try {
-        const gltf = await loader.loadAsync(`${import.meta.env.BASE_URL}${FILES[id]}`)
+        const gltf = await loadModel(FILES[id])
         splitHair(gltf.scene)
         loaded.set(id, gltf)
       } catch (error) {
@@ -814,6 +815,26 @@ function lightenShade(meshes: readonly Mesh[], light?: PointLight): void {
   }
 }
 
+/** 目の前いっぱいに迫る人物の材質を、渡した灯だけを受ける軽いものへ替える。広く隠す皮膚から先に描き、裏の髪や布の計算を省く */
+function limitLights(meshes: readonly Mesh[], only: readonly Light[]): void {
+  const made = new Map<Material, Material>()
+  const node = lights([...only])
+  for (const mesh of meshes) {
+    const [source] = [mesh.material].flat()
+    if (!(source instanceof MeshStandardMaterial)) continue
+    const { name, map, normalMap, roughnessMap, metalnessMap, emissiveMap, emissive, alphaTest, side, roughness, metalness, vertexColors, color, normalScale } = source
+    let lit = made.get(source)
+    if (!lit) {
+      const limited = new MeshStandardNodeMaterial({ map, normalMap, normalScale, roughnessMap, metalnessMap, emissiveMap, emissive, alphaTest, side, roughness, metalness, vertexColors, color })
+      limited.lightsNode = node
+      lit = limited
+      made.set(source, lit)
+    }
+    mesh.material = lit
+    mesh.renderOrder = SHADE_ORDER[name] ?? -3
+  }
+}
+
 /** 遠目に映す形。cell（m）の升目ごとに頂点を1つへまとめ、潰れた三角形を省く。表情は使わない */
 function coarsen(source: BufferGeometry, cell: number): BufferGeometry {
   const index = source.getIndex()
@@ -930,6 +951,21 @@ interface IntervieweeLook {
 
 /** 振り向く男のモデルを作り替えた、取材に答える人の見た目。同じ顔に見えないよう、顔立ち・髪・被り物を変える。 */
 const INTERVIEWEES = {
+  berryGrower: {
+    coat: { tint: 0x7a8c94, gain: 9 },
+    trousers: { tint: 0x3c4450, gain: 5 },
+    hair: { tint: 0x5c5650, gain: 3.6 },
+    tie: null,
+    brow: 0x443c34,
+    skin: 0xeec8ae,
+    headScale: [1.02, 1.01, 1],
+    face: { jaw: 0.08, nose: 0.2 },
+    hat: { shape: 'cap', tint: 0x8a3038 },
+    scarf: 0x9cacb4,
+    apron: 0x3c5a48,
+    glasses: null,
+    hands: [{ at: [0.15, 1.01, 0.2], aim: [0.06, 0.985, 0.36] }, { at: [-0.15, 1.02, 0.2], aim: [-0.06, 0.995, 0.36] }],
+  },
   farmer: {
     coat: { tint: 0x6f8a72, gain: 11 },
     trousers: { tint: 0x3a4152, gain: 5 },
@@ -1765,9 +1801,10 @@ export interface Visitant {
 }
 
 /** 読み込めなければ null。 */
-export function createVisitant(id: 'ghost' | 'alien'): Visitant | null {
+export function createVisitant(id: 'ghost' | 'alien', only?: readonly Light[]): Visitant | null {
   const character = createCharacter(id)
   if (!character) return null
+  if (only) limitLights(character.meshes, only)
   const object = new Group()
   object.add(character.root)
   return { object, pose: character.pose, setMorph: character.setMorph }

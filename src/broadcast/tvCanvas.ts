@@ -241,6 +241,9 @@ export type TvEffect =
   | 'distantUfo'
   | 'clingingGod'
   | 'capybaraCrowd'
+  | 'floodedHall'
+  | 'sameAddress'
+  | 'balloonShadows'
 
 /** 画面右上の時刻（0時からの秒数）。中継に映る時計も同じ値を使う。 */
 export function clockSeconds(broadcastSeconds: number): number {

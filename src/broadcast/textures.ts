@@ -31,7 +31,21 @@ function createContext(width: number, height = width): Ctx {
   return ctx
 }
 
-function toTexture(ctx: Ctx, colorSpace: ColorSpace): CanvasTexture {
+/** 大きすぎる絵を、GPU へ送る前に縮める */
+function shrink(ctx: Ctx): Ctx {
+  const { canvas } = ctx
+  const ratio = QUALITY.pictureSize / Math.max(canvas.width, canvas.height)
+  if (ratio >= 1) return ctx
+  const smaller = createContext(Math.round(canvas.width * ratio), Math.max(1, Math.round(canvas.height * ratio)))
+  smaller.imageSmoothingQuality = 'high'
+  smaller.drawImage(canvas, 0, 0, smaller.canvas.width, smaller.canvas.height)
+  canvas.width = 0
+  canvas.height = 0
+  return smaller
+}
+
+function toTexture(full: Ctx, colorSpace: ColorSpace): CanvasTexture {
+  const ctx = shrink(full)
   const texture = new CanvasTexture(ctx.canvas)
   texture.wrapS = RepeatWrapping
   texture.wrapT = RepeatWrapping

@@ -5,6 +5,7 @@ import {
   Float32BufferAttribute,
   Euler,
   Group,
+  type Light,
   InstancedMesh,
   Matrix4,
   Mesh,
@@ -15,6 +16,7 @@ import {
   type PointLight,
   Quaternion,
   type Scene,
+  SpotLight,
   type Texture,
   Vector3,
 } from 'three/webgpu'
@@ -37,6 +39,7 @@ import { createGhostTrain, TRAIN } from '../broadcast/models/train.ts'
 import { createTrainingDummy } from '../broadcast/models/trainingDummy.ts'
 import { createAbduction } from './abduction.ts'
 import { createAirRaid } from './airRaid.ts'
+import { createDrowned } from './drowning.ts'
 import { createFire, type Flame } from './fire.ts'
 import { createHallucination } from './hallucination.ts'
 import { createNoiseVolume, type NoiseVolume } from './noiseVolume.ts'
@@ -912,17 +915,15 @@ export interface FatalScenes {
 }
 
 /** ANM-96: 振り向いた隙に、目の前へ来ている神。立ったまま、顔を同じ高さまで下ろしてくる。 */
-function createSpiritedAway(glare: PointLight): FatalScene {
+function createSpiritedAway(glare: PointLight, back: readonly Light[]): FatalScene {
   const line = TIMELINE.spiritedAway
   const { at, lamp, color: tint, light } = STAGE.spiritedAway
   const object = new Group()
-  const god = createVisitant('ghost')
+  // 部屋の灯をすべて計算すると、顔だけで1枚の時間を使い切る。正面の灯と、背後のテレビの光だけで照らす
+  const god = createVisitant('ghost', [glare, ...back])
   if (god) {
     object.add(god.object)
     god.object.position.set(at[0], at[1], EYE_Z + at[2])
-    god.object.traverse((part) => {
-      part.renderOrder = -1
-    })
   }
   return {
     object,
@@ -959,15 +960,21 @@ const HERD: readonly Vec3[] = [
 function createCapybaraFlood(library: SurfaceLibrary, glare: PointLight): FatalScene {
   const line = TIMELINE.capybaraFlood
   const { counts, lamp, color: tint, light, window: pane } = STAGE.capybaraFlood
-  const herd = createCapybaraHerd(library, HERD.length, 0.22)
+  const herd = createCapybaraHerd(library, HERD.length, 0.22, true)
+  const order = HERD.map((_, i) => i)
   return {
     object: herd.object,
     update(t, time, { position: eye }) {
       const step = line.near.filter((at) => t >= at).length
       const count = step === 0 ? 0 : counts[step - 1]
       const swell = smooth(line.rise, line.blackout, t)
-      for (const [i, [x, y, z]] of HERD.entries()) {
-        const size = i < count ? 0.9 + 0.17 * Math.sin(i * 5.1) : 0
+      // 手前の物から描き、隠れる毛の計算を省く。まだいない物は、描かない
+      const far = (i: number): number => (i < count ? Math.hypot(HERD[i][0] - eye.x, HERD[i][1] + 0.4 - eye.y, HERD[i][2] - eye.z) : Infinity)
+      order.sort((a, b) => far(a) - far(b))
+      for (const [slot, i] of order.entries()) {
+        if (i >= count) continue
+        const [x, y, z] = HERD[i]
+        const size = 0.9 + 0.17 * Math.sin(i * 5.1)
         // 満ちた後も、奥から押されて、顔が目の前まで詰まってくる
         const near = z > -2.2 ? 1 : 0
         const at: Vec3 = [x * (1 - 0.12 * swell * near), y + 0.1 * swell * near + 0.004 * Math.sin(time * 1.9 + i), z - 0.1 + 0.13 * swell * near]
@@ -976,9 +983,9 @@ function createCapybaraFlood(library: SurfaceLibrary, glare: PointLight): FatalS
         const over = Math.max(at[1] + 0.55 - eye.y, -0.3)
         // 目は顔の横にある。近い物ほど横を向き、片目でこちらを見る
         const aside = (i % 2 === 0 ? 0.95 : -0.95) * smooth(1.7, 1.1, Math.hypot(dx, dz)) * near
-        herd.put(i, at, Math.atan2(dx, dz) + aside + 0.12 * Math.sin(i * 3.7), size, Math.atan2(over, Math.hypot(dx, dz)) * 0.7)
+        herd.put(slot, at, Math.atan2(dx, dz) + aside + 0.12 * Math.sin(i * 3.7), size, Math.atan2(over, Math.hypot(dx, dz)) * 0.7)
       }
-      herd.commit()
+      herd.commit(count)
       glare.color.set(tint)
       const outside = t > line.glance && t < line.back
       glare.intensity = line.near.some((at) => t > at - line.flicker && t < at) ? 0 : light * (outside ? 0.8 * smooth(line.near[3], line.near[3] + 0.1, t) : smooth(line.near[4], line.near[6], t))
@@ -989,7 +996,7 @@ function createCapybaraFlood(library: SurfaceLibrary, glare: PointLight): FatalS
 }
 
 /** 専用の見せ場がある結末を、まとめて受け持つ。glare は haunting.ts と共有する照明（灯を増やすと全体が重くなるため）、windowBreak も haunting.ts と共有する窓ガラス。 */
-export function createFatalScenes(scene: Scene, library: SurfaceLibrary, glare: PointLight, { wallpaper, town }: RoomSurfaces, windowBreak: WindowBreak, screen: Mesh<PlaneGeometry>): FatalScenes {
+export function createFatalScenes(scene: Scene, library: SurfaceLibrary, glare: PointLight, { wallpaper, town }: RoomSurfaces, windowBreak: WindowBreak, screen: Mesh<PlaneGeometry>, picture: Texture): FatalScenes {
   const noiseAt = createNoiseVolume()
   const scenes: Record<StagedEnding, FatalScene> = {
     wallEyes: createWallEyes(glare, noiseAt, wallpaper),
@@ -1007,8 +1014,9 @@ export function createFatalScenes(scene: Scene, library: SurfaceLibrary, glare: 
     darkEyes: createDarkEyes(library, glare),
     bearBurst: createBearBurst(glare),
     abduction: createAbduction(glare, wallpaper),
-    spiritedAway: createSpiritedAway(glare),
+    spiritedAway: createSpiritedAway(glare, scene.children.filter((child) => child instanceof SpotLight)),
     capybaraFlood: createCapybaraFlood(library, glare),
+    drowned: createDrowned(glare, screen, picture),
     airRaid: createAirRaid(glare, noiseAt, town, windowBreak),
   }
   const entries = Object.entries(scenes)

@@ -15,9 +15,10 @@ import {
   Texture,
   Vector3,
 } from 'three/webgpu'
-import { type GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import type { GLTF } from 'three/addons/loaders/GLTFLoader.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import { smooth, type SurfaceLibrary } from '../kit.ts'
+import { loadModel } from './loadModel.ts'
 import { createZombieModel } from './people.ts'
 
 /** 外部モデルの調整値。大きさ・向き・接地がずれるときはここを直す。 */
@@ -421,7 +422,7 @@ function createLoadedActor(gltf: GLTF): ZombieActor {
 /** 外部モデルを読み込む。ファイルが無い・壊れているときだけ仮モデルの生成関数を返す。 */
 export async function loadZombieFactory(): Promise<ZombieFactory> {
   try {
-    const gltf = await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}${ZOMBIE.url}`)
+    const gltf = await loadModel(ZOMBIE.url)
     const materials = new Set<Material>()
     gltf.scene.traverse((node) => {
       if (!(node instanceof Mesh)) return

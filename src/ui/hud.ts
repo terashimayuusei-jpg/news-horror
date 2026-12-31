@@ -7,6 +7,7 @@ import { LIGHT_NEWS, NEWS } from '../broadcast/newsFeed.ts'
 import type { DebugCamera } from '../broadcast/tvCanvas.ts'
 import { type Game, GAME, isScripted, type Phase, type Slot } from '../core/gameState.ts'
 import type { BenchmarkGroup } from '../core/benchmark.ts'
+import { PHONE, settleIn } from '../core/device.ts'
 import { type Encyclopedia, ENCYCLOPEDIA } from '../core/encyclopedia.ts'
 import type { TvClick } from '../core/input.ts'
 import { createButton, createElement, setText } from './dom.ts'
@@ -22,7 +23,7 @@ const TITLE = {
   name: '報道違和感ホラー（仮）',
   lead: '仕事を終えた深夜。寝る前に、最後のニュースを観る。そんな夜が、三日続く。',
   rules: [
-    'おかしいと感じた箇所を、テレビの画面かスピーカーで直接クリックする',
+    `おかしいと感じた箇所を、テレビの画面かスピーカーで直接${PHONE ? 'タップ' : 'クリック'}する`,
     'おかしな所は、放送の途中で突然現れることも、指摘した後にまた現れることもある',
     '文章のおかしな所は、その文が流れ去ると見逃したことになる',
     'おかしな所のないニュースは、何もせずに見送る',
@@ -56,6 +57,7 @@ const ENDING_TEXT: Record<Ending, string> = {
   darkEyes: '男は、初めからあの家にはいなかった。',
   bearBurst: '今月6件目の目撃場所は、この部屋だった。',
   capybaraFlood: '朝になっても、地球のどこにも、地面は見えなかった。',
+  drowned: 'ガラスの内側にいたのは、こちらのほうだった。',
   spiritedAway: '翌朝の番組で、あなたの写真が映し出された。',
   abduction: '屋根のない部屋で、テレビだけが朝まで点いていた。',
   airRaid: '最後まで、テレビを消せなかった。',
@@ -110,6 +112,7 @@ export function createHud(game: Game, isReady: () => boolean, encyclopedia: Ency
 
   let waiting = false
   const startButton = createButton('', () => {
+    settleIn()
     waiting = true
     startWhenReady()
   })
@@ -239,30 +242,28 @@ export function createDebugPanel(
   onBenchmark: (group: BenchmarkGroup) => void,
   encyclopedia: Encyclopedia,
 ): DebugPanel {
-  const panel = document.createElement('div')
+  // 画面を隠さないよう、パネルも各行も、初めは畳んでおく
+  const panel = document.createElement('details')
   panel.className = 'debug-panel'
   const info = document.createElement('pre')
   const row = (label: string, entries: readonly (readonly [string, () => void])[]): HTMLElement => {
-    const element = createElement('div', '', `${label} `)
+    const element = document.createElement('details')
+    const buttons = createElement('div', '')
+    element.append(createElement('summary', '', label), buttons)
     for (const [text, action] of entries) {
       const button = createButton(text, () => {
         action()
         button.blur()
       })
-      element.append(button)
+      buttons.append(button)
     }
     return element
   }
-  /** 数の多い行は、畳んでおく */
-  const folded = (label: string, entries: Parameters<typeof row>[1]): HTMLElement => {
-    const element = document.createElement('details')
-    element.append(createElement('summary', '', label), row('', entries))
-    return element
-  }
   panel.append(
+    createElement('summary', '', 'デバッグ'),
     info,
-    folded('正常', [...NEWS, ...COMMENTARIES].map(({ id }) => [id, () => game.debugPlay(id)] as const)),
-    folded('ダミー', LIGHT_NEWS.map(({ id }) => [id, () => game.debugPlay(id)] as const)),
+    row('正常', [...NEWS, ...COMMENTARIES].map(({ id }) => [id, () => game.debugPlay(id)] as const)),
+    row('ダミー', LIGHT_NEWS.map(({ id }) => [id, () => game.debugPlay(id)] as const)),
     row('異変', ANOMALIES.map(({ id }) => [id, () => game.debugPlay(id)] as const)),
     row('割り込み', [
       ...BULLETINS.map(({ id }) => [`速報 ${id}`, () => game.debugInterrupt(id)] as const),

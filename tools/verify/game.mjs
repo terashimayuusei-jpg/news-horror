@@ -1,7 +1,7 @@
 // 確認用に、ゲームを配信してブラウザで開く。measure.mjs と click.mjs が使う。
 // ゲームのソースは書き換えず、配信するときだけ、page.js から触るための入口を main.ts に差し込む。
 import { execFileSync, spawn } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, symlinkSync, unlinkSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -54,11 +54,37 @@ export function checkout(commit) {
   }
 }
 
-const COUNT_PIPELINES = `globalThis.__pipelines = 0; globalThis.__pipelineNames = []
+const COUNT_PIPELINES = `if (location.search.includes('webgl')) Object.defineProperty(navigator, 'gpu', { value: undefined })
+globalThis.__pipelines = 0; globalThis.__pipelineNames = []
 for (const name of ['createRenderPipeline', 'createRenderPipelineAsync']) {
   const create = GPUDevice.prototype[name]
   GPUDevice.prototype[name] = function (descriptor) { globalThis.__pipelines++; globalThis.__pipelineNames.push(descriptor.label); return create.call(this, descriptor) }
+}
+// GPU に確保した量の目安（バイト）
+globalThis.__gpuBytes = { texture: 0, buffer: 0 }
+// 大きさと形式ごとの、テクスチャの量
+globalThis.__gpuKinds = {}
+const texelBytes = (format) => (format.includes('32float') && format.startsWith('rgba') ? 16 : format.includes('16float') && format.startsWith('rgba') ? 8 : format.startsWith('r8') ? 1 : format.startsWith('rg8') ? 2 : 4)
+const sizes = {
+  texture: ({ size, format, sampleCount = 1, mipLevelCount = 1 }) => {
+    const [w, h = 1, d = 1] = Symbol.iterator in size ? size : [size.width, size.height, size.depthOrArrayLayers]
+    return w * h * d * texelBytes(format) * sampleCount * (mipLevelCount > 1 ? 4 / 3 : 1)
+  },
+  buffer: ({ size }) => size,
+}
+for (const [kind, name, type] of [['texture', 'createTexture', GPUTexture], ['buffer', 'createBuffer', GPUBuffer]]) {
+  const held = new WeakMap()
+  const count = (made, bytes) => { globalThis.__gpuBytes[kind] += bytes; if (kind === 'texture') { const key = [made.width, made.height, made.depthOrArrayLayers].join('x') + ' ' + made.format + (made.sampleCount > 1 ? ' ×' + made.sampleCount : ''); globalThis.__gpuKinds[key] = (globalThis.__gpuKinds[key] ?? 0) + bytes } }
+  const [create, destroy] = [GPUDevice.prototype[name], type.prototype.destroy]
+  GPUDevice.prototype[name] = function (descriptor) { const made = create.call(this, descriptor); held.set(made, sizes[kind](descriptor)); count(made, held.get(made)); return made }
+  type.prototype.destroy = function () { count(this, -(held.get(this) ?? 0)); held.delete(this); return destroy.call(this) }
 }`
+
+/** 画面の大きさ。phone は、横に持った iPhone の Safari に近い値 */
+const SCREENS = {
+  pc: { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false },
+  phone: { width: 844, height: 390, deviceScaleFactor: 3, mobile: true },
+}
 
 const verify = {
   name: 'verify',
@@ -81,8 +107,8 @@ const verify = {
   },
 }
 
-/** root のゲームを開き、番組の準備が済むまで待つ。query は URL に付ける文字（'?profile' など）。run は page.js の関数を呼び、返り値を受け取る。 */
-export async function openGame(root = ROOT, query = '') {
+/** root のゲームを開き、番組の準備が済むまで待つ。query は URL に付ける文字（'?profile' など）。run は page.js の関数を呼び、返り値を受け取る。phone なら、タッチ画面のスマートフォンとして開く。 */
+export async function openGame(root = ROOT, query = '', phone = false) {
   const server = await createServer({
     configFile: false,
     root,
@@ -149,7 +175,14 @@ export async function openGame(root = ROOT, query = '') {
       return result.value
     }
     await send('Runtime.enable')
-    await send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false })
+    await send('Emulation.setDeviceMetricsOverride', SCREENS[phone ? 'phone' : 'pc'])
+    if (phone) {
+      await send('Emulation.setTouchEmulationEnabled', { enabled: true })
+      await send('Page.enable')
+      // 開いた瞬間の画面で画質が決まるため、読み直す
+      await send('Page.reload')
+      await sleep(1000)
+    }
     for (let i = 0; !(await evaluate('!!globalThis.__verify')); i++) {
       if (i > 200) throw new Error('ゲームが始まらない')
       await sleep(200)
@@ -159,6 +192,24 @@ export async function openGame(root = ROOT, query = '') {
       async click(x, y) {
         for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
       },
+      /** 指で触れて離す。to を書くと、そこまで引く */
+      async touch(from, to = from) {
+        const at = ([x, y]) => [{ x, y }]
+        await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(from) })
+        for (let i = 1; i <= 8 && to !== from; i++) await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(from.map((value, axis) => value + ((to[axis] - value) * i) / 8)) })
+        await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      },
+      /** スマートフォンを縦か横に持ち替える */
+      async hold(upright) {
+        const { width, height, ...rest } = SCREENS.phone
+        await send('Emulation.setDeviceMetricsOverride', upright ? { ...rest, width: height, height: width } : { ...rest, width, height })
+        await sleep(500)
+      },
+      async shoot(path) {
+        const { data } = await send('Page.captureScreenshot', { format: 'jpeg', quality: 90 })
+        writeFileSync(path, Buffer.from(data, 'base64'))
+      },
+      evaluate,
       errors: () => errors,
       close,
     }

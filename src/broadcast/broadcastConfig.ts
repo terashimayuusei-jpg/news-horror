@@ -1,8 +1,10 @@
 /**
  * 番組映像の調整値と、自室も含めた画質・負荷の設定（QUALITY）をまとめたファイル。
- * 重いときは QUALITY の値を、番組・自室それぞれ上から順に下げる。
+ * 重いときは QUALITY の値を、番組・自室それぞれ上から順に下げる。スマートフォンでは、PHONE_QUALITY の値に差し替える。
  */
-export const QUALITY = {
+import { PHONE } from '../core/device.ts'
+
+const PC_QUALITY = {
   // ---- 番組映像 ----
   /** 番組の文字と、完成映像の解像度倍率。1 で 1280x720 */
   resolutionScale: 1.5,
@@ -20,10 +22,16 @@ export const QUALITY = {
   rainScale: 1,
   /** 自動生成テクスチャの解像度（px、2の累乗） */
   textureSize: 1024,
+  /** 人物の .glb の絵の、1辺の上限（px）。これより大きい絵だけを縮める */
+  modelTextureSize: 4096,
+  /** 看板などの絵（createPicture）の、1辺の上限（px） */
+  pictureSize: 4096,
   /** アンチエイリアス。0 または 4 */
   msaa: 4,
   /** 斜めから見たテクスチャの鮮明さ。1〜16 */
   anisotropy: 8,
+  /** 何フレームに1度、番組を撮るか。2 なら、画面の更新の半分になる */
+  shotEvery: 1,
 
   // ---- 自室 ----
   /** 画面の画素密度の上限。高 DPI の画面で重いときは 1 まで下げる */
@@ -32,7 +40,26 @@ export const QUALITY = {
   roomShadowMapSize: 1024,
   /** 自室のアンチエイリアス */
   roomAntialias: true,
-} as const
+}
+
+/** スマートフォンの画質。画面が小さいので、細かさよりも、メモリと負荷を減らすことを優先する */
+const PHONE_QUALITY: Partial<typeof PC_QUALITY> = {
+  resolutionScale: 1,
+  shotDensity: 1,
+  studioScale: 1,
+  reflectionScale: 0.5,
+  shadowMapSize: 768,
+  rainScale: 0.6,
+  textureSize: 512,
+  modelTextureSize: 512,
+  pictureSize: 512,
+  anisotropy: 4,
+  shotEvery: 2,
+  roomPixelRatio: 1.5,
+  roomShadowMapSize: 512,
+}
+
+export const QUALITY: Readonly<typeof PC_QUALITY> = { ...PC_QUALITY, ...(PHONE ? PHONE_QUALITY : {}) }
 
 /** 中継カメラ（手持ち風）の動き。 */
 export const CAMERA = {
@@ -155,6 +182,12 @@ export const ANOMALY_TIMING = {
   ufoSeconds: 4,
   /** ANM-96: 捜索の映像に替わってから（もう貼りついている）、額の目が開き始める・笑い始める・鈴が鳴る時刻（秒） */
   cling: { brow: 1, smile: 1.9, bell: 1.3 },
+  /** ANM-98: 広間の魚が、画面の外から泳いで入ってくるまでの秒数 */
+  floodSeconds: 3,
+  /** ANM-99: 読み取った宛名が、1つずつ入れ替わる間隔（秒） */
+  addressEvery: 1.25,
+  /** ANM-100: 炎が上がるたびに、布に映る人影が増えきるまでの秒数 */
+  balloonShadows: 11,
   /** ANM-41: 補修したひびが、裂けて開ききるまでの秒数 */
   crackSeconds: 3.2,
   /** ANM-42: 看板を抜け出した作業員の足跡が、付き始める時刻と、1歩ごとの間隔 */

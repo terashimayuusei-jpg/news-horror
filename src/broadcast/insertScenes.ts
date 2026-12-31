@@ -31,6 +31,7 @@ import { addMesh, createSpot, type Cut, FieldCamera, freezeShadows, glow, loft, 
 import { createHotAirBalloon } from './models/balloons.ts'
 import { createOldTownPhoto } from './models/ceremony.ts'
 import { createGear } from './models/clockShop.ts'
+import { DOMINO } from './models/dominoes.ts'
 import { createBouquet } from './models/driverCab.ts'
 import { createDriverCap } from './models/driverCap.ts'
 import { createCabbageGeometry, createLeafMaterial } from './models/farm.ts'
@@ -47,6 +48,8 @@ import { createBareTree, createCapybaras, createGrassTufts, growFur } from './mo
 import { createSkewerGrill, createSmoke } from './models/grillBar.ts'
 import { addFaucet } from './models/plumbing.ts'
 import { createSignalPost } from './models/railMemorial.ts'
+import { createDisplayCar } from './models/modelRailway.ts'
+import { createBerryGeometry, createBerryPack } from './models/strawberries.ts'
 import { createPavementCore } from './models/roadwork.ts'
 import { type Brush, brush, createBookbinder, createDuck, createPlatformBench, tinted } from './models/props.ts'
 import { addRod, createTrafficCone } from './models/street.ts'
@@ -5335,6 +5338,77 @@ function createStormKit(library: SurfaceLibrary): InsertSet {
   }
 }
 
+/** 箱から出したドミノと、並べている途中の列。 */
+function createDominoBox(library: SurfaceLibrary): InsertSet {
+  const object = createTable(library, library.material('wood', 0xa07a50), 0x4a5460)
+  const resin = brush(0.36)
+  const tones = [0xa8281e, 0xb8862a, 0x2c6a9c, 0x3c8050, 0xb0b2ac]
+  const random = createRandom(1401)
+  const tile = roundedBox([DOMINO.width, DOMINO.height, DOMINO.depth], 0.0012)
+  // 紙の箱。ふたを開けて、中に立てて詰めてある
+  const card = library.material('cardboard', 0xb4a084)
+  const box = new Group()
+  addMesh(box, roundedBox([0.33, 0.004, 0.2], 0.001), card, [0, 0.002, 0])
+  for (const s of [-1, 1]) {
+    addMesh(box, roundedBox([0.33, 0.07, 0.004], 0.001), card, [0, 0.035, s * 0.1])
+    addMesh(box, roundedBox([0.004, 0.07, 0.2], 0.001), card, [s * 0.165, 0.035, 0])
+  }
+  for (let row = 0; row < 4; row++) for (let i = 0; i < 22; i++) {
+    if (row === 3 && i > 13) continue
+    resin(box, tile.clone(), tones[(row + Math.floor(i / 6)) % 5], [-0.147 + i * 0.0134, 0.043 + random() * 0.002, -0.069 + row * 0.046], [0, Math.PI / 2, 0])
+  }
+  box.position.set(-0.24, 0, -0.1)
+  box.rotation.y = 0.2
+  object.add(box)
+  // 弧を描いて並べている列と、まだ置いていない数個
+  for (let i = 0; i < 13; i++) {
+    const a = -0.5 + i * 0.125
+    resin(object, tile.clone(), tones[Math.floor(i / 3) % 5], [-0.08 + Math.sin(a) * 0.36, DOMINO.height / 2, -0.16 + Math.cos(a) * 0.34], [0, a + Math.PI / 2, 0])
+  }
+  for (const [i, [x, z, turn]] of ([[0.3, -0.12, 0.5], [0.37, -0.05, -0.7], [0.25, -0.02, 1.4]] as const).entries()) resin(object, tile.clone(), tones[i + 1], [x, 0.0061 + (i === 2 ? 0 : 0), z], [-Math.PI / 2, 0, turn])
+  return { place: '挑戦に使ったドミノ', object, views: tableViews(0.44, [0.02, 0.035, 0.08], 0.02), lighting: tableLight(15) }
+}
+
+/** 棚から下ろした、鉄道模型の車両。 */
+function createModelTrains(library: SurfaceLibrary): InsertSet {
+  const object = createTable(library, library.material('wood', 0x6c4c34), 0x4c5058)
+  const [matte, steel] = [brush(0.85), brush(0.32, 0.7)]
+  const relief = createRelief(1402)
+  for (const [i, [tone, stripe, nose]] of ([[0xb08a3c, 0x7c2420, false], [0x9c2c24, 0xb4b0a4, true], [0xaeb2b4, 0x1c4a8c, true]] as const).entries()) {
+    const z = -0.13 + i * 0.105
+    // 砕石を敷いた、短い線路の台
+    const stand = new Group()
+    addMesh(stand, roundedBox([0.4, 0.012, 0.07], 0.003, 0.4), library.material('wood', 0x9c7450), [0, 0.006, 0])
+    matte(stand, sheet(120, 14, [0.38, 0.054], 1, (u, v) => [(u - 0.5) * 0.38, 0.012 + 0.0055 * Math.sin(Math.PI * v) ** 0.5 + 0.0006 * relief(u * 90, v * 13), (0.5 - v) * 0.054]), (x, _, w) => new Color(0x7c766c).multiplyScalar(0.8 + 0.3 * relief(x * 240, w * 240)))
+    for (let k = 0; k < 26; k++) matte(stand, roundedBox([0.0065, 0.0024, 0.036], 0.0006), 0x4a3a2e, [-0.18 + k * 0.0144, 0.0184, 0])
+    for (const s of [-1, 1]) steel(stand, roundedBox([0.38, 0.0032, 0.0022], 0.0005), 0x9c9894, [0, 0.0212, s * 0.0115])
+    const car = createDisplayCar(tone, stripe, nose)
+    // 車輪
+    for (const dx of [-0.085, -0.062, 0.062, 0.085]) for (const s of [-1, 1]) steel(car, new CylinderGeometry(0.0068, 0.0068, 0.0024, 20).rotateX(Math.PI / 2), 0x3a3c3e, [dx, 0.0082, s * 0.0115])
+    car.position.set(0.01, 0.0214, 0)
+    stand.add(car)
+    stand.position.set((i - 1) * 0.045, 0, z)
+    stand.rotation.y = -0.14
+    object.add(stand)
+  }
+  return { place: '会場に並ぶ模型', object, views: tableViews(0.36, [0.03, 0.04, 0.06]), lighting: tableLight(26) }
+}
+
+/** 摘みたてのいちご。 */
+function createStrawberryPack(library: SurfaceLibrary): InsertSet {
+  const object = createTable(library, library.material('wood', 0xa8865c), 0x5c6c58)
+  for (const [x, z, turn, seed] of [[-0.13, -0.1, 0.12, 1403], [0.09, -0.07, -0.1, 1404]] as const) {
+    const pack = createBerryPack(seed)
+    pack.position.set(x, 0, z)
+    pack.rotation.y = turn
+    object.add(pack)
+  }
+  // 台に置いた数粒
+  const juicy = new MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.26, side: DoubleSide })
+  for (const [x, z, turn, size] of [[-0.03, 0.045, 0.7, 1.15], [0.03, 0.065, -0.6, 1.05], [-0.1, 0.05, 2.1, 1]] as const) addMesh(object, createBerryGeometry(true), juicy, [x, 0.0185 * size, z], [-1.42, turn, 0]).scale.setScalar(size)
+  return { place: '摘みたてのいちご', object, views: tableViews(0.36, [-0.02, 0.02, 0.02]), lighting: tableLight(24) }
+}
+
 /** 石こうで取ったクマの足型と、熊よけの鈴・スプレー。 */
 function createBearGoods(library: SurfaceLibrary): InsertSet {
   const object = createTable(library, library.material('wood', 0x9c8468), 0x4c5248)
@@ -5539,6 +5613,9 @@ const FACTORIES: Readonly<Record<InsertId, (library: SurfaceLibrary) => InsertSe
   bearGoods: createBearGoods,
   stormKit: createStormKit,
   missingGirl: createMissingGirl,
+  dominoBox: createDominoBox,
+  modelTrains: createModelTrains,
+  strawberries: createStrawberryPack,
   observatory: createObservatory,
   ledTubes: createLedTubes,
   waterMeter: createWaterMeter,

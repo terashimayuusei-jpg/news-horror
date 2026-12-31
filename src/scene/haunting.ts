@@ -44,9 +44,11 @@ import { createRandom } from '../broadcast/textures.ts'
 import { SLOT } from './furniture.ts'
 import { createFatalScenes } from './fatalScenes.ts'
 import { createNoiseVolume } from './noiseVolume.ts'
+import { createPostcards } from './postcards.ts'
 import { DOOR, ROOM, WINDOW } from './room.ts'
 import { type RoomSurfaces, TILE } from './roomSurfaces.ts'
 import { sheet, turned } from './shapes.ts'
+import { createWallShadows } from './wallShadows.ts'
 import { createWindowBreak } from './windowBreak.ts'
 
 const HAUNTING = {
@@ -717,7 +719,8 @@ export function createHaunting(
   const ownGouges = createOwnGouges()
   scene.add(ownCrack.object, ceilingNeedles.object, ownGouges.mesh)
   const papers = createStormPapers()
-  scene.add(papers.mesh)
+  const [postcards, wallShadows] = [createPostcards(), createWallShadows()]
+  scene.add(papers.mesh, postcards.mesh, wallShadows.object)
   // 玄関から入ってくる男。外部モデルが無いときは、窓の侵入者が代わりに入ってくる
   const doorIntruder = createDoorIntruder()
   // 画面を覆うほど迫るため、背後の部屋を計算せずに済むよう先に描く
@@ -736,7 +739,7 @@ export function createHaunting(
   // ANM-10 と同じ、造作のない白い人影
   const pale = createFacelessFigure(library)
   scene.add(intruder.object, shadow, glare, visitor.object, pale.object)
-  const fatalScenes = createFatalScenes(scene, library, glare, surfaces, windowBreak, screen)
+  const fatalScenes = createFatalScenes(scene, library, glare, surfaces, windowBreak, screen, picture)
 
   const face = new Vector3()
   const bite = new Vector3()
@@ -1082,6 +1085,12 @@ export function createHaunting(
       const { airCrack: cracked, needleCeiling: pierced, clawWall: clawed } = atmosphere
       papers.mesh.visible = atmosphere.stormRoom !== null
       if (atmosphere.stormRoom !== null) papers.update(atmosphere.stormRoom)
+      const { postcards: posted, wallShadows: shaded } = atmosphere
+      postcards.mesh.visible = posted !== null
+      if (posted !== null) postcards.update(posted, atmosphere.wreck === null)
+      // 壁が差し替わる結末では、影も消える
+      wallShadows.object.visible = shaded !== null && atmosphere.crash === null && atmosphere.staged === null
+      if (shaded !== null) wallShadows.update(shaded, atmosphere.lamp, elapsedSeconds)
       ownGouges.mesh.visible = clawed !== null && atmosphere.staged?.ending !== 'wallEyes'
       if (clawed !== null) {
         ownGouges.setDrawn(clawStrokes(clawed))

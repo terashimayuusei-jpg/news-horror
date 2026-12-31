@@ -1,5 +1,6 @@
 import {
   BufferGeometry,
+  CanvasTexture,
   CylinderGeometry,
   Group,
   InstancedMesh,
@@ -7,6 +8,7 @@ import {
   MeshStandardNodeMaterial,
   PlaneGeometry,
   Quaternion,
+  SRGBColorSpace,
   type Texture,
   TorusGeometry,
   Vector3,
@@ -14,7 +16,9 @@ import {
 import { roundedBox } from '../../scene/shapes.ts'
 import { addMesh, markDynamic, type SurfaceLibrary, type Vec3, worldBox } from '../kit.ts'
 import { createPicture, createRandom, type Ctx } from '../textures.ts'
-import { type Brush, brush } from './props.ts'
+import { ANOMALY_TIMING } from '../broadcastConfig.ts'
+import { type Brush, brush, type PropModel } from './props.ts'
+import { addRod } from './street.ts'
 
 const JP_FONT = '"Noto Sans JP", "BIZ UDPGothic", "Yu Gothic", sans-serif'
 const MINCHO_FONT = '"Noto Serif JP", "BIZ UDPMincho", "Yu Mincho", serif'
@@ -326,4 +330,76 @@ export function createPostCounter(library: SurfaceLibrary, faces: MeshStandardNo
   matte(object, roundedBox([0.24, 0.16, 0.18], 0.012), 0x3a4146, [0.75, 1.055, -0.02])
   matte(object, new CylinderGeometry(0.028, 0.03, 0.09, 18), 0x3f7a5c, [0.3, 1.02, 0.1])
   return object
+}
+
+/** 自室の宛名。ANM-99 の画面と、自室へ届き続けるはがきで同じ字を使う */
+export const OWN_ADDRESS = ['西町3丁目8', '灯荘 204号室'] as const
+
+const ADDRESSES = [
+  '本町2丁目14', '港町5丁目3 201号室', '緑町1丁目9', '東町6丁目22', '南町4丁目17 305号室', '川端町8', '桜木町2丁目5', '北町7丁目11', '中町3丁目20 102号室', '泉町1丁目6',
+  '旭町9丁目2', '寺町4丁目13', '新町2丁目8 406号室', '松原町15', '栄町5丁目19', '丘町3丁目1', '浜町6丁目7', '幸町2丁目24 103号室', '坂町1丁目12', '山手町10',
+] as const
+
+export interface AddressMonitor extends PropModel {
+  /** time は放送の時計、since は異変が現れてからの秒数（null は正常）。読み取るたびに、宛名が1行ずつ下へ送られる */
+  update(time: number, since: number | null): void
+}
+
+/** 仕分けの機械が読み取った宛名を、上から順に映す画面。正面は +Z、原点は足元。 */
+export function createAddressMonitor(): AddressMonitor {
+  const [object, target] = [markDynamic(new Group()), new Group()]
+  object.add(target)
+  const [matte, steel] = [brush(0.6), brush(0.4, 0.6)]
+  const [w, h, y] = [1.12, 0.7, 1.62]
+  matte(target, roundedBox([w + 0.06, h + 0.06, 0.05], 0.012), 0x1b1f22, [0, y, -0.028])
+  steel(object, new CylinderGeometry(0.025, 0.025, y, 14), 0x8d9496, [0, y / 2, -0.06])
+  steel(object, roundedBox([0.62, 0.03, 0.42], 0.01), 0x7c8486, [0, 0.015, -0.06])
+  addRod(object, [0, 0.5, -0.06], [0.2, 0.03, 0.08], 0.01, new MeshStandardNodeMaterial({ color: 0x7c8486, roughness: 0.4, metalness: 0.6 }), 8)
+  const canvas = document.createElement('canvas')
+  canvas.width = 896
+  canvas.height = 560
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('2D Canvas を使えません')
+  const picture = new CanvasTexture(canvas)
+  picture.colorSpace = SRGBColorSpace
+  picture.anisotropy = 4
+  const face = addMesh(target, new PlaneGeometry(w, h), new MeshStandardNodeMaterial({ color: 0x050505, emissive: 0xffffff, emissiveMap: picture, emissiveIntensity: 0.85, roughness: 0.95 }), [0, y, 0.001])
+  face.castShadow = false
+  const rows = 5
+  let drawn = ''
+  const lineAt = (index: number, from: number): string => (index >= from ? `${OWN_ADDRESS[0]} ${OWN_ADDRESS[1]}` : ADDRESSES[(((index * 7) % ADDRESSES.length) + ADDRESSES.length) % ADDRESSES.length])
+  return {
+    object,
+    target,
+    setCorrupted() {},
+    update(time, since) {
+      const every = ANOMALY_TIMING.addressEvery
+      const latest = Math.floor(time / every)
+      const from = since === null ? Infinity : Math.floor((time - since) / every) + 1
+      const lines = Array.from({ length: rows }, (_, i) => lineAt(latest - i, from))
+      const key = `${latest}/${lines.join('/')}`
+      if (key === drawn) return
+      drawn = key
+      ctx.fillStyle = '#0b1a26'
+      ctx.fillRect(0, 0, 896, 560)
+      ctx.fillStyle = '#1d4a66'
+      ctx.fillRect(0, 0, 896, 78)
+      ctx.textBaseline = 'middle'
+      ctx.textAlign = 'left'
+      ctx.fillStyle = '#b4c4c8'
+      ctx.font = `800 44px ${JP_FONT}`
+      ctx.fillText('宛名の読み取り', 26, 42)
+      lines.forEach((line, i) => {
+        const row = 126 + i * 94
+        if (i === 0) {
+          ctx.fillStyle = '#17384c'
+          ctx.fillRect(0, row - 46, 896, 92)
+        }
+        ctx.fillStyle = i === 0 ? '#c4ccc8' : '#8ea4ac'
+        ctx.font = `800 62px ${JP_FONT}`
+        ctx.fillText(line, 26, row + 3, 844)
+      })
+      picture.needsUpdate = true
+    },
+  }
 }

@@ -176,6 +176,12 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
           await later(newsSlot(news, null, false), null, 0, `news/${id}_later`)
           for (const anomaly of ANOMALIES.filter((entry) => entry.target === 'video' && entry.fits(news))) await later(newsSlot(news, anomaly, false), anomaly, 7.5, `news/${anomaly.id}_later`)
         }
+        for (const camera of [1, 2]) {
+          const page = news.cuts ? news.cuts.lastIndexOf(camera) : -1
+          if (page < 0 || news.cuts.indexOf(camera) === page) continue
+          setCut(camera, { page, seconds: 4 })
+          await shoot(`news/${id}_later_${camera + 1}`, viewOf(newsSlot(news, null, false), 34, null, 0, {}, { page }), TV_ONLY)
+        }
         for (const order of news.inserts.keys()) {
           setCut(0, { seconds: 2, insert: order })
           await shoot(`news/${id}_insert_${order + 1}`, viewOf(newsSlot(news, null, false), 3), TV_ONLY)

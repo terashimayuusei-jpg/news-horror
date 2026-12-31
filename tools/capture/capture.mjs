@@ -70,7 +70,7 @@ const capture = {
   transform(code, id) {
     try {
       if (id.endsWith('/src/main.ts')) {
-        const sized = patch(code, 'const { innerWidth: width, innerHeight: height } = window', 'const [width, height] = [1920, 1080]')
+        const sized = patch(code, 'const { width, height } = viewSize()', 'const [width, height] = [1920, 1080]')
         // 決まったニュースや結末だけを撮るときは、その現場と、部屋の TV に映す見本のニュースの現場だけを準備する
         const near = '[...[...NEWS, ...LIGHT_NEWS].filter(({ id }) => new URLSearchParams(location.search).get("only").split(",").concat("NRM-24").includes(id)).map(({ scene }) => scene)].includes(news.scene)'
         const chosen = !groups.every((group) => ['news', 'ending'].includes(group)) ? sized : patch(

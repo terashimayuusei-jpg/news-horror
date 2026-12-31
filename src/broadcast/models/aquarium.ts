@@ -129,7 +129,7 @@ export function createLightShafts(): Group {
 }
 
 /** 横から見た輪郭（鼻先が +X）で作る魚。profile は、位置・上・下・厚みの半分。長さは1。尾ほど大きく揺れるよう、X を残す */
-function createFishGeometry(paint: (x: number, y: number) => Color, deep: number): BufferGeometry {
+function createFishGeometry(paint: (x: number, y: number) => Color, deep: number, close: boolean): BufferGeometry {
   const body = sheet(14, 20, [1, 1], 1, (u, v) => {
     const a = -u * Math.PI * 2
     const high = deep * Math.sin(Math.PI * Math.min(1, v ** 0.62)) ** 0.85 * (1 - 0.25 * v) + 0.012
@@ -147,11 +147,20 @@ function createFishGeometry(paint: (x: number, y: number) => Color, deep: number
     back.computeVertexNormals()
     return [one(0.001), back]
   }
+  // 間近を泳ぐ魚は、ひれの縁を丸くする
+  const arched = (from: number, to: number, base: number, tall: number): BufferGeometry[] => {
+    const one = (z: number): BufferGeometry => sheet(10, 3, [1, 1], 1, (u, v) => [from + (to - from) * u - v * 0.07, base * Math.sin(Math.PI * (0.2 + 0.55 * (1 - u))) + tall * v * Math.sin(Math.PI * Math.min(u * 0.86 + 0.1, 1)) ** 0.6, z])
+    const back = one(-0.001)
+    back.setIndex(Array.from(back.getIndex()?.array ?? []).reverse())
+    back.computeVertexNormals()
+    return [one(0.001), back]
+  }
+  const upright = close ? arched(0.2, -0.27, deep * 0.86, deep * 0.55) : fin([[-0.2, deep * 0.5], [0.18, deep * 0.85], [0.08, deep * 1.45], [-0.24, deep * 0.8]])
   const parts = [
     body,
     ...fin([[-0.32, 0.02], [-0.32, 0.03], [-0.5, deep * 1.15], [-0.43, 0]]),
     ...fin([[-0.32, -0.03], [-0.32, -0.02], [-0.43, 0], [-0.5, -deep * 1.15]]),
-    ...fin([[-0.2, deep * 0.5], [0.18, deep * 0.85], [0.08, deep * 1.45], [-0.24, deep * 0.8]]),
+    ...upright,
     ...fin([[-0.05, -deep * 0.8], [-0.24, -deep * 0.42], [-0.28, -deep * 0.75], [-0.12, -deep * 1.25]]),
   ].map((part) => tinted(part, (x, y) => paint(x, y)))
   const eyes = [-1, 1].map((s) => tinted(new SphereGeometry(deep * 0.13, 8, 6).translate(0.41, deep * 0.12, s * deep * 0.2), 0x0a0c0e))
@@ -178,17 +187,34 @@ export interface Fishes {
   update(time: number): void
 }
 
+/** ANM-98 で、窓のこちら側の広間を泳ぐ魚と、放置した後の自室を泳ぐ魚。広さだけが違う */
+export type FishRoom = 'tank' | 'hall' | 'bedroom'
+
 /** 群れで回る魚。尾は、頂点を曲げて振る。 */
-export function createFishes(): Fishes {
+export function createFishes(room: FishRoom = 'tank'): Fishes {
   const object = markDynamic(new Group())
   const silver = (x: number, y: number): Color => new Color(0x9fb2bc).lerp(new Color(0x23404e), smooth(0.005, 0.07, y)).lerp(new Color(0xd8e2e6), smooth(0, -0.06, y) * 0.6).multiplyScalar(0.95 + 0.05 * Math.sin(x * 60))
   const striped = (x: number, y: number): Color => new Color(Math.sin(x * 22 + 1) > 0.25 ? 0x1c2024 : 0xc8b458).multiplyScalar(1 - 1.4 * Math.max(0, y))
   const red = (x: number, y: number): Color => new Color(0xa8503c).lerp(new Color(0xd8b8a0), smooth(0, -0.12, y)).multiplyScalar(0.95 + 0.08 * Math.sin(x * 40))
-  const schools: readonly School[] = [
+  const tank: readonly School[] = [
     { count: 300, length: 0.19, deep: 0.115, paint: silver, center: [-0.4, 2.55, -3.3], ring: [2.7, 0.35, 1.35], spread: 0.42, pace: 0.24 },
     { count: 34, length: 0.24, deep: 0.27, paint: striped, center: [0.2, 1.5, -2.6], ring: [3, 0.5, 1.3], spread: 0.6, pace: -0.12, loose: true },
     { count: 13, length: 0.52, deep: 0.2, paint: red, center: [0, 1.85, -3.6], ring: [3.4, 0.7, 1.5], spread: 0.5, pace: 0.085, loose: true },
   ]
+  const rooms: Readonly<Record<FishRoom, readonly School[]>> = {
+    tank,
+    hall: [
+      { ...tank[1], count: 9, center: [-0.1, 1.72, 0.72], ring: [2.6, 0.42, 0.2], spread: 0.3, pace: -0.15 },
+      { ...tank[2], count: 3, center: [-0.2, 2, 0.62], ring: [3, 0.36, 0.16], spread: 0.2, pace: 0.11 },
+      { ...tank[0], count: 46, center: [-0.4, 2.15, 0.62], ring: [2.9, 0.24, 0.2], spread: 0.18, pace: 0.2 },
+    ],
+    bedroom: [
+      { ...tank[1], count: 14, center: [0, 1.25, -0.95], ring: [1.15, 0.5, 0.6], spread: 0.22, pace: -0.3 },
+      { ...tank[2], count: 3, center: [0, 1.2, -1.2], ring: [1.2, 0.4, 0.3], spread: 0.2, pace: 0.22 },
+      { ...tank[0], count: 70, center: [0, 1.75, -1.1], ring: [1.25, 0.22, 0.55], spread: 0.2, pace: 0.42 },
+    ],
+  }
+  const schools = rooms[room]
   const [matrix, at, turn, angles, scale] = [new Matrix4(), new Vector3(), new Quaternion(), new Euler(), new Vector3()]
   const swim = schools.map(({ count, length, deep, paint, center, ring, spread, pace, loose }, k) => {
     const material = new MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.15 })
@@ -198,7 +224,7 @@ export function createFishes(): Fishes {
     // positionLocal は、1匹ごとの向きと位置を掛けた後の値なので、体の横の向き（side）を別に渡して曲げる
     const side = attribute<'vec2'>('side', 'vec2')
     material.positionNode = positionLocal.add(vec3(side.x, 0, side.y).mul(wag))
-    const shape = createFishGeometry(paint, deep)
+    const shape = createFishGeometry(paint, deep, room !== 'tank')
     const sides = new InstancedBufferAttribute(new Float32Array(count * 2), 2).setUsage(DynamicDrawUsage)
     shape.setAttribute('side', sides)
     const mesh = new InstancedMesh(shape, material, count)
@@ -346,17 +372,8 @@ export function createDiver(library: SurfaceLibrary, trim: number): Diver {
     return leg
   })
   mergeStatic(body)
-  // 口元から、間を置いて昇る泡
-  const bubble = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, color: 0xbfe6f4 })
-  bubble.opacityNode = attribute<'vec3'>('normal', 'vec3').z.abs().oneMinus().mul(0.7).add(0.16)
-  const count = 54
-  const bubbles = new InstancedMesh(new SphereGeometry(1, 10, 8), bubble, count)
-  bubbles.frustumCulled = false
-  bubbles.raycast = () => {}
-  object.add(bubbles)
-  const random = createRandom(215)
-  const seeds = Array.from({ length: count }, () => ({ lag: random() * 0.9, burst: Math.floor(random() * 3), x: (random() - 0.5) * 2, z: (random() - 0.5) * 2, size: 0.006 + random() ** 2 * 0.02 }))
-  const matrix = new Matrix4()
+  const breath = createBreath([0.05, 0.54, 0.14])
+  object.add(breath.object)
   return {
     object,
     update(time) {
@@ -365,19 +382,64 @@ export function createDiver(library: SurfaceLibrary, trim: number): Diver {
       // 小さな円を描いて磨く
       arm.rotation.set(-0.1 * Math.cos(time * 4.2), 0.24 * Math.sin(time * 4.2) + 0.1 * Math.sin(time * 0.6), 0)
       legs.forEach((leg, i) => (leg.rotation.x = 0.16 + 0.3 * Math.sin(time * 1.7 + i * Math.PI)))
+      breath.update(time)
+    },
+  }
+}
+
+/** 口元から、間を置いて昇る泡。at は口の位置。 */
+export function createBreath([mouthX, mouthY, mouthZ]: Vec3): { object: InstancedMesh; update(time: number): void } {
+  const bubble = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, color: 0xbfe6f4 })
+  bubble.opacityNode = attribute<'vec3'>('normal', 'vec3').z.abs().oneMinus().mul(0.7).add(0.16)
+  const count = 54
+  const bubbles = new InstancedMesh(new SphereGeometry(1, 10, 8), bubble, count)
+  bubbles.frustumCulled = false
+  bubbles.raycast = () => {}
+  const random = createRandom(215)
+  const seeds = Array.from({ length: count }, () => ({ lag: random() * 0.9, burst: Math.floor(random() * 3), x: (random() - 0.5) * 2, z: (random() - 0.5) * 2, size: 0.006 + random() ** 2 * 0.02 }))
+  const matrix = new Matrix4()
+  return {
+    object: markDynamic(bubbles),
+    update(time) {
       seeds.forEach(({ lag, burst, x, z, size }, i) => {
         const age = ((time * 0.33 + burst / 3) % 1) * 3 - lag
         const up = age * (0.75 + size * 9)
         const near = Math.min(1, Math.max(0, age * 2))
         const wide = 0.03 + up * 0.09
         const r = age > 0 && up < 2.6 ? size * near * (1 + up * 0.25) : 0
-        matrix.makeScale(r, r * 0.8, r).setPosition(0.05 + x * wide + 0.03 * Math.sin(age * 7 + i), 0.54 + up, 0.14 + z * wide * 0.5)
+        matrix.makeScale(r, r * 0.8, r).setPosition(mouthX + x * wide + 0.03 * Math.sin(age * 7 + i), mouthY + up, mouthZ + z * wide * 0.5)
         bubbles.setMatrixAt(i, matrix)
       })
       bubbles.instanceMatrix.needsUpdate = true
     },
   }
 }
+
+/** ANM-98: 水の満ちた所の、床と壁で揺れる光の網。fine は網の細かさ、level は明るさ（0〜1） */
+export function createRipples(faces: readonly { size: readonly [number, number]; at: Vec3; turn: Vec3 }[], fine = 1.1): { object: Group; setLevel(level: number): void } {
+  const object = markDynamic(new Group())
+  const level = uniform(0)
+  const material = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending, fog: false })
+  const noiseAt = createNoiseVolume()
+  const net = noiseAt(vec3(positionWorld.xz.mul(fine).add(positionWorld.yy.mul(fine)), timeNode.mul(0.24)), 2).abs()
+  material.colorNode = color(0x4f9ab8).mul(smoothstep(0.1, 0, net)).mul(level).mul(0.3)
+  for (const { size, at, turn } of faces) {
+    const mesh = new Mesh(new PlaneGeometry(...size), material)
+    mesh.position.set(...at)
+    mesh.rotation.set(...turn)
+    mesh.raycast = () => {}
+    object.add(mesh)
+  }
+  return { object, setLevel: (value) => (level.value = value) }
+}
+
+/** 水の満ちた広間の、床と、水槽の窓の周りの壁 */
+export const createHallRipples = (): ReturnType<typeof createRipples> =>
+  createRipples([
+    { size: [16, 6], at: [0, 0.004, 3.2], turn: [-Math.PI / 2, 0, 0] },
+    { size: [16, 1.6], at: [0, TANK.top + 0.92, 0.14], turn: [0, 0, 0] },
+    ...[-1, 1].map((s) => ({ size: [4, 4.6] as const, at: [s * (TANK.half + 2.14), 2.3, 0.14] as Vec3, turn: [0, 0, 0] as Vec3 })),
+  ])
 
 /** 窓ガラスと、内側に付いた藻。磨き終えた所だけ、藻がない。 */
 export function createTankWindow(wiped: readonly (readonly [x: number, y: number, radius: number])[]): Group {

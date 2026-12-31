@@ -62,6 +62,8 @@ export interface WorldOutcome {
  * intercom: 玄関脇のインターホンが鳴り、画面の顔が近づく。その後も鳴り続ける / curtain: カーテンがひとりでに閉まり、裏から人の形が押す
  * clawWall: 右の壁紙が、内側から引っかかれて裂け、4本ずつの爪の跡が増え続ける
  * stormRoom: 部屋が暴風で揺れ、紙が舞い、突風が間を空けて繰り返す
+ * postcards: 玄関の郵便受けから、この部屋宛てのはがきが差し込まれ、床に積もり続ける
+ * wallShadows: 電気スタンドが瞬くたびに、そこにいない人の影が、壁に1人ずつ増える
  * airCrack: テレビの左手前の空中にひびが走り、欠けた穴の奥で目が開く。その後も、間を置いて覗く / needleCeiling: 天井から針の先が突き出し、増え続けて、1本ずつ落ちる
  */
 export type HauntId =
@@ -93,6 +95,8 @@ export type HauntId =
   | 'needleCeiling'
   | 'clawWall'
   | 'stormRoom'
+  | 'postcards'
+  | 'wallShadows'
 
 export interface ErodeOutcome {
   kind: 'player_erode'
@@ -121,6 +125,7 @@ export interface ErodeOutcome {
  * abduction: 天井の継ぎ目から光が漏れ、屋根ごと吹き飛んで、空の船へ吸い上げられる。気がつくと船の中で、大勢に囲まれている
  * spiritedAway: 背後で鈴が鳴り、振り向いても誰もいない。向き直ると、目の前に神がいて、顔を覗き込まれる
  * capybaraFlood: 部屋にいる1頭のカピバラが、明かりの瞬くたびに増え、窓の外まで埋まって、目の前まで積み上がる
+ * drowned: 床から水が満ち、天井との隙間が消える。水の底で、水槽の魚が泳いでいる
  * airRaid: 窓の外へ光が次々に落ち、最後の1つがこの部屋へ来る（異変ではなく、三日目の最後の緊急ニュースの結末）
  *
  * 異変1つに結末1つ。同じ結末を、別の異変で使い回さない。
@@ -135,7 +140,7 @@ export type FatalEnding =
   | StagedEnding
 
 /** 専用の見せ場を fatalScenes.ts が描く結末 */
-export type StagedEnding = 'wallEyes' | 'signWorker' | 'lastTrain' | 'ceilingShade' | 'roomFire' | 'sealedFace' | 'drainHair' | 'mannequins' | 'flatline' | 'skyEye' | 'resuscitation' | 'cupboard' | 'darkEyes' | 'bearBurst' | 'abduction' | 'spiritedAway' | 'capybaraFlood' | 'airRaid'
+export type StagedEnding = 'wallEyes' | 'signWorker' | 'lastTrain' | 'ceilingShade' | 'roomFire' | 'sealedFace' | 'drainHair' | 'mannequins' | 'flatline' | 'skyEye' | 'resuscitation' | 'cupboard' | 'darkEyes' | 'bearBurst' | 'abduction' | 'spiritedAway' | 'capybaraFlood' | 'drowned' | 'airRaid'
 
 export interface FatalOutcome {
   kind: 'player_fatal'
@@ -1622,6 +1627,47 @@ export const ANOMALIES: readonly Anomaly[] = [
       kind: 'player_fatal',
       message: 'テレビの脇に、カピバラが1頭、座っている。……さっきまで、いなかった。',
       ending: 'capybaraFlood',
+    },
+  },
+  {
+    id: 'ANM-98',
+    name: '水の中の水族館',
+    difficulty: 'hard',
+    target: 'video',
+    effect: 'floodedHall',
+    fits: at('aquarium'),
+    outcome: {
+      kind: 'player_fatal',
+      message: '足元が、冷たい。……床に、水が張っている。',
+      ending: 'drowned',
+    },
+  },
+  {
+    id: 'ANM-99',
+    name: '同じ宛名の年賀状',
+    difficulty: 'hard',
+    target: 'video',
+    prop: true,
+    effect: 'sameAddress',
+    fits: at('postOffice'),
+    outcome: {
+      kind: 'player_erode',
+      message: '郵便受けに、はがきが差し込まれた。……西町3丁目8、灯荘204号室。この部屋だ。',
+      haunt: 'postcards',
+    },
+  },
+  {
+    id: 'ANM-100',
+    name: '気球に透ける人影',
+    difficulty: 'hard',
+    target: 'video',
+    prop: true,
+    effect: 'balloonShadows',
+    fits: at('balloonField'),
+    outcome: {
+      kind: 'player_erode',
+      message: '電気スタンドが、一度だけ瞬いた。……壁に、誰かの影が映っている。',
+      haunt: 'wallShadows',
     },
   },
 ]

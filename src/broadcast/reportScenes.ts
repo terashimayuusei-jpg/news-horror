@@ -36,7 +36,7 @@ import { createBakeryFront, createBakeryOven, createBreadShelf } from './models/
 import { createBear, createBuriedHead, createInterviewee, createStandoffMan, createVisitant, type IntervieweeId, type IntervieweeModel, SHELF_PALLOR } from './models/characters.ts'
 import { createClinicDesk, createClinicRoom, createExamBed, createLightBox, createNeckStethoscope, createPartition, createStethoscope, LIGHT_BOX } from './models/clinic.ts'
 import { addTethers, BALLOON, type BalloonLook, createHotAirBalloon, createInflator } from './models/balloons.ts'
-import { createAquariumHall, createDiver, createFishes, createGlassPrints, createLightShafts, createRay, createSeabed, createTankWindow } from './models/aquarium.ts'
+import { createAquariumHall, createBreath, createDiver, createFishes, createGlassPrints, createHallRipples, createLightShafts, createRay, createSeabed, createTankWindow } from './models/aquarium.ts'
 import { createCity } from './models/city.ts'
 import { createChildRoom, createKeepsakes, createRandoseru, createSchoolHat, createShoulderHair } from './models/childRoom.ts'
 import { CLOCK_SHOP, createClockShop } from './models/clockShop.ts'
@@ -47,6 +47,7 @@ import { createDealerDesk, createExchangeScreens, createOfficeChair, createPrice
 import { createBouquet, createDriverCab } from './models/driverCab.ts'
 import { createSurveyScreen, createTvCorner } from './models/electronics.ts'
 import { createDrumLoad } from './models/drumLoad.ts'
+import { createDominoes, createGoalBell, type DominoSpot, lineDominoes, pictureDominoes } from './models/dominoes.ts'
 import { createDrapedFigure, windFolds } from './models/drapedFigure.ts'
 import { createEyeballs } from './models/eyeballs.ts'
 import { createPhoneMonitor, createPillarBars, createSightingMap, MAP_HEIGHT } from './models/bearTown.ts'
@@ -80,11 +81,12 @@ import { createDome, createObservingDesk, createReflector, createStarViews, STAR
 import { createAbandonedRoad, createHillside, createTunnelGate, createTunnelPortal, createTunnelSign, hillLevel } from './models/oldTunnel.ts'
 import { createBridgePost, createNewBridge, createOldBridge } from './models/oldBridge.ts'
 import { createBystanders, createPedestrian, TURNING_PEDESTRIAN } from './models/people.ts'
+import { createModelTrain, createRailwayLayout, createToyCrossing, createTracks, LAYOUT } from './models/modelRailway.ts'
 import { createMoon } from './models/moon.ts'
 import { createLensPrints, createMeteor, createMushroomCloud } from './models/phenomena.ts'
 import { createAwardFrame, createAwardTable, createPoliceBox, createStationFlag } from './models/policeBox.ts'
 import { createBearStage, createCheckout, createSoldOutShelf } from './models/popupStore.ts'
-import { cardFace, cardMaterial, createMailCart, createPigeonholes, createPostCounter, createSortingMachine } from './models/postOffice.ts'
+import { cardFace, cardMaterial, createAddressMonitor, createMailCart, createPigeonholes, createPostCounter, createSortingMachine } from './models/postOffice.ts'
 import { createDeckChair, createLookout, createShootingStars, createSkyCamera, createStarPicnic, createTownLights, lookoutLevel } from './models/stargazing.ts'
 import { createDrainHair, createFoamTube, createFrozenSink, createHouseBack, createIcicleRow, createIcyPail } from './models/plumbing.ts'
 import {
@@ -128,6 +130,7 @@ import { createPassFurniture, createPassGround, createPlowBlade, createSnowLumps
 import { createCoatRack, createHangingBanner, createPlatform, createSaleCard, createSaleWagon } from './models/store.ts'
 import { createRuinedHouse, createStormTown, createTerrace, createWreckMaterials } from './models/stormTown.ts'
 import { addPowerLines, addRod, createBlockWall, createConeBar, createHouse, createLanterns, createOutdoorUnit, createShop, createTrafficCone, createUtilityPole } from './models/street.ts'
+import { BERRY_HOUSE, createBerryBed, createBerryHouse, createBerryPack } from './models/strawberries.ts'
 import { createGhostTrain, createTrainCar } from './models/train.ts'
 import { createExerciseMat, createFoldingTable, createGymnasium, createTrainingDummy, DUMMY_REST, type TrainingDummy } from './models/trainingDummy.ts'
 import { createCharredCartons, createExtinguisher, createFireEngine, createWarehouseHall, HALL } from './models/warehouse.ts'
@@ -2389,7 +2392,7 @@ const GLASS_PRINTS = [
   [-1.15, 2.3, -0.4], [0.75, 1.9, 0.3], [-0.55, 1.2, -0.1], [-1.75, 2.45, 0.22], [0.3, 2.4, -0.28], [-2.6, 2.1, 0.4], [-0.75, 2.65, 0.05],
 ] as const
 
-/** NRM-30・ANM-04: 休館日の水族館の、大水槽の掃除。広間からの全景・窓を磨くダイバー・飼育員への取材をつなぐ。手形は、窓と中継カメラのレンズに付く。 */
+/** NRM-30・ANM-04 / 98: 休館日の水族館の、大水槽の掃除。広間からの全景・窓を磨くダイバー・飼育員への取材をつなぐ。手形は、窓と中継カメラのレンズに付く。水の満ちた広間では、窓のこちら側を魚が泳ぐ。 */
 export function createAquariumScene(library: SurfaceLibrary, handprint: Texture): FieldScene {
   const scene = baseScene(0x07324c, 0.062)
   scene.add(new HemisphereLight(0x8fd4f0, 0x1c4a5c, 1.5))
@@ -2433,6 +2436,9 @@ export function createAquariumScene(library: SurfaceLibrary, handprint: Texture)
 
   const aquarist = addInterview(scene, library, 'aquarist', [0.6, 0, 2.15], -0.16, [0.78, 1.24, 2.62], 0x2f6f86)
   const lamp = createSpot(scene, 0xfff0dc, 0, [-0.7, 2.7, 4.6], [0.6, 1.3, 2.1], 0.4, 9)
+  // ANM-98: 広間を泳ぐ魚・床と壁の光の網・話す飼育員の口から昇る泡
+  const [strays, ripples, breath] = [createFishes('hall'), createHallRipples(), createBreath([0.6, 1.52, 2.3])]
+  scene.add(strays.object, ripples.object, breath.object)
 
   const views: CameraSet = [
     new FieldCamera(48, [0.9, 1.6, 6.2], [-0.4, 1.85, 0], 0.5),
@@ -2463,6 +2469,19 @@ export function createAquariumScene(library: SurfaceLibrary, handprint: Texture)
       if (interview) aimLamp(lamp, [-0.7, 2.7, 4.6], [0.6, 1.3, 2.1])
       else aimLamp(lamp, [-1.4, 2.6, 4.4], [-2.35, 0.9, 1.25])
       lamp.intensity = interview ? 26 : cut.camera === 0 ? 12 : 0
+      const flooded = effect === 'floodedHall'
+      strays.object.visible = flooded
+      ripples.object.visible = flooded
+      breath.object.visible = flooded && interview
+      if (flooded) {
+        strays.update(time)
+        // 画面の外から、泳いで入ってくる
+        strays.object.position.x = -7 * (1 - smooth(0, ANOMALY_TIMING.floodSeconds, effectSeconds))
+        ripples.setLevel(smooth(0, ANOMALY_TIMING.floodSeconds, effectSeconds))
+        breath.update(time)
+        // 揺れる水が、灯も揺らす
+        lamp.intensity *= 1 + 0.12 * Math.sin(time * 2.3) * Math.sin(time * 1.1 + 1)
+      }
       refreshShadows(`${cut.camera}`)
       // 切り替えた先のカメラのレンズにも、同じ手形が付いている
       if (lensPrints.object.parent !== field.view.camera) field.view.camera.add(lensPrints.object)
@@ -2754,7 +2773,7 @@ export function createClockShopScene(library: SurfaceLibrary): FieldScene {
   return field
 }
 
-/** NRM-34・ANM-33: 年賀状の仕分けが続く郵便局。窓口わきの丸いポスト・仕分けの機械・局長への取材をつなぐ。 */
+/** NRM-34・ANM-33 / 99: 年賀状の仕分けが続く郵便局。窓口わきの丸いポスト・仕分けの機械・局長への取材をつなぐ。 */
 export function createPostOfficeScene(library: SurfaceLibrary): FieldScene {
   const scene = baseScene(0x1c1a18, 0.018)
   scene.add(new HemisphereLight(0xf4f4ee, 0x9c9486, 2.7))
@@ -2787,6 +2806,13 @@ export function createPostOfficeScene(library: SurfaceLibrary): FieldScene {
     { at: [-0.95, 0, -1.3], turn: 1 },
     { at: [1.35, 0, -0.35], turn: 0.42 },
   ])
+  // 機械が読み取った宛名の画面
+  const monitor = createAddressMonitor()
+  const monitors = addRoving(scene, monitor, [
+    { at: [0.42, 0, -2.25], turn: 0.05 },
+    { at: [-0.66, -0.55, -3.14], turn: 0.5 },
+    { at: [0.95, 0, -2.3], turn: 0.12 },
+  ])
   const lamp = createSpot(scene, 0xfff0dc, 34, [1.6, 3, 4.2], [-0.6, 0.9, 0], 0.7, 12)
 
   const views: CameraSet = [
@@ -2800,8 +2826,8 @@ export function createPostOfficeScene(library: SurfaceLibrary): FieldScene {
     view: views[0],
     exposure: 1.02,
     saturation: 1,
-    props: { blackPostBox: posts.bounds },
-    update({ time, cut, effect }) {
+    props: { blackPostBox: posts.bounds, sameAddress: monitors.bounds },
+    update({ time, cut, effectSeconds, effect }) {
       const { camera } = cut
       field.view = views[camera]
       field.view.update(time, cut.seconds)
@@ -2810,6 +2836,8 @@ export function createPostOfficeScene(library: SurfaceLibrary): FieldScene {
       machine.update(time)
       posts.moveTo(camera)
       post.setCorrupted(effect === 'blackPostBox')
+      monitors.moveTo(camera)
+      monitor.update(time, effect === 'sameAddress' ? effectSeconds : null)
       if (camera === 1) aimLamp(lamp, [1.3, 2.9, 1.3], [0, 0.95, -1.3])
       else if (camera === 2) aimLamp(lamp, [0.9, 2.7, 3.4], [2.2, 1.2, 0.6])
       else aimLamp(lamp, [1.6, 3, 4.2], [-0.8, 0.9, 0])
@@ -2923,7 +2951,7 @@ export function createSkyDeckScene(library: SurfaceLibrary): FieldScene {
 /** 夜の会場に並ぶ気球の、見た目と置き場所。先頭の、笑顔の1機が異変になる */
 const FESTIVAL: readonly { at: Vec3; look: BalloonLook }[] = [
   { at: [-9.5, 0, -24], look: { tones: ['#d8941c', '#c98414'], band: null, smile: true, basket: 0xb08a5c } },
-  { at: [9.5, 0, -29], look: { tones: ['#a8281f', '#b8b09c'], band: null, basket: 0xa07c50 } },
+  { at: [9.5, 0, -29], look: { tones: ['#a8281f', '#b8b09c'], band: null, haunted: true, basket: 0xa07c50 } },
   { at: [-27, 0, -44], look: { tones: ['#1f4a86', '#2f6a9c', '#1f4a86', '#a8a898'], band: '#c08a20', basket: 0x9a7448 } },
   { at: [1.5, 0, -52], look: { tones: ['#2f6a48', '#8a9c3c'], band: '#b8b09c', basket: 0xa88050 } },
   { at: [27, 0, -55], look: { tones: ['#6a2f78', '#a8486c', '#c07030'], band: null, basket: 0x9a7448 } },
@@ -2936,10 +2964,13 @@ const FESTIVAL_SMILE: readonly { at: Vec3; turn: number }[] = [
   { at: [-7.4, 0, -62], turn: 0.12 },
 ]
 
+/** 人影の透ける気球（ANM-100）の、映像ごとの置き場所 */
+const FESTIVAL_CROWD: readonly Vec3[] = [[9.5, 0, -29], [9.5, 0, -29], [13.6, 0, -42]]
+
 /** 取材の間だけ、笑顔の気球に重ならないよう、奥へ下げる1機の番号と置き場所 */
 const FESTIVAL_ASIDE: { index: number; at: Vec3 } = { index: 3, at: [-21, 0, -80] }
 
-/** NRM-36・ANM-53: 日の暮れた河川敷で、つないだ熱気球が炎で光る催し。会場の全景・バーナーのアップ・操縦士への取材をつなぐ。 */
+/** NRM-36・ANM-53 / 100: 日の暮れた河川敷で、つないだ熱気球が炎で光る催し。会場の全景・バーナーのアップ・操縦士への取材をつなぐ。 */
 export function createBalloonFestival(library: SurfaceLibrary): FieldScene {
   const scene = baseScene(0x232a3c, 0.0075)
   addSky(scene, 0x0c1428, 0x5a4a58, 0.8).set({ stars: 0.6 })
@@ -2958,8 +2989,8 @@ export function createBalloonFestival(library: SurfaceLibrary): FieldScene {
     addTethers(balloon.object, library, [0, 0, 0], 5.2)
     return balloon
   })
-  const [smiling] = balloons
-  const bounds = new Box3()
+  const [smiling, shadowed] = balloons
+  const [bounds, crowdBounds] = [new Box3(), new Box3()]
   // 手前の1機。籠とバーナーだけが、アップの間に映る
   const near = createHotAirBalloon(library, { tones: ['#b8b09c', '#2c5a8c'], band: '#a8281f', basket: 0xb08a5c }, 3)
   place(scene, near.object, [3.4, 0, -4.2])
@@ -2986,8 +3017,8 @@ export function createBalloonFestival(library: SurfaceLibrary): FieldScene {
     view: views[0],
     exposure: 1.15,
     saturation: 1.05,
-    props: { grinningBalloon: bounds },
-    update({ time, cut, effect }) {
+    props: { grinningBalloon: bounds, balloonShadows: crowdBounds },
+    update({ time, cut, effectSeconds, effect }) {
       const { camera } = cut
       field.view = views[camera]
       field.view.update(time, cut.seconds)
@@ -3013,10 +3044,15 @@ export function createBalloonFestival(library: SurfaceLibrary): FieldScene {
       else aimLamp(work, [5, 5.4, 6], [0, 0.8, -2])
       work.intensity = [60, 26, 34][camera]
       refreshShadows(`${camera}`)
+      shadowed.object.position.set(...FESTIVAL_CROWD[camera])
+      // 炎が上がるたびに、1人ずつ増える
+      shadowed.setCrowd(effect === 'balloonShadows' ? 1 + 4 * Math.min(effectSeconds / ANOMALY_TIMING.balloonShadows, 1) : 0)
       // 籠は離れているので、袋だけを範囲にする
-      const { x, y, z } = smiling.object.position
-      bounds.min.set(x - BALLOON.radius, y + BALLOON.mouth + 2, z)
-      bounds.max.set(x + BALLOON.radius, y + BALLOON.top, z + BALLOON.radius * 0.7)
+      for (const [box, { object }] of [[bounds, smiling], [crowdBounds, shadowed]] as const) {
+        const { x, y, z } = object.position
+        box.min.set(x - BALLOON.radius, y + BALLOON.mouth + 2, z)
+        box.max.set(x + BALLOON.radius, y + BALLOON.top, z + BALLOON.radius * 0.7)
+      }
     },
     dispose() {},
   }
@@ -5142,6 +5178,220 @@ export function createForestSearch(library: SurfaceLibrary): FieldScene {
         torch.intensity = 0.42 + 0.1 * shake * Math.sin(seconds * 60)
         range.set(new Vector3(-0.32, 1.18, -0.2), new Vector3(0.32, 1.95, 0.24)).translate(god.object.position)
       }
+      refreshShadows(`${camera}`)
+    },
+    dispose() {},
+  }
+  return field
+}
+
+/** DMY-09: 体育館のドミノ倒し。床に広がる絵・倒れていく列のアップ・最後の階段と鐘をつなぐ。 */
+export function createDominoHall(library: SurfaceLibrary): FieldScene {
+  const scene = baseScene(0x1c1e1e, 0.01)
+  scene.add(new HemisphereLight(0xf2f4ee, 0x9a8468, 2.5))
+  place(scene, createGymnasium(library), [0, 0, 0])
+  // 絵の周りで見守る、挑戦した人たち
+  scene.add(createBystanders(library, [
+    [-3.2, 2.5, 0.2, 0x35507c], [-2.5, 2.3, 0.1, 0x35507c], [-1.8, 2.55, 0, 0x7a3a34], [-0.9, 2.35, 0.1, 0x35507c], [0.1, 2.5, -0.1, 0x35507c],
+    [0.9, 2.3, -0.1, 0x7a3a34], [1.7, 2.5, -0.2, 0x35507c], [2.5, 2.35, -0.3, 0x35507c], [3.3, 2.6, -0.5, 0x5a6048], [-4.3, 3.6, 1.1, 0x35507c],
+  ]))
+
+  const picture = createDominoes(pictureDominoes([5.4, 2.8], [96, 48], 0.7, 0.046), false)
+  picture.object.position.set(-0.2, 0, 5)
+  scene.add(picture.object)
+  const tones = [0xa8281e, 0xb8862a, 0x2c6a9c, 0x3c8050, 0xb4b6b0]
+  const lines = createDominoes([
+    ...lineDominoes([[-6.3, 0, 7.1], [-5.5, 0, 7.9], [-6.1, 0, 8.7], [-5.3, 0, 9.3], [-4.6, 0, 9.0], [-3.7, 0, 9.4]], tones, 0.5, 0.036),
+    ...lineDominoes([[-5.4, 0, 6.6], [-4.7, 0, 7.4], [-5.2, 0, 8.2], [-4.5, 0, 8.6], [-3.6, 0, 8.4]], [...tones].reverse(), 0.8, 0.036),
+  ])
+  scene.add(lines.object)
+
+  // 赤い布の台の上の、階段と鐘。右から登って、最後の1個が鐘を打つ
+  const goal = new Group()
+  addMesh(goal, roundedBox([2.5, 0.42, 0.72], 0.012, 0.7), library.material('cloth', 0x8c2a24), [0.62, 0.21, 0])
+  const steps = 9
+  const rise = 0.0262
+  const paint = brush(0.6)
+  const lead = 0.16
+  for (let i = 0; i < steps; i++) {
+    const right = lead + 0.012 + (steps - i) * 0.052
+    const from = i === steps - 1 ? lead - 0.05 : right - 0.052
+    paint(goal, roundedBox([right - from, (i + 1) * rise, 0.11], 0.002), i % 2 ? 0x9c7c54 : 0xa88860, [(right + from) / 2, 0.42 + ((i + 1) * rise) / 2, 0])
+  }
+  const bell = createGoalBell(library)
+  place(goal, bell.object, [0, 0.42, 0])
+  mergeStatic(goal)
+  const climb: DominoSpot[] = []
+  const flat = Array.from({ length: 22 }, (_, i) => 1.75 - i * 0.052)
+  const start = 0.8
+  const [pace, hit] = [0.085, start + 31 * 0.085 + 0.12]
+  for (const [i, x] of [...flat, ...Array.from({ length: steps }, (_, k) => lead + (steps - 1 - k) * 0.052)].entries()) {
+    const step = Math.max(i - flat.length + 1, 0)
+    climb.push({ at: [x, 0.42 + step * rise, 0], turn: -Math.PI / 2, color: new Color(tones[i % tones.length]), fall: start + i * pace, rest: i === flat.length + steps - 1 ? 0.72 : step > 0 || i === flat.length - 1 ? 0.72 : 0.8 })
+  }
+  const last = createDominoes(climb)
+  goal.add(last.object)
+  place(scene, goal, [5.1, 0, 4.2], -0.12)
+  scene.add(createBystanders(library, [[4.1, 1.0, 0.3, 0x35507c], [5.0, 0.8, 0.1, 0x7a3a34], [5.8, 1.05, -0.1, 0x35507c], [6.8, 0.9, -0.3, 0x5a6048]]))
+
+  createSpot(scene, 0xfff2dc, 90, [2.4, 6, 9.5], [-0.4, 0, 5], 0.72, 18)
+  const detail = createSpot(scene, 0xffeed4, 30, [-7.4, 3.4, 7.2], [-4.9, 0, 8.2], 0.5, 10)
+  const views: CameraSet = [
+    new FieldCamera(40, [0.3, 4.9, 10.4], [0, 0, 5.0], 0.5),
+    new FieldCamera(32, [-3.55, 0.3, 10.35], [-4.85, 0.0, 8.3], 0.25),
+    new FieldCamera(30, [5.75, 1.02, 6.15], [5.5, 0.62, 4.2], 0.4),
+  ]
+  const refreshShadows = createShadowRefresh(scene)
+  const field: FieldScene = {
+    scene,
+    view: views[0],
+    exposure: 0.95,
+    saturation: 1,
+    update({ time, cut }) {
+      const { camera, seconds, page = 0 } = cut
+      field.view = views[camera]
+      field.view.update(time, seconds)
+      // 最後の文では、絵がすっかり現れている
+      const done = page >= 5
+      picture.update(camera === 0 && !done ? seconds : camera === 1 ? -1 : 99)
+      // 4文目は、途中で止まってしまった列
+      lines.update(camera === 1 ? seconds + (page === 3 ? 1.6 : 0) : 99, page === 3 ? 94 : undefined)
+      last.update(camera === 2 ? seconds : done ? 99 : -1)
+      bell.update(camera === 2 ? seconds - hit : -1)
+      aimLamp(detail, camera === 2 ? [4.2, 3, 6.6] : [-7.4, 3.4, 7.2], camera === 2 ? [5.4, 0.5, 4.2] : [-4.9, 0, 8.2])
+      const falling = seconds < 7 && !(camera === 0 && done)
+      refreshShadows(`${camera}:${falling ? Math.floor(seconds * 10) : 'still'}`)
+    },
+    dispose() {},
+  }
+  return field
+}
+
+/** DMY-10: 鉄道模型の巨大なジオラマ。会場の全景・駅と踏切・山のトンネルを、走る列車と一緒につなぐ。 */
+export function createRailwayExhibition(library: SurfaceLibrary): FieldScene {
+  const scene = baseScene(0x26262a, 0.02)
+  const ambient = new HemisphereLight(0xe4e8f0, 0x7c6c58, 1.1)
+  scene.add(ambient)
+  const height = 0.84
+  addMesh(scene, worldBox(16, 0.1, 13, 1.6), library.material('carpet', 0x5c5a5c), [0, -0.05, 0])
+  addMesh(scene, worldBox(16, 4, 0.1, 2.4), library.material('interior', 0x8c8a84), [0, 2, -4.2])
+  for (const s of [-1, 1]) addMesh(scene, worldBox(0.1, 4, 13, 2.4), library.material('interior', 0x8c8a84), [s * 7, 2, 0])
+  // 台を囲む柵と、見に来た人
+  const rail = brush(0.35, 0.6)
+  for (const [x, z] of [[-3.5, 2.3], [-1.75, 2.3], [0, 2.3], [1.75, 2.3], [3.5, 2.3], [-3.5, -2.3], [3.5, -2.3], [-3.5, 0], [3.5, 0]] as const) {
+    rail(scene, new CylinderGeometry(0.018, 0.018, 0.78, 12), 0x8a8c8c, [x, 0.39, z])
+    rail(scene, new CylinderGeometry(0.13, 0.14, 0.03, 24), 0x6c6e70, [x, 0.015, z])
+  }
+  scene.add(createBystanders(library, [[-0.62, -2.8, 0.9, 0x7a5a40], [0.1, -2.9, -0.9, 0x4a5a48], [2.15, -2.75, -1.1, 0x7c3c38], [2.75, -2.5, -1.4, 0x46566a], [-3.95, -0.9, 1.5, 0x4c4c58], [-4.0, 0.5, 1.7, 0x6c5c40], [4.05, -1.1, -1.4, 0x3c4c6c]]))
+
+  const tracks = createTracks()
+  place(scene, createRailwayLayout(library, tracks), [0, height, 0])
+  const trains = [createModelTrain(tracks[0], 0xaeb2b4, 0x1c4a8c, 8), createModelTrain(tracks[0], 0xb08a3c, 0x7c2420, 6), createModelTrain(tracks[1], 0x9c2c24, 0xb4b0a4, 5)]
+  for (const { object } of trains) place(scene, object, [0, height, 0])
+  const spot = new Vector3()
+  /** 手前の線路の、x の地点までの距離 */
+  const reach = (x: number): number => {
+    let best = [Infinity, 0]
+    for (let d = 0; d < tracks[0].length; d += 0.02) {
+      tracks[0].at(d, spot)
+      if (spot.z > 0.9 && Math.abs(spot.x - x) < best[0]) best = [Math.abs(spot.x - x), d]
+    }
+    return best[1]
+  }
+  /** 奥のトンネルの出口（右の口）までの距離 */
+  const mouth = (() => {
+    let best = [Infinity, 0]
+    for (let d = 0; d < tracks[0].length; d += 0.02) {
+      tracks[0].at(d, spot)
+      const far = Math.hypot(spot.x + 0.93, spot.z + 1.22)
+      if (far < best[0]) best = [far, d]
+    }
+    return best[1]
+  })()
+  const gate = reach(LAYOUT.crossing)
+  const crossing = createToyCrossing()
+  place(scene, crossing.object, [LAYOUT.crossing, height, 1.24])
+
+  createSpot(scene, 0xfff0d8, 70, [2.6, 4.4, 3.4], [-0.2, height, 0], 0.75, 12)
+  createSpot(scene, 0xd8e4ff, 26, [-3.6, 3.8, -1.4], [-0.6, height, -0.4], 0.7, 10)
+  const views: CameraSet = [
+    new FieldCamera(43, [2.7, 2.6, 4.7], [0.05, 1.12, -0.2], 0.5),
+    new FieldCamera(30, [-0.05, height + 0.2, 2.1], [-0.72, height + 0.05, 1.0], 0.12),
+    new FieldCamera(32, [0.3, height + 0.3, -0.72], [-0.86, height + 0.1, -1.2], 0.12),
+  ]
+  const atGate = new FieldCamera(28, [1.18, height + 0.17, 1.98], [0.6, height + 0.05, 1.14], 0.12)
+  const refreshShadows = createShadowRefresh(scene)
+  const speed = 0.3
+  const field: FieldScene = {
+    scene,
+    view: views[0],
+    exposure: 0.95,
+    saturation: 1.02,
+    update({ time, cut }) {
+      const { camera, seconds, page = 0 } = cut
+      const later = camera === 1 && page >= 4
+      field.view = later ? atGate : views[camera]
+      field.view.update(time, seconds)
+      // 映るたびに、列車が見せ場を通る所から走らせる
+      const from = camera === 0 ? reach(-1) + 0.4 : camera === 2 ? mouth - 0.45 : later ? gate - 0.85 : reach(-1.5)
+      const head = from + seconds * speed
+      trains[0].update(head)
+      trains[1].update(head + tracks[0].length * 0.5)
+      trains[2].update(head * 0.8 + 3.1)
+      const past = head - gate
+      crossing.update(later ? smooth(-0.8, -0.5, past) * smooth(2.5, 2.2, past) : 0, time)
+      refreshShadows(`${camera}:${later}:${Math.floor(seconds * 4)}`)
+    },
+    dispose() {},
+  }
+  return field
+}
+
+/** DMY-11: 冬のいちご狩り。温室の通路・棚から下がる実のアップ・農園の人への取材をつなぐ。 */
+export function createStrawberryHouse(library: SurfaceLibrary): FieldScene {
+  const scene = baseScene(0xb4c0c4, 0.012)
+  scene.add(new HemisphereLight(0xe4ecf0, 0x8c8c78, 1.7))
+  scene.add(createBerryHouse(library))
+  const { beds } = BERRY_HOUSE
+  const [far, close] = [new Group(), new Group()]
+  for (const [i, x] of beds.entries()) {
+    // 間近に映る所だけ、葉や実を細かく作る
+    const near = i === 1
+    place(scene, createBerryBed(library, near ? [-12.6, -1.5] : [-12.6, 1.2], 1310 + i, false), [x, 0, 0])
+    if (!near) continue
+    place(far, createBerryBed(library, [-1.5, 1.2], 1321, false), [x, 0, 0])
+    place(close, createBerryBed(library, [-1.5, 0.9], 1320, true), [x, 0, 0])
+  }
+  scene.add(far, close)
+  const visitors = createBystanders(library, [[-1.62, -3.4, -1.3, 0x7c3c44], [0.2, -4.6, 1.4, 0x4a5c74], [-0.22, -7.4, -1.5, 0x6c6440], [1.58, -5.6, 1.5, 0x5c4a64], [1.62, -8.6, -1.4, 0x46584a]])
+  scene.add(visitors)
+  const grower = addInterview(scene, library, 'berryGrower', [0.02, 0, -1.55], 0.16, [0.2, 1.13, -0.98], 0x5c7c5c)
+  const pack = createBerryPack(1330)
+  pack.rotation.x = 0.28
+  grower.held.add(pack)
+  addSun(scene, 0xffeccc, 2.6, [5, 9, 4], [0, 0.8, -2.5], 6)
+  const face = createSpot(scene, 0xfff0dc, 0, [1.3, 2.1, 1.3], [0, 1.45, -1.55], 0.4, 6)
+  const views: CameraSet = [
+    new FieldCamera(46, [0.28, 1.72, 2.1], [-0.12, 1.12, -4], 0.5),
+    new FieldCamera(28, [-0.08, 0.98, 0.42], [-0.66, 0.93, -0.12], 0.2),
+    new FieldCamera(35, [0.42, 1.52, 0.66], [0.0, 1.45, -1.55], 0.5),
+  ]
+  const refreshShadows = createShadowRefresh(scene)
+  const field: FieldScene = {
+    scene,
+    view: views[0],
+    exposure: 0.92,
+    saturation: 1.04,
+    update({ time, cut }) {
+      const { camera } = cut
+      field.view = views[camera]
+      field.view.update(time, cut.seconds)
+      grower.person.visible = camera === 2
+      visitors.visible = camera !== 1
+      close.visible = camera === 1
+      far.visible = camera !== 1
+      face.intensity = camera === 2 ? 15 : 0
+      grower.update(time, camera === 2)
       refreshShadows(`${camera}`)
     },
     dispose() {},

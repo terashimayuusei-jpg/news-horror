@@ -47,8 +47,16 @@ body {
 }
 
 .debug-panel summary {
+  width: max-content;
   pointer-events: auto;
   cursor: pointer;
+}
+
+/* 開いた行。数が多いときは、中だけを動かす */
+.debug-panel details > div {
+  max-height: 30vh;
+  overflow: auto;
+  pointer-events: auto;
 }
 
 .debug-panel button {
@@ -369,4 +377,98 @@ body {
 .encyclopedia-detail dd {
   grid-column: 2;
   margin: 0;
+}
+
+/* スマートフォン。画面の高さが 330〜400px しかないため、文字と間隔を詰める */
+html[data-phone] {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html[data-phone] canvas {
+  touch-action: none;
+}
+
+/* 縦に持たれている間は、横長のまま右へ90度回す。本体に付けるので、固定した文字も一緒に回る */
+html[data-turned] body {
+  position: fixed;
+  top: 0;
+  left: 100%;
+  width: 100dvh;
+  height: 100vw;
+  transform: rotate(90deg);
+  transform-origin: 0 0;
+}
+
+[data-phone] .hud-screen {
+  gap: 7px;
+  padding: 8px 20px;
+  box-sizing: border-box;
+  overflow: auto;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+[data-phone] .hud-screen h1 {
+  font-size: 24px;
+}
+
+[data-phone] .hud-screen h2 {
+  margin-top: 4px;
+  font-size: 15px;
+}
+
+[data-phone] .hud-record {
+  font-size: 12px;
+}
+
+[data-phone] .hud-actions {
+  margin-top: 6px;
+}
+
+[data-phone] :is(.hud-actions, .encyclopedia-header) button {
+  min-height: 44px;
+  padding: 6px 20px;
+  font-size: 15px;
+}
+
+[data-phone] .hud-status {
+  top: 6px;
+  left: 12px;
+  font-size: 12px;
+}
+
+[data-phone] .hud-message {
+  bottom: 2%;
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+[data-phone] .encyclopedia {
+  gap: 10px 20px;
+  padding: 8px 20px;
+}
+
+[data-phone] .encyclopedia-header h1 {
+  font-size: 20px;
+}
+
+[data-phone] .encyclopedia-header p {
+  font-size: 15px;
+}
+
+[data-phone] .encyclopedia-detail {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+[data-phone] .encyclopedia-detail h2 {
+  margin-bottom: 4px;
+  font-size: 17px;
+}
+
+[data-phone] .encyclopedia-detail dl {
+  font-size: 13px;
 }

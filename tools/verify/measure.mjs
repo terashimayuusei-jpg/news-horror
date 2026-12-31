@@ -2,7 +2,7 @@
 //   node tools/verify/measure.mjs load [--base <コミット>]        番組の準備が済むまでの秒数
 //   node tools/verify/measure.mjs profile                         準備の内訳（段階ごとに GPU を待つので、普段より遅い）
 //   node tools/verify/measure.mjs draw [絞り込み] [--base <コミット>]  1枚の重さ（GPU の ms）。絞り込みは正規表現
-//   node tools/verify/measure.mjs pipelines                       準備の後に作られるパイプライン（0が正しい）
+//   node tools/verify/measure.mjs pipelines [絞り込み]           準備の後に作られるパイプライン（0が正しい）。全部だと2分を超えるので、ID で分ける
 //   node tools/verify/measure.mjs outcomes [絞り込み]            怪異と結末を1つずつ準備しては流し、足りないパイプラインを数える。reverse か reverse:絞り込み で逆の順
 //   node tools/verify/measure.mjs days                            三日間とやり直しの、日替わりの待ちとパイプライン
 // draw の場面の名前: ニュースの ID と番号（NRM-25_1 など）・異変の ID と番号（ANM-70_1）・残る怪異（haunt-footprints）・結末（end-drainHair_0.9）。

@@ -8,12 +8,18 @@ import {
 } from 'three/webgpu'
 import { type CanvasPoint, type RegionId, TV_CANVAS_SIZE } from '../broadcast/tvCanvas.ts'
 import type { Tv } from '../scene/tv.ts'
+import { isTurned } from './device.ts'
 
 export const VIEW = {
   basePitch: MathUtils.degToRad(-4),
   maxYaw: MathUtils.degToRad(6),
   maxPitch: MathUtils.degToRad(4),
+  /** スマートフォンでテレビへ寄っている間に、余分に見回せる角度。寄る前に見えていた所まで届く */
+  nearYaw: MathUtils.degToRad(12),
+  nearPitch: MathUtils.degToRad(7),
   damping: 4,
+  /** 指で画面の端から端まで引いたとき、見回せる範囲の何倍を動かすか */
+  dragReach: 1.5,
 } as const
 
 export interface TvClick {
@@ -37,7 +43,8 @@ export interface ViewPose {
 }
 
 export interface Input {
-  update(deltaSeconds: number, view: ViewPose): void
+  /** near は、テレビへ寄っている割合（0〜1） */
+  update(deltaSeconds: number, view: ViewPose, near: number): void
   /** 視線の向き。普段見回せる端が ±1（右と上が正） */
   gaze(): CanvasPoint
   /** 視線を正面へ即座に戻す */
@@ -63,10 +70,10 @@ export function createInput({ canvas, camera, scene, tv, bed, regionAt, onClick 
 
   const toNdc = (event: MouseEvent): Vector2 => {
     const rect = canvas.getBoundingClientRect()
-    return new Vector2(
-      ((event.clientX - rect.left) / rect.width) * 2 - 1,
-      1 - ((event.clientY - rect.top) / rect.height) * 2,
-    )
+    const x = (event.clientX - rect.left) / rect.width
+    const y = (event.clientY - rect.top) / rect.height
+    // 縦に持たれている間は、映像が右へ90度回っている
+    return isTurned() ? new Vector2(y * 2 - 1, x * 2 - 1) : new Vector2(x * 2 - 1, 1 - y * 2)
   }
 
   const pick = (ndc: Vector2): TvClick => {
@@ -89,32 +96,47 @@ export function createInput({ canvas, camera, scene, tv, bed, regionAt, onClick 
     return { source: 'none', region: null, point: null }
   }
 
-  const handleMove = (event: PointerEvent): void => {
-    pointer.copy(toNdc(event))
+  /** 指で触れている位置。マウスでは使わない */
+  let touched: Vector2 | null = null
+  const handleDown = (event: PointerEvent): void => {
+    if (event.pointerType === 'touch' && event.isPrimary) touched = toNdc(event)
   }
-  const handleLeave = (): void => {
-    pointer.set(0, 0)
+  const handleMove = (event: PointerEvent): void => {
+    if (event.pointerType !== 'touch') {
+      pointer.copy(toNdc(event))
+      return
+    }
+    if (!touched || !event.isPrimary) return
+    // 指では、景色をつかんで引く。離しても、その向きのまま
+    const next = toNdc(event)
+    pointer.sub(next.clone().sub(touched).multiplyScalar(VIEW.dragReach)).clampScalar(-1, 1)
+    touched = next
+  }
+  const handleLeave = (event: PointerEvent): void => {
+    if (event.pointerType === 'touch') touched = null
+    else pointer.set(0, 0)
   }
   const handleClick = (event: MouseEvent): void => {
     onClick(pick(toNdc(event)))
   }
 
+  canvas.addEventListener('pointerdown', handleDown)
   canvas.addEventListener('pointermove', handleMove)
   canvas.addEventListener('pointerleave', handleLeave)
   canvas.addEventListener('click', handleClick)
 
   return {
-    update(deltaSeconds, view) {
+    update(deltaSeconds, view, near) {
       const { rotation } = camera
       rotation.y = MathUtils.damp(
         rotation.y,
-        view.yaw - pointer.x * VIEW.maxYaw * view.freedom,
+        view.yaw - pointer.x * (VIEW.maxYaw + VIEW.nearYaw * near) * view.freedom,
         VIEW.damping * view.haste,
         deltaSeconds,
       )
       rotation.x = MathUtils.damp(
         rotation.x,
-        VIEW.basePitch + view.pitch + pointer.y * VIEW.maxPitch * view.freedom,
+        VIEW.basePitch + view.pitch + pointer.y * (VIEW.maxPitch + VIEW.nearPitch * near) * view.freedom,
         VIEW.damping * view.haste,
         deltaSeconds,
       )
@@ -130,6 +152,7 @@ export function createInput({ canvas, camera, scene, tv, bed, regionAt, onClick 
       camera.rotation.set(VIEW.basePitch, 0, 0, 'YXZ')
     },
     dispose() {
+      canvas.removeEventListener('pointerdown', handleDown)
       canvas.removeEventListener('pointermove', handleMove)
       canvas.removeEventListener('pointerleave', handleLeave)
       canvas.removeEventListener('click', handleClick)

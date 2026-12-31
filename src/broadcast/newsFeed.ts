@@ -56,6 +56,9 @@ export type SceneId =
   | 'bearTown'
   | 'islandPort'
   | 'forestSearch'
+  | 'dominoHall'
+  | 'modelRailway'
+  | 'strawberryHouse'
 
 /**
  * 中継の合間に挟む、題材だけを見せる映像（insertScenes.ts）。中継現場は映らない。
@@ -137,6 +140,9 @@ export type InsertId =
   | 'bearGoods'
   | 'stormKit'
   | 'missingGirl'
+  | 'dominoBox'
+  | 'modelTrains'
+  | 'strawberries'
   | 'zooGate'
   | 'roadBoard'
   | 'flowers'
@@ -1164,6 +1170,58 @@ export const LIGHT_NEWS: readonly NewsContent[] = [
     inserts: ['ramen'],
     // 丼のアップ → 会場の全景 → 大鍋 → 並んだ丼 → 大鍋 → 会場
     cuts: ['insert', 0, 1, 2, 1, 0],
+  },
+  {
+    id: 'DMY-09',
+    headline: '体育館で3万個のドミノ倒し 見事に成功',
+    body: [
+      '市内の体育館で、3万個を並べたドミノ倒しが行われました。',
+      '挑戦したのは、高校生と卒業生、合わせて42人です。',
+      '床いっぱいに、初日の出と富士山の絵を並べました。',
+      '途中で2回倒してしまい、並べ終えるまでに4日かかりました。',
+      '最後の1個が鐘を鳴らすと、会場は大きな拍手に包まれました。',
+      '片づけは1時間。来年は、5万個に挑戦したいということです。',
+    ],
+    scene: 'dominoHall',
+    caption: { kind: 'report', place: '市内の体育館' },
+    inserts: ['dominoBox'],
+    // 箱のドミノ → 倒れていく列 → 床の絵が現れる → 途中で止まった列 → 最後の階段と鐘 → 現れた絵
+    cuts: ['insert', 1, 0, 1, 2, 0],
+  },
+  {
+    id: 'DMY-10',
+    headline: '鉄道模型の巨大ジオラマ 線路400メートル',
+    body: [
+      '鉄道模型を走らせる、巨大なジオラマの展示が始まりました。',
+      '畳24枚分の台に、町や山、駅の景色が作り込まれています。',
+      '線路の長さは、合わせておよそ400メートルに上ります。',
+      '愛好家の28人が、1年半をかけて仕上げました。',
+      '家の明かりや踏切も、一つずつ本物のように動きます。',
+      '展示は来月5日まで。元日のほかは、毎日開かれるということです。',
+    ],
+    scene: 'modelRailway',
+    caption: { kind: 'report', place: '市民文化センター' },
+    inserts: ['modelTrains'],
+    // 並んだ車両 → 会場の全景 → 駅を通る列車 → 山のトンネル → 踏切 → 会場
+    cuts: ['insert', 0, 1, 2, 1, 0],
+  },
+  {
+    id: 'DMY-11',
+    headline: 'いちご狩りが始まる 甘い香りの温室',
+    body: [
+      '冬の味覚、いちご狩りが市の南にある農園で始まりました。',
+      '温室の中は20度ほど。甘い香りでいっぱいです。',
+      '棚は大人の胸の高さで、かがまずに摘み取れます。',
+      '今年は秋の日差しに恵まれ、粒が大きいということです。',
+      '農園の人は「へたの近くまで赤い粒が食べごろです」と話します。',
+      'いちご狩りは5月の末まで。予約が必要だということです。',
+    ],
+    scene: 'strawberryHouse',
+    caption: { kind: 'report', place: '市南部の農園' },
+    inserts: ['strawberries'],
+    // 摘みたての粒 → 温室の中 → 棚の実 → 温室の中 → 農園の人の話 → 棚の実
+    cuts: ['insert', 0, 1, 0, 2, 1],
+    speaker: { camera: 2, role: 'いちご農園の代表', name: '三浦 稔さん' },
   },
 ]
 

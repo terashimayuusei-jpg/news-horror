@@ -129,7 +129,7 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
 
   // ---- 実際のクリック ----
   let playing = null
-  /** 指摘が正解になる点（on）と、いちばん遠い誤指摘になる点（off）。座標はページの px */
+  /** 指摘が正解になる点（on）と、いちばん遠い誤指摘になる点（off）。座標はページの px（スマートフォンを縦に持っていても、横長の画面での値） */
   const aim = () => {
     const bounds = tv.boundsOnView(camera)
     const [on, off] = [[], []]
@@ -148,7 +148,7 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
     const away = ({ x, y }) => Math.hypot(x - midX, y - midY)
     const center = on.reduce((best, point) => (away(point) < away(best) ? point : best))
     const far = off.sort((a, b) => Math.hypot(b.x - center.x, b.y - center.y) - Math.hypot(a.x - center.x, a.y - center.y))[0]
-    const toPage = ({ x, y }) => [(bounds.x + (bounds.w * x) / 1280) * innerWidth, (bounds.y + (bounds.h * y) / 720) * innerHeight]
+    const toPage = ({ x, y }) => [(bounds.x + (bounds.w * x) / 1280) * renderer.domElement.clientWidth, (bounds.y + (bounds.h * y) / 720) * renderer.domElement.clientHeight]
     return { on: toPage(center), off: far ? toPage(far) : null, share: on.length / (on.length + off.length) }
   }
   const until = async (test, seconds, what) => {
@@ -198,7 +198,8 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
       })
     },
     /** 全ニュースの準備を済ませた後、映りうる場面をひと通り描いて、増えた数を数える */
-    async countPipelines() {
+    async countPipelines(filter) {
+      const wanted = new RegExp(filter)
       await renderer.setAnimationLoop(null)
       await prepareAll()
       const before = globalThis.__pipelines
@@ -210,8 +211,9 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
         }
         if (globalThis.__pipelines > start) log(`  ${name} で +${globalThis.__pipelines - start}（${globalThis.__pipelineNames.slice(start - globalThis.__pipelines).join(' ')}）`)
       }
-      for (const news of ALL_NEWS) for (const presented of [true, false]) for (const t of [2, 9, 14, 20, 26, 33]) await seen(`${news.id} ${t}秒`, 1, () => viewOf(newsSlot(news, null, presented), t))
+      for (const news of ALL_NEWS) if (wanted.test(news.id)) for (const presented of [true, false]) for (const t of [2, 9, 14, 20, 26, 33]) await seen(`${news.id} ${t}秒`, 1, () => viewOf(newsSlot(news, null, presented), t))
       for (const anomaly of ANOMALIES) {
+        if (!wanted.test(anomaly.id)) continue
         const news = NEWS.find(anomaly.fits)
         if (news) for (const presented of [true, false]) await seen(anomaly.id, 2, () => viewOf(newsSlot(news, anomaly, presented), 14, anomaly, 5))
         const { outcome } = anomaly
