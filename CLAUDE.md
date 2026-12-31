@@ -72,6 +72,7 @@
   - WebGPU のない端末では WebGL 2 で動く（`phone.mjs <フォルダ> <異変の ID> webgl` で確かめられる）。準備は、同じ PC で約28秒 → 約67秒に延びる。
   - 実機の速さ・メモリの上限・音は、まだ確かめていない。
   - 配信する一式には、`zombie.glb`（再配布できない。仮モデルになる）と、使っていない `tv_crawler.glb` を入れない。
+  - 遊べるページ: https://claude.ai/artifact/WN7EmByjsPZiFrEbYPTHRo （作成者だけが開ける。`npm run build` の `dist` から、上の2つを除いて載せる。1回に送れるのは64MB までなので、モデルは分けて送る）。直したときは、`index.html` と `assets/` を載せ直す。
 - **三日間（ユーザーの指定）:** 1日（約10分）の放送を見届けて眠ると、翌日へ進む。進行は `daybreak`（「○日目」の表示）→ 放送 → `finished` → `sleeping` → 翌日の `daybreak`。三日目だけ `cleared` になる。
   - 番組は日ごとに組む（`createProgram`）。前日までに流れたニュース・解説・異変（`Checkpoint.aired`）は、三日間で二度は使わない。
   - 一日目は易しいもの、三日目は難しいものに偏らせる。偏りの強さは `GAME.dayDifficultySpread`。必ず正常な最初の枠は、一日目だけにする。
