@@ -202,10 +202,13 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
         }
       }
       return Object.entries(rows).map(([name, takes]) => {
-        const total = median(takes.map((take) => PASS_KINDS.reduce((sum, kind) => sum + take[kind], 0)))
+        const totals = takes.map((take) => PASS_KINDS.reduce((sum, kind) => sum + take[kind], 0)).sort((a, b) => a - b)
+        const total = median(totals)
+        // 窓の下の道のように、数回に1回だけ撮る物は、中央値に出ない
+        const heavy = totals[Math.floor(totals.length * 0.85)]
         const of = (kind) => median(takes.map((take) => take[kind]))
         const passes = PASS_KINDS.map((kind) => `${kind} ${of(kind).toFixed(1)}`).join('  ')
-        return `${name.padEnd(28)} 合計 ${total.toFixed(1)}ms  ${passes}  CPU ${of('cpu').toFixed(1)}  三角形 ${Math.round(of('triangles') / 1000)}千`
+        return `${name.padEnd(28)} 合計 ${total.toFixed(1)}ms（重い1枚 ${heavy.toFixed(1)}）  ${passes}  CPU ${of('cpu').toFixed(1)}  三角形 ${Math.round(of('triangles') / 1000)}千`
       })
     },
     /** 全ニュースの準備を済ませた後、映りうる場面をひと通り描いて、増えた数を数える */

@@ -404,7 +404,7 @@ export function createNoticeTrace({ town }: TraceHost): Trace {
       const pin = brush(0.4)
       for (const x of [-0.2, 0.24]) pin(sheetOf, new SphereGeometry(0.011, 8, 6), 0xa82018, [x, 1.725, 0.047])
       parts.push({ parent: town.laneSouth, object: place(sheetOf, [47.2, 0, 48.4], Math.PI + 0.6) })
-      return { parts, stops: [{ x: 45, z: 46.6, yaw: Math.PI - 0.7 }] }
+      return { parts, stops: [{ x: 45, z: 46.6, yaw: 0.9 - Math.PI }] }
     }
     const pasted = new Group()
     for (const room of [0, 1, 2, 3]) addMesh(pasted, new PlaneGeometry(0.24, 0.336), paper(), [doorX(room) + 0.02, FLATS.floor + 1.33, DOOR_FACE - 0.004], [0, Math.PI, room % 2 ? 0.03 : -0.02]).castShadow = false

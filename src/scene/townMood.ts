@@ -1,4 +1,4 @@
-import { Color, type FogExp2, type HemisphereLight, type Material, Mesh, MeshBasicMaterial, MeshStandardNodeMaterial, type Object3D, type Scene, type Texture, Vector4 } from 'three/webgpu'
+import { Box3, Color, type FogExp2, type HemisphereLight, InstancedMesh, type Material, Mesh, MeshBasicMaterial, MeshStandardNodeMaterial, type Object3D, type Scene, type Texture, Vector3, Vector4 } from 'three/webgpu'
 import { float, fract, materialColor, max, min, mix, positionWorld, sin, smoothstep, texture, uniform, uv, vec2, vec3 } from 'three/tsl'
 import type { Sky } from '../broadcast/fieldKit.ts'
 
@@ -44,6 +44,32 @@ const LOOK = {
   /** 昼の、遠くの山とビルの明るさ。灯を計算しない絵なので、ここで上げる */
   farNoon: [4.6, 4.9, 5.2],
 } as const
+
+/** 縁の波打ちの分まで含めた、抜け落ちた範囲の余白（m） */
+const RIM = 0.5
+
+/** その物の面が、抜け落ちた範囲に掛かっているか。掛からない物まで穴あきの材質にすると、町全体が約5ms 重くなる */
+function reaches(part: Mesh, chasm: Chasm): boolean {
+  const hole = new Box3(new Vector3(chasm.x[0] - RIM, -0.4, chasm.z[0] - RIM), new Vector3(chasm.x[1] + RIM, 0.4, chasm.z[1] + RIM))
+  part.updateWorldMatrix(true, false)
+  if (part instanceof InstancedMesh) {
+    part.computeBoundingBox()
+    return part.boundingBox !== null && part.boundingBox.clone().applyMatrix4(part.matrixWorld).intersectsBox(hole)
+  }
+  const { geometry, matrixWorld } = part
+  if (!geometry.boundingBox) geometry.computeBoundingBox()
+  if (!geometry.boundingBox?.clone().applyMatrix4(matrixWorld).intersectsBox(hole)) return false
+  const { position } = geometry.attributes
+  const { index } = geometry
+  const face = new Box3()
+  const corner = new Vector3()
+  for (let i = 0; i < (index ?? position).count; i += 3) {
+    face.makeEmpty()
+    for (let k = i; k < i + 3; k++) face.expandByPoint(corner.fromBufferAttribute(position, index ? index.getX(k) : k).applyMatrix4(matrixWorld))
+    if (face.intersectsBox(hole)) return true
+  }
+  return false
+}
 
 export interface TownDress {
   /** 物の材質と、空・霧を、その様子に合わせる。様子が変わるときだけ呼ぶ */
@@ -144,7 +170,9 @@ export function createTownDress(scene: Scene, roots: readonly Object3D[], far: O
       if (!(part instanceof Mesh) || Array.isArray(part.material)) return
       let plain = own.get(part)
       if (!plain) own.set(part, (plain = part.material as Material))
-      part.material = key ? dressed(plain, mood, key) : plain
+      if (!key) part.material = plain
+      else if (mood.chasm && !reaches(part, mood.chasm)) part.material = dressed(plain, { ...mood, chasm: null }, key.replace(/\+?holed/, ''))
+      else part.material = dressed(plain, mood, key)
     })
 
   let worn = ''

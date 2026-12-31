@@ -158,7 +158,7 @@ export function createMisshapenTrace({ library, scene }: TraceHost): Trace {
         }
       } else if (kind === 2) {
         // 首だけが、頭ひとつ半ほど伸びている
-        const rings = [[1.4, 0.055], [1.47, 0.051], [1.56, 0.047], [1.68, 0.045], [1.8, 0.046], [1.92, 0.053]]
+        const rings = [[1.4, 0.07], [1.46, 0.064], [1.53, 0.058], [1.62, 0.05], [1.72, 0.046], [1.82, 0.047], [1.92, 0.054]]
         addMesh(person.object, loft(rings.map(([y, r]) => ({ center: [0, y, 0.004], rx: r, rz: r })), 0.4, 0, 18), skin)
         group.position.y += 0.33
       }
@@ -514,8 +514,8 @@ export function createWindowsTrace({ panes, scene }: TraceHost): Trace {
   })
 }
 
-/** からすの形。止まっている所が原点で、正面は +Z。頭は、首の付け根を原点にして別に回す */
-export function createCrow(): { body: BufferGeometry; head: BufferGeometry; eye: BufferGeometry; plumage: MeshStandardNodeMaterial } {
+/** からすの形。止まっている所が原点で、正面は +Z。頭は、首の付け根を原点にして別に回す。coarse は、窓の下の道のように、小さく何百羽も映す所で使う粗い形 */
+export function createCrow(coarse = false): { body: BufferGeometry; head: BufferGeometry; eye: BufferGeometry; plumage: MeshStandardNodeMaterial } {
   // 重なり合う羽根。先ほど明るく、根元は上の羽根の陰になる
   const barbs = createPicture(256, 256, 741, (ctx, w, h, random) => {
     ctx.fillStyle = '#3c3f48'
@@ -556,60 +556,64 @@ export function createCrow(): { body: BufferGeometry; head: BufferGeometry; eye:
   const ring = (y: number, z: number, rx: number, rz = rx, x = 0) => ({ center: [x, y, z] as Vec3, rx, rz })
   /** 1枚の長い羽根。根元から先へ、薄く細くなる */
   const quill = (long: number, wide: number): BufferGeometry => {
-    const vane = new SphereGeometry(1, 8, 5).scale(wide, 0.0035, long / 2).translate(0, 0, -long / 2)
+    const vane = new SphereGeometry(1, coarse ? 4 : 8, coarse ? 3 : 5).scale(wide, 0.0035, long / 2).translate(0, 0, -long / 2)
     return vane
   }
   const body = mergeGeometries([
     // 尾の付け根から胸、首まで
-    dyed(0xa4a8b4, loft([ring(0.052, -0.1, 0.012, 0.01), ring(0.07, -0.074, 0.036, 0.03), ring(0.098, -0.036, 0.055, 0.052), ring(0.134, 0.004, 0.064, 0.062), ring(0.172, 0.034, 0.06, 0.058), ring(0.212, 0.052, 0.045, 0.047), ring(0.246, 0.064, 0.036, 0.038), ring(0.268, 0.07, 0.02, 0.02)], 0.11, 0, 20)),
+    dyed(0xa4a8b4, loft([ring(0.052, -0.1, 0.012, 0.01), ring(0.07, -0.074, 0.036, 0.03), ring(0.098, -0.036, 0.055, 0.052), ring(0.134, 0.004, 0.064, 0.062), ring(0.172, 0.034, 0.06, 0.058), ring(0.212, 0.052, 0.045, 0.047), ring(0.246, 0.064, 0.036, 0.038), ring(0.268, 0.07, 0.02, 0.02)], 0.11, 0, coarse ? 10 : 20)),
     // 尾羽は、扇に重なる
     ...[-2, -1, 0, 1, 2].map((i) => plain(0x565a66, quill(0.15, 0.013).rotateX(-0.72).rotateY(i * 0.06).translate(i * 0.007, 0.075 - Math.abs(i) * 0.002, -0.066))),
     ...[-1, 1].flatMap((s) => [
       // 畳んだ翼と、その先に揃う長い羽根
-      dyed(0xb0b4c0, loft([ring(0.2, 0.034, 0.008, 0.016, s * 0.046), ring(0.172, 0.014, 0.014, 0.046, s * 0.058), ring(0.13, -0.022, 0.014, 0.05, s * 0.062), ring(0.092, -0.066, 0.01, 0.034, s * 0.053), ring(0.064, -0.106, 0.004, 0.012, s * 0.036)], 0.1, 0, 16)),
+      dyed(0xb0b4c0, loft([ring(0.2, 0.034, 0.008, 0.016, s * 0.046), ring(0.172, 0.014, 0.014, 0.046, s * 0.058), ring(0.13, -0.022, 0.014, 0.05, s * 0.062), ring(0.092, -0.066, 0.01, 0.034, s * 0.053), ring(0.064, -0.106, 0.004, 0.012, s * 0.036)], 0.1, 0, coarse ? 8 : 16)),
       ...[0, 1, 2, 3].map((i) => plain(i % 2 ? 0x4a4e5a : 0x5a5e6a, quill(0.15 - i * 0.016, 0.011).rotateZ(s * 1.1).rotateX(-0.76 - i * 0.05).rotateY(s * 0.12).translate(s * (0.058 - i * 0.004), 0.118 - i * 0.011, -0.03))),
       // 脚と、つかまる指
       plain(0x24252a, new CylinderGeometry(0.0045, 0.004, 0.075, 6).translate(s * 0.024, 0.038, 0.006)),
-      ...[-0.5, 0, 0.5].map((a) => plain(0x24252a, new CylinderGeometry(0.0036, 0.002, 0.04, 5).rotateX(PI / 2 + 0.25).rotateY(a).translate(s * 0.024 + Math.sin(a) * 0.017, 0.002, 0.022))),
+      ...(coarse ? [] : [-0.5, 0, 0.5]).map((a) => plain(0x24252a, new CylinderGeometry(0.0036, 0.002, 0.04, 5).rotateX(PI / 2 + 0.25).rotateY(a).translate(s * 0.024 + Math.sin(a) * 0.017, 0.002, 0.022))),
     ]),
   ])
   const head = mergeGeometries([
-    dyed(0xa0a4b0, loft([ring(-0.036, -0.012, 0.033, 0.035), ring(-0.01, -0.002, 0.041, 0.047), ring(0.014, 0.006, 0.038, 0.046), ring(0.032, 0.008, 0.024, 0.03), ring(0.042, 0.008, 0.004, 0.006)], 0.2, 0, 18)),
+    dyed(0xa0a4b0, loft([ring(-0.036, -0.012, 0.033, 0.035), ring(-0.01, -0.002, 0.041, 0.047), ring(0.014, 0.006, 0.038, 0.046), ring(0.032, 0.008, 0.024, 0.03), ring(0.042, 0.008, 0.004, 0.006)], 0.2, 0, coarse ? 9 : 18)),
     // 太いくちばし。上は先が下へ曲がり、下は短い
-    plain(0x34363e, loft([ring(0.004, 0.036, 0.019, 0.017), ring(0.005, 0.062, 0.014, 0.014), ring(0, 0.09, 0.009, 0.0095), ring(-0.009, 0.112, 0.002, 0.003)], 0.2, 0, 12)),
-    plain(0x24262c, loft([ring(-0.011, 0.036, 0.015, 0.009), ring(-0.011, 0.068, 0.01, 0.006), ring(-0.01, 0.098, 0.002, 0.002)], 0.2, 0, 10)),
-    ...[-1, 1].map((s) => plain(0x0a0a0c, new SphereGeometry(0.0115, 10, 8).scale(0.6, 1, 1).translate(s * 0.036, 0.01, 0.026))),
+    plain(0x34363e, loft([ring(0.004, 0.036, 0.019, 0.017), ring(0.005, 0.062, 0.014, 0.014), ring(0, 0.09, 0.009, 0.0095), ring(-0.009, 0.112, 0.002, 0.003)], 0.2, 0, coarse ? 6 : 12)),
+    plain(0x24262c, loft([ring(-0.011, 0.036, 0.015, 0.009), ring(-0.011, 0.068, 0.01, 0.006), ring(-0.01, 0.098, 0.002, 0.002)], 0.2, 0, coarse ? 6 : 10)),
+    ...[-1, 1].map((s) => plain(0x0a0a0c, new SphereGeometry(0.0115, coarse ? 6 : 10, coarse ? 4 : 8).scale(0.6, 1, 1).translate(s * 0.036, 0.01, 0.026))),
   ])
-  const eye = mergeGeometries([-1, 1].map((s) => new SphereGeometry(0.0078, 10, 8).scale(0.6, 1, 1).translate(s * 0.0395, 0.0105, 0.0275)))
+  const eye = mergeGeometries([-1, 1].map((s) => new SphereGeometry(0.0078, coarse ? 6 : 10, coarse ? 4 : 8).scale(0.6, 1, 1).translate(s * 0.0395, 0.0105, 0.0275)))
   return { body, head, eye, plumage: new MeshStandardNodeMaterial({ map: barbs, vertexColors: true, roughness: 0.62, emissive: 0x0a0d13 }) }
 }
 
 /** ANM-74: 電線に鳥が並んでいる。進むと、一斉に首を向ける。二夜明けると、灯荘の塀と手すりにも止まっている */
 export function createBirdsTrace({ scene }: TraceHost): Trace {
-  interface Flock {
-    count: number
-    bodies: InstancedMesh
+  interface Perch {
+    at: Vec3
+    turn: number
+    size: number
+  }
+  interface Row {
     heads: InstancedMesh
     eyes: InstancedMesh
-    spots: readonly { at: Vec3; turn: number; size: number }[]
+    spots: readonly Perch[]
   }
-  const flocks: Flock[] = []
+  /** 段階ごとの、見上げる電線の列と、間近に来る塀や手すりの列 */
+  const flocks: Row[][] = []
   let [from, to, since, walked] = [0, 0, 10, 0]
   let aim: [number, number] = [0, 0]
-  let crow: ReturnType<typeof createCrow> | null = null
+  const crows = new Map<boolean, ReturnType<typeof createCrow>>()
   const turner = new Object3D()
-  const line = (a: Vec3, b: Vec3, sag: number, step: number, random: () => number): { at: Vec3; turn: number; size: number }[] => {
+  const line = (a: Vec3, b: Vec3, sag: number, step: number, random: () => number): Perch[] => {
     const curve = sagCurve(a, b, sag)
     const long = Math.hypot(b[0] - a[0], b[2] - a[2])
     const across = Math.atan2(b[0] - a[0], b[2] - a[2]) + PI / 2
-    const spots: { at: Vec3; turn: number; size: number }[] = []
+    const spots: Perch[] = []
     for (let s = 0.8; s < long - 0.6; s += step * (0.7 + random() * 0.9)) {
       const p = curve.getPoint(s / long)
       spots.push({ at: [p.x, p.y + 0.01, p.z], turn: across + (random() < 0.5 ? PI : 0) + (random() - 0.5) * 0.5, size: 0.9 + random() * 0.25 })
     }
     return spots
   }
-  const settle = ({ heads, eyes, spots }: Flock, blend: number): void => {
+  const settle = ({ heads, eyes, spots }: Row, blend: number): void => {
     spots.forEach(({ at: [x, y, z], turn, size }, i) => {
       const look = Math.atan2(aim[0] - x, aim[1] - z)
       const down = Math.atan2(y + 0.2 - 1.56, Math.hypot(aim[0] - x, aim[1] - z))
@@ -634,40 +638,48 @@ export function createBirdsTrace({ scene }: TraceHost): Trace {
           ...line([57, 6.3, 66.02], [77.4, 6.3, 66.02], 0.5, 0.36, random), ...line([57, 8.4, 66.55], [77.4, 8.4, 66.55], 0.45, 0.42, random),
           ...line([76.2, 1.3, 59.6], [86.3, 1.3, 59.6], 0, 0.5, random), ...line([x - 5.2, FLATS.floor + 1.18, top], [x + 5.4, FLATS.floor + 1.18, top], 0, 0.62, random).map((spot) => ({ ...spot, turn: (random() < 0.5 ? 0 : PI) + (random() - 0.5) * 0.6 })),
         ]
-    const { body, head, eye, plumage } = (crow ??= createCrow())
-    const [bodies, heads, eyes] = [new InstancedMesh(body, plumage, spots.length), new InstancedMesh(head, plumage, spots.length), new InstancedMesh(eye, new MeshBasicMaterial({ color: 0xb4ac86 }), spots.length)]
-    spots.forEach(({ at, turn, size }, i) => {
-      turner.position.set(...at)
-      turner.rotation.set(0, turn, 0)
-      turner.scale.setScalar(size)
-      turner.updateMatrix()
-      bodies.setMatrixAt(i, turner.matrix)
+    const near = ({ at: [, y] }: Perch): boolean => y < 5
+    const parts: InstancedMesh[] = []
+    flocks[stage] = [spots.filter((spot) => !near(spot)), spots.filter(near)].map((row, i): Row => {
+      const coarse = i === 0
+      const crow = crows.get(coarse) ?? createCrow(coarse)
+      crows.set(coarse, crow)
+      const { body, head, eye, plumage } = crow
+      const [bodies, heads, eyes] = [new InstancedMesh(body, plumage, row.length), new InstancedMesh(head, plumage, row.length), new InstancedMesh(eye, new MeshBasicMaterial({ color: 0xb4ac86 }), row.length)]
+      row.forEach(({ at, turn, size }, k) => {
+        turner.position.set(...at)
+        turner.rotation.set(0, turn, 0)
+        turner.scale.setScalar(size)
+        turner.updateMatrix()
+        bodies.setMatrixAt(k, turner.matrix)
+      })
+      settle({ heads, eyes, spots: row }, 0)
+      for (const mesh of [bodies, heads, eyes]) {
+        mesh.castShadow = false
+        // 画面の外にいる間は描かない
+        mesh.computeBoundingSphere()
+        parts.push(mesh)
+      }
+      return { heads, eyes, spots: row }
     })
-    for (const mesh of [bodies, heads, eyes]) {
-      mesh.castShadow = false
-      mesh.frustumCulled = false
-    }
-    const flock = { count: spots.length, bodies, heads, eyes, spots }
-    flocks[stage] = flock
-    settle(flock, 0)
-    return { parts: [bodies, heads, eyes].map((object) => ({ parent: scene, object })), stops: stage === 1 ? [{ x: 44, z: 28, yaw: PI }] : [{ x: 56, z: 63, yaw: -PI / 2 }] }
+    return { parts: parts.map((object) => ({ parent: scene, object })), stops: stage === 1 ? [{ x: 44, z: 28, yaw: PI }] : [{ x: 56, z: 63, yaw: -PI / 2 }] }
   }, {
     show(stage) {
       ;[from, to, since, walked] = [0, 0, 10, 0]
-      if (flocks[stage]) settle(flocks[stage], 0)
+      for (const row of flocks[stage] ?? []) settle(row, 0)
     },
     update(view, stage) {
-      const flock = flocks[stage]
-      const nearest = Math.min(...flock.spots.map(({ at: [x, , z] }) => view.away(x, z)))
+      const spots = flocks[stage].flatMap((row) => row.spots)
+      const nearest = Math.min(...spots.map(({ at: [x, , z] }) => view.away(x, z)))
       since += view.delta
       // 近づくと、少し歩くごとに、全羽が同じ瞬間に向き直る
       if (nearest < 12 && view.distance - walked > 2.4) {
         walked = view.distance
         ;[from, to, since] = [to, 1, 0]
         aim = [view.x, view.z]
-        view.cue('flutter', ...(flock.spots[0].at.filter((_, i) => i !== 1) as [number, number]), clamp01(1.2 - nearest / 12))
+        view.cue('flutter', ...(spots[0].at.filter((_, i) => i !== 1) as [number, number]), clamp01(1.2 - nearest / 12))
       }
-      if (since < 0.4) settle(flock, from + (to - from) * smooth(0, 0.1, since))
+      if (since < 0.4) for (const row of flocks[stage]) settle(row, from + (to - from) * smooth(0, 0.1, since))
     },
   })
 }

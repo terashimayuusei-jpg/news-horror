@@ -610,7 +610,7 @@ export function createOutsideStage(library: SurfaceLibrary, environment: () => T
       }
     },
     flock() {
-      const { body, head, eye, plumage } = createCrow()
+      const { body, head, eye, plumage } = createCrow(true)
       const random = createRandom(740)
       const spots: { at: Vec3; size: number }[] = []
       for (const [y, z] of [[8.35, 0.02], [7.7, 0.12]] as const) for (let i = 0; i < 15; i++) spots.push({ at: [-6 + i * 0.86 + random() * 0.4, y - 0.42 + 0.0045 * (i - 7) ** 2, STAGE.lamp.z + z], size: 1.7 })
@@ -805,18 +805,29 @@ export function createOutsideStage(library: SurfaceLibrary, environment: () => T
         acts.set(id, act)
         scene.add(act.object)
       }
-      // 途中で現れる物まで、一度ずつ映しておく
+      // 途中で現れる物まで、一度ずつ映しておく。画面の外にある部品も、準備の間だけは描く（通り過ぎる電車の、後ろの部品など）
+      const culled: Object3D[] = []
       for (const id of fresh) {
-        for (const age of [TIMELINE.yard.show + 1.2, 70]) {
-          show({ [id]: age })
-          renderer.setRenderTarget(target)
-          const compiled = renderer.compileAsync(scene, camera)
-          renderer.setRenderTarget(null)
-          await compiled
-          show({ [id]: age })
-          draw(renderer)
-        }
+        acts.get(id)?.object.traverse((part) => {
+          if (part.frustumCulled) culled.push(part)
+          part.frustumCulled = false
+        })
       }
+      const takes = fresh.flatMap((id) => [TIMELINE.yard.show + 1.2, 70].map((age) => ({ [id]: age })))
+      // シェーダーは並行して作る。1場面ずつ待つと、その分だけ延びる
+      await Promise.all(takes.map((take) => {
+        show(take)
+        renderer.setRenderTarget(target)
+        const compiled = renderer.compileAsync(scene as Scene, camera)
+        renderer.setRenderTarget(null)
+        return compiled
+      }))
+      for (const take of takes) {
+        show(take)
+        draw(renderer)
+        await new Promise<void>((done) => requestAnimationFrame(() => done()))
+      }
+      for (const part of culled) part.frustumCulled = true
     },
     shoot(renderer, yard) {
       if (!scene || Object.keys(yard).length === 0 || frames++ % STAGE.every !== 0) return

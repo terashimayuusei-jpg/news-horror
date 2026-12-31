@@ -527,6 +527,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     if (PROFILING) await markLoad('帰り道')
     await shootWaders(today)
     await prepareOutcomes(today)
+    if (PROFILING) await markLoad('窓の下の道と映り込み')
     await rehearseRoom(shots)
     await program.settle()
     // 最初の1枚は写し取りに時間がかかるため、放送中に止まらないよう、ここで一度済ませる
