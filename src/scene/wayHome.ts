@@ -37,7 +37,7 @@ import { createTownHouse, HOUSES } from './townHouses.ts'
 import { buildRow, createTownKit } from './townKit.ts'
 import { createTownShop, SHOP_ROWS, type ShopLook } from './townShops.ts'
 import { createSkyline } from './townSkyline.ts'
-import type { TraceCue, TraceHost } from './traceKit.ts'
+import type { Pane, TraceCue, TraceHost } from './traceKit.ts'
 import { createWayTraces, type WayTraces } from './wayTraces.ts'
 import { createPoolPicture, createStreetWorks, LAMP_HEIGHT, type Pole } from './townStreet.ts'
 
@@ -195,10 +195,19 @@ function layEdge(parent: Group, library: SurfaceLibrary, kind: 'shops' | 'arcade
 }
 
 /** 建物の列と、柵の先の続きを建てる */
-function buildTown(library: SurfaceLibrary, town: Town): TraceHost['clear'] {
+function buildTown(library: SurfaceLibrary, town: Town): Pick<TraceHost, 'clear' | 'panes'> {
+  const panes: Pane[] = []
+  /** 灯のともる窓の場所を、まとめる前に控える */
+  const note = (row: Group): void => {
+    row.updateMatrixWorld(true)
+    row.traverse((part) => {
+      if (part.userData.lit) panes.push({ matrix: part.matrixWorld.clone(), size: part.userData.lit })
+    })
+  }
   const addShops = (parent: Group, looks: readonly ShopLook[], line: number, from: number, facing: Facing, kind: 'shops' | 'arcade' = 'shops'): Group => {
     const row = new Group()
     buildRow(row, looks, (look) => createTownShop(library, look), { line, from, facing })
+    note(row)
     layEdge(row, library, kind, line, [from, from + looks.reduce((sum, { wide }) => sum + wide, 0)], facing)
     parent.add(row)
     return row
@@ -207,6 +216,7 @@ function buildTown(library: SurfaceLibrary, town: Town): TraceHost['clear'] {
     const row = new Group()
     // gone の家は、敷地だけを残す
     buildRow(row, names.map((name) => HOUSES[name]), (look, i) => names[i] === gone ? new Group() : createTownHouse(library, look, Math.round(line * 7 + from) + i * 13, { shade, bare }), { line, from, facing })
+    if (!bare && !gone) note(row)
     if (!bare) layEdge(row, library, 'houses', line, [from, from + names.reduce((sum, name) => sum + HOUSES[name].wide, 0)], facing)
     parent.add(row)
     return row
@@ -269,7 +279,7 @@ function buildTown(library: SurfaceLibrary, town: Town): TraceHost['clear'] {
 
   const rows = { lane: { whole: south, build: () => southRow('darkCube') }, beside: { whole: beside, build: () => besideRow('stucco') } }
   const gaps: { lane?: Group; beside?: Group } = {}
-  return (house, gone) => {
+  const clear: TraceHost['clear'] = (house, gone) => {
     const { whole, build } = rows[house]
     if (gone && !gaps[house]) {
       const gap = build()
@@ -280,6 +290,7 @@ function buildTown(library: SurfaceLibrary, town: Town): TraceHost['clear'] {
     const gap = gaps[house]
     if (gap) gap.visible = gone
   }
+  return { clear, panes: () => panes }
 }
 
 /** 地面・縁石・横断歩道・マンホール */
@@ -340,7 +351,7 @@ export function createWayHome(library: SurfaceLibrary, environment: Texture, soa
   const poolPicture = createPoolPicture()
   const works = createStreetWorks(library, poolPicture)
   layGround(scene, library)
-  const clear = buildTown(library, town)
+  const built = buildTown(library, town)
   buildFlats(library, town)
   works.poles(town.west, POLES.west)
   works.poles(town.westFar, POLES.westFar, { from: POLES.west[0], far: true })
@@ -510,7 +521,7 @@ export function createWayHome(library: SurfaceLibrary, environment: Texture, soa
       .slice(0, ROUTE.lights)
       .map(({ index }) => index)
 
-  const traced = createWayTraces({ library, scene, town, post, nobori, mirror, soaked: soakedKit, humanPhoto, clear })
+  const traced = createWayTraces({ library, scene, town, post, nobori, mirror, soaked: soakedKit, humanPhoto, ...built })
 
   let settled = false
   let clockAt = -Infinity

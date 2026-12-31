@@ -337,6 +337,7 @@ export function createTownKit(library: SurfaceLibrary): TownKit {
       for (let i = 0; i < map.count; i++) map.setXY(i, (x + 1 + map.getX(i) * (w - 2)) / ATLAS, 1 - (y + 1 + (1 - map.getY(i)) * (h - 2)) / ATLAS)
       const mesh = addMesh(parent, tinted(geometry, new Color(level, 0, 0)), signs, at, [0, Math.PI / 2 + turn, 0])
       mesh.castShadow = false
+      if (part.startsWith('lit')) mesh.userData.lit = size
       return mesh
     },
   }

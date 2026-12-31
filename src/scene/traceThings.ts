@@ -523,7 +523,7 @@ export function createAjarTrace({ library, town }: TraceHost): Trace {
     }
     return { parts: [{ parent: town.deadEnd, object: rows }], stops: [CORRIDOR, { x: HOME.x + 3, z: HOME.z - 5.7, yaw: Math.PI / 2 }] }
   }, {
-    keep: true,
+    same: true,
     show() {
       for (const leaf of leaves) {
         leaf.open = leaf.wanted = leaf.rest

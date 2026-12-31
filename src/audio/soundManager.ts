@@ -3087,7 +3087,15 @@ export function createSoundManager(): SoundManager {
         rollBall(graph, { gain: SOUND.eyeball * 1.3 * level, pitch: 210, delay: 0.24, pan })
       } else if (kind === 'creak') creakDoor(graph, { gain: 0.42 * level, pitch: 150 + seed, pan }, 0.9)
       else if (kind === 'drip') dripOnFloor(graph, SOUND.drip * 0.9 * level, seed)
-      else creakDoor(graph, { gain: 0.3 * level, pitch: 420 + seed * 0.6, pan }, 0.34)
+      else if (kind === 'stone') {
+        // 石の底が、舗装の上をずれる
+        graph.burst({ filter: 'bandpass', from: 420, to: 300, q: 1.6, attack: 0.08, seconds: 0.62, gain: 0.3 * level, pan })
+        graph.burst({ filter: 'bandpass', from: 1500, to: 900, q: 3, attack: 0.02, seconds: 0.5, gain: 0.1 * level, pan })
+        graph.tone({ from: 92, to: 60, attack: 0.002, seconds: 0.14, gain: 0.34 * level, delay: 0.56, pan })
+      } else if (kind === 'flutter') {
+        // 何十羽もの羽が、同時に擦れる
+        for (let i = 0; i < 6; i++) graph.burst({ filter: 'bandpass', from: 1500 + random01(seed + i) * 1700, q: 1.4, attack: 0.004, seconds: 0.05, gain: 0.13 * level, delay: i * 0.013, pan: pan * 0.4 + (random01(seed + i * 3) - 0.5) })
+      } else creakDoor(graph, { gain: 0.3 * level, pitch: 420 + seed * 0.6, pan }, 0.34)
     },
     dispose() {
       removeUnlock()

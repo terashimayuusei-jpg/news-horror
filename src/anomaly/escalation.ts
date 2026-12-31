@@ -819,6 +819,7 @@ export interface Atmosphere {
 export const TRACED = [
   'ANM-50', 'ANM-93',
   'ANM-11', 'ANM-18', 'ANM-25', 'ANM-31', 'ANM-33', 'ANM-35', 'ANM-37', 'ANM-39', 'ANM-60', 'ANM-61', 'ANM-62', 'ANM-67', 'ANM-75', 'ANM-99',
+  'ANM-07', 'ANM-13', 'ANM-23', 'ANM-36', 'ANM-44', 'ANM-56', 'ANM-58', 'ANM-74',
 ] as const
 export type TraceId = (typeof TRACED)[number]
 

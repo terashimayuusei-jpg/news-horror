@@ -1,10 +1,10 @@
-import { Group, type Object3D, type Scene } from 'three/webgpu'
+import { Group, type Matrix4, type Object3D, type Scene } from 'three/webgpu'
 import { markDynamic, mergeStatic, type SurfaceLibrary, type Vec3 } from '../broadcast/kit.ts'
 import type { CurveMirror, PropModel } from '../broadcast/models/props.ts'
 import type { SoakedKit } from '../broadcast/models/soakedFigures.ts'
 
 /** 跡が立てる音の種類 */
-export type TraceSound = 'wetStep' | 'chew' | 'step' | 'breath' | 'roll' | 'creak' | 'drip' | 'swing'
+export type TraceSound = 'wetStep' | 'chew' | 'step' | 'breath' | 'roll' | 'creak' | 'drip' | 'swing' | 'stone' | 'flutter'
 
 /** 跡が立てる音。pan は左右（-1〜1）、level は大きさ（0〜1） */
 export interface TraceCue {
@@ -20,6 +20,12 @@ export interface TraceStop {
   yaw: number
 }
 
+/** 灯のともる窓1枚 */
+export interface Pane {
+  matrix: Matrix4
+  size: readonly [number, number]
+}
+
 /** 跡を入れる区画と、普段の物を欠けさせる口 */
 export interface TraceHost {
   library: SurfaceLibrary
@@ -29,6 +35,8 @@ export interface TraceHost {
   post: PropModel
   nobori: readonly PropModel[]
   mirror: CurveMirror
+  /** 灯のともる窓。行列は中央で、+Z が外を向く */
+  panes(): readonly Pane[]
   soaked(): SoakedKit
   /** ANM-67 の写真。番組の準備が済む前は、まだない */
   humanPhoto(): HTMLCanvasElement | null
@@ -78,14 +86,14 @@ interface Setting {
   stops: readonly TraceStop[]
 }
 
-/** 物を作って出し入れするだけの跡。made は、段階 stage で足す物。keep なら、前の段階の物も残したまま足す */
-export function createFixture(made: (stage: number) => Setting, { keep = false, ...rest }: Omit<Partial<Trace>, 'build'> & { keep?: boolean } = {}): Trace {
+/** 物を作って出し入れするだけの跡。made は、段階 stage で足す物。keep なら、前の段階の物も残したまま足す。same なら、どの段階でも同じ物を使う */
+export function createFixture(made: (stage: number) => Setting, { keep = false, same = false, ...rest }: Omit<Partial<Trace>, 'build'> & { keep?: boolean; same?: boolean } = {}): Trace {
   const built = new Map<number, readonly Object3D[]>()
   return {
     ...rest,
     build(stage) {
       const stops: TraceStop[] = []
-      for (const at of keep ? [1, 2].slice(0, stage) : [stage]) {
+      for (const at of same ? [1] : keep ? [1, 2].slice(0, stage) : [stage]) {
         if (built.has(at)) continue
         const { parts, stops: added } = made(at)
         for (const { parent, object } of parts) {
@@ -98,7 +106,7 @@ export function createFixture(made: (stage: number) => Setting, { keep = false, 
       return stops
     },
     show(stage) {
-      for (const [at, objects] of built) for (const object of objects) object.visible = stage > 0 && (keep ? at <= stage : at === stage)
+      for (const [at, objects] of built) for (const object of objects) object.visible = stage > 0 && (keep || same ? at <= stage : at === stage)
       rest.show?.(stage)
     },
   }

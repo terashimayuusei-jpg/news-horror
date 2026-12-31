@@ -2,6 +2,9 @@ import type { TraceId, Traces } from '../anomaly/escalation.ts'
 import type { Vec3 } from '../broadcast/kit.ts'
 import type { Walker } from '../core/walker.ts'
 import { createDevouredTrace, createWadersTrace } from './traceApproach.ts'
+import {
+  createBirdsTrace, createCustomerTrace, createMisshapenTrace, createPointingTrace, createSoakedTrace, createStoppedTrace, createStrayJizoTrace, createWindowsTrace,
+} from './tracePeople.ts'
 import { type Trace, type TraceCue, type TraceHost, type TraceStop, type TraceView, turnBetween } from './traceKit.ts'
 import {
   createAjarTrace, createBlackPostTrace, createCatBillTrace, createCondolenceTrace, createDoorsTrace, createExtraStepTrace, createFlagsTrace, createMailTrace, createMirrorTrace, createNoticeTrace, createSwingTrace, createVendingEyesTrace,
@@ -29,6 +32,14 @@ const MAKERS: Readonly<Record<TraceId, (host: TraceHost) => Trace>> = {
   'ANM-67': createCatBillTrace,
   'ANM-75': createVendingEyesTrace,
   'ANM-99': createMailTrace,
+  'ANM-07': createStoppedTrace,
+  'ANM-13': createSoakedTrace,
+  'ANM-23': createCustomerTrace,
+  'ANM-36': createStrayJizoTrace,
+  'ANM-44': createWindowsTrace,
+  'ANM-56': createMisshapenTrace,
+  'ANM-58': createPointingTrace,
+  'ANM-74': createBirdsTrace,
 }
 const IDS = Object.keys(MAKERS) as TraceId[]
 
