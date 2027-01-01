@@ -33,8 +33,8 @@ import { addMesh, clamp01, glow, loft, markDynamic, mergeStatic, type Ring, smoo
 import { createRelief, roundedBox, sheet, turned } from '../../scene/shapes.ts'
 import { createPicture, createRandom, type Ctx } from '../textures.ts'
 import { createLoadedShade, type ShadeModel } from './characters.ts'
-import { bakeCitizen } from './citizens.ts'
 import { growFur } from './park.ts'
+import { createSoakedKit } from './soakedFigures.ts'
 import { addRod } from './street.ts'
 
 const JP_FONT = '"Noto Sans JP", "BIZ UDPGothic", "Yu Gothic", sans-serif'
@@ -1503,47 +1503,25 @@ export function createRiverBoard(library: SurfaceLibrary): RiverBoard {
 }
 
 /** 川の中の人が着ている、上着の色 */
-const WADER_COATS = [0x4a5260, 0x5c5046, 0x3c4046, 0x6a5f58, 0x54404a] as const
+/** ANM-50 の列。sunk は足元の深さ（m）で、胸から上だけが水面に出る。bow は、うつむく角度（ラジアン） */
+const WADERS = { sunk: 0.6, bow: 0.3 } as const
 
-/** ANM-50: 川の中から、胸の高さまで静かに立ち上がる濡れた人の列。原点は水面。 */
+/** ANM-50: 川の中から、胸の高さまで静かに立ち上がる濡れた人の列。窓の下や帰り道に現れるのと同じ人たち。原点は水面。 */
 export function createWaders(library: SurfaceLibrary): ApproachingModel {
   const object = markDynamic(new Group())
   const target = new Group()
-  const robe = library.material('cloth', 0x757c77)
-  const skin = new MeshStandardNodeMaterial({ color: 0x8c938c, roughness: 0.45 })
-  const hair = new MeshStandardNodeMaterial({ color: 0x040405, roughness: 0.25 })
-  const ring = (x: number, y: number, z: number, rx: number, rz = rx): Ring => ({ center: [x, y, z], rx, rz })
+  const kit = createSoakedKit(library)
   const spots = [[-4, 0.1], [-3, -1.1], [-2.1, 0.3], [-1.1, -0.9], [-0.2, 0.1], [0.8, -1], [1.7, 0]] as const
   const figures = spots.map(([x, z], i) => {
     const figure = markDynamic(new Group())
     figure.position.set(x, 0, z)
     figure.rotation.y = x * -0.05
     target.add(figure)
-    const rise = { figure, delay: ((i * 3) % 7) * 0.45 }
-    // 冬服のまま濡れた人が、うつむいて立つ。水面から出るのは、胸から上だけ
-    const citizen = bakeCitizen({ person: i * 5, coat: WADER_COATS[i % WADER_COATS.length], wet: true }, { clip: 'Idle', seconds: i * 1.3, bow: 0.5 })
-    if (citizen) {
-      citizen.position.y = -0.62
-      figure.add(markDynamic(citizen))
-      return rise
-    }
-    addMesh(figure, loft([ring(0, -0.5, 0, 0.2, 0.15), ring(0, 0.4, 0, 0.21, 0.14), ring(0, 0.72, 0, 0.2, 0.11), ring(0, 0.83, 0, 0.08, 0.07)], 0.4, 0.008), robe)
-    for (const s of [-1, 1]) addMesh(figure, loft([ring(s * 0.2, 0.75, 0, 0.06), ring(s * 0.26, 0.4, 0.02, 0.055), ring(s * 0.25, -0.4, 0.05, 0.045)], 0.4, 0.006), robe)
-    const head = new Group()
-    head.position.set(0, 1, 0.03)
-    // うつむいた顔に、濡れた長い髪が張り付いている
-    head.rotation.set(0.25, 0, ((i * 5) % 3 - 1) * 0.12)
-    addMesh(head, new SphereGeometry(1, 24, 18), skin).scale.set(0.095, 0.13, 0.11)
-    addMesh(head, new SphereGeometry(1, 24, 18), hair, [0, 0.03, -0.02]).scale.set(0.112, 0.135, 0.12)
-    for (let strand = 0; strand < 7; strand++) {
-      const a = ((strand - 3) / 3) * 1.9
-      const [sx, sz] = [Math.sin(a) * 0.1, Math.cos(a) * 0.105]
-      if (strand === 3) continue
-      addMesh(head, loft([ring(sx * 0.6, 0.12, sz * 0.6, 0.03), ring(sx, 0, sz, 0.034), ring(sx * 1.15, -0.25, sz * 0.95, 0.03), ring(sx * 1.1, -0.48, sz * 0.9, 0.008)], 0.4, 0, 10), hair)
-    }
-    figure.add(head)
-    mergeStatic(figure)
-    return rise
+    const soaked = kit.create(i)
+    soaked.object.position.y = -WADERS.sunk
+    soaked.look(0, -WADERS.bow)
+    figure.add(soaked.object)
+    return { figure, delay: ((i * 3) % 7) * 0.45 }
   })
   object.add(target)
   return {

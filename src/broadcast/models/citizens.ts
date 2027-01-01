@@ -15,8 +15,6 @@ const CITIZENS = {
   mean: 0.45,
   /** 絵の大きさの上限。6人で1枚なので、ほかの人物の絵の2倍まで使う */
   textureScale: 2,
-  /** 濡れた服の暗さ・血の気の引いた肌に掛ける色・濡れた面の粗さ */
-  soaked: { cloth: 0.42, skin: 0x8fa09c, roughness: 0.36 },
 } as const
 
 /** 上着のほかの、服の色。上着の色だけを渡せば、残りは人ごとに決まる */
@@ -33,19 +31,16 @@ export interface CitizenLook {
   /** どの人物か。6人を順に使い回す */
   person: number
   coat: number
-  /** ずぶ濡れの姿 */
-  wet?: boolean
 }
 
-/** 動かさない姿勢。clip の seconds 秒目。bow は、首を前へ倒す角度（ラジアン） */
+/** 動かさない姿勢。clip の seconds 秒目 */
 export interface CitizenPose {
   clip: 'Idle' | 'Walk'
   seconds: number
-  bow?: number
 }
 
 let source: GLTF | null = null
-const materials = new Map<boolean, MeshStandardNodeMaterial>()
+let material: MeshStandardNodeMaterial | null = null
 /** 姿勢を付けた形。同じ人物の同じ姿勢は、色だけを替えて使い回す */
 const posed = new Map<string, BufferGeometry>()
 
@@ -60,26 +55,23 @@ export async function loadCitizens(): Promise<void> {
 
 const wrap = (person: number): number => MathUtils.euclideanModulo(Math.round(person), CITIZENS.count)
 
-/** 全員が同じ1枚の絵を使うので、材質も、乾いた姿と濡れた姿の1つずつで足りる */
-function materialOf(mesh: Mesh, wet: boolean): MeshStandardNodeMaterial {
-  let material = materials.get(wet)
+/** 全員が同じ1枚の絵を使うので、材質も1つで足りる */
+function materialOf(mesh: Mesh): MeshStandardNodeMaterial {
   if (!material) {
     const [from] = [mesh.material].flat()
     if (!(from instanceof MeshStandardMaterial)) throw new Error(`${FILE} の材質が違います`)
-    material = new MeshStandardNodeMaterial({ map: from.map, alphaTest: from.alphaTest, roughness: wet ? CITIZENS.soaked.roughness : from.roughness, vertexColors: true })
-    materials.set(wet, material)
+    material = new MeshStandardNodeMaterial({ map: from.map, alphaTest: from.alphaTest, roughness: from.roughness, vertexColors: true })
   }
   return material
 }
 
 /** 服の色を、頂点の色にする。面の分類は citizens.mjs の PART の順 */
-function paint(geometry: BufferGeometry, { person, coat, wet = false }: CitizenLook): BufferGeometry {
+function paint(geometry: BufferGeometry, { person, coat }: CitizenLook): BufferGeometry {
   const part = geometry.getAttribute('_part')
   const { trousers, scarf, shoes } = OUTFITS[wrap(person)]
-  const { soaked, mean } = CITIZENS
   const tones = [
-    wet ? new Color(soaked.skin) : new Color(1, 1, 1),
-    ...[coat, trousers, scarf, shoes].map((hex) => new Color(hex).multiplyScalar((wet ? soaked.cloth : 1) / mean)),
+    new Color(1, 1, 1),
+    ...[coat, trousers, scarf, shoes].map((hex) => new Color(hex).multiplyScalar(1 / CITIZENS.mean)),
   ]
   const colors = new Float32Array(part.count * 3)
   for (let i = 0; i < part.count; i++) tones[part.getX(i)].toArray(colors, i * 3)
@@ -156,7 +148,7 @@ export function createCitizen(look: CitizenLook): PedestrianModel | null {
   if (!body) return null
   const { root, mesh, bone, pose, lengthOf } = body
   const stride = lengthOf('Walk')
-  mesh.material = materialOf(mesh, look.wet ?? false)
+  mesh.material = materialOf(mesh)
   mesh.geometry = paint(mesh.geometry, look)
   mesh.castShadow = true
   mesh.receiveShadow = true
@@ -189,15 +181,14 @@ export function createCitizen(look: CitizenLook): PedestrianModel | null {
 }
 
 /** 動かない人。骨を使わない1つの形なので、mergeStatic で何人でも1つにまとまる。読み込めていなければ null */
-export function bakeCitizen(look: CitizenLook, { clip, seconds, bow = 0 }: CitizenPose): Mesh | null {
+export function bakeCitizen(look: CitizenLook, { clip, seconds }: CitizenPose): Mesh | null {
   const person = wrap(look.person)
-  const key = [person, clip, seconds.toFixed(2), bow.toFixed(2)].join()
+  const key = [person, clip, seconds.toFixed(2)].join()
   const body = createBody(person)
   if (!body) return null
   let still = posed.get(key)
   if (!still) {
-    const { root, mesh, bone, pose } = body
-    if (bow !== 0) for (const name of ['Neck', 'Head']) createJoint(bone(name)).rotation.x = bow / 2
+    const { root, mesh, pose } = body
     pose(clip, seconds)
     root.updateMatrixWorld(true)
     const { geometry, skeleton } = mesh
@@ -225,7 +216,7 @@ export function bakeCitizen(look: CitizenLook, { clip, seconds, bow = 0 }: Citiz
     still.setIndex(geometry.getIndex())
     posed.set(key, still)
   }
-  const figure = new Mesh(paint(still, look), materialOf(body.mesh, look.wet ?? false))
+  const figure = new Mesh(paint(still, look), materialOf(body.mesh))
   figure.castShadow = true
   figure.receiveShadow = true
   return figure

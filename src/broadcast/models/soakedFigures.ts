@@ -141,8 +141,18 @@ function createDrownedFace(): MeshStandardNodeMaterial {
   return material
 }
 
-/** 列に並ぶ、ずぶ濡れの人を作る道具。形も材質も使い回す。 */
+const kits = new WeakMap<SurfaceLibrary, SoakedKit>()
+
+/** 列に並ぶ、ずぶ濡れの人を作る道具。形も材質も使い回すので、川・窓の下・帰り道で1つだけ作る。 */
 export function createSoakedKit(library: SurfaceLibrary): SoakedKit {
+  const made = kits.get(library)
+  if (made) return made
+  const kit = buildSoakedKit(library)
+  kits.set(library, kit)
+  return kit
+}
+
+function buildSoakedKit(library: SurfaceLibrary): SoakedKit {
   // 水を含んだ布と肌。街灯をわずかに照り返す
   const robe = library.material('cloth', SOAKED.robe).clone()
   Object.assign(robe, { roughnessMap: null, roughness: 0.42 })
