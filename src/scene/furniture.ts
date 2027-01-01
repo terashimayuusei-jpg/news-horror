@@ -268,6 +268,8 @@ export function createWindowFittings({ sash, trim, cloth, metal }: RoomSurfaces)
 }
 
 /** 机の周りの物。ANM-65 の後は、1つずつ飛び散る（wreck.ts） */
+/** まだ手を付けていない弁当の中身の名前 */
+export const FRESH_MEAL = 'freshMeal'
 export type BelongingId = 'table' | 'bento' | 'can' | 'remote' | 'card' | 'bag'
 export type Belongings = Readonly<Record<BelongingId, Group>>
 
@@ -345,8 +347,10 @@ export function createBelongings(surfaces: RoomSurfaces): Belongings {
   const [bx, , bz] = SUPPER_AT
   const bento = item([bx, top + 0.018, bz])
   addMesh(bento, roundedBox([0.2, 0.03, 0.14], 0.007), plastic, [bx, top + 0.015, bz])
-  const meal = new MeshStandardMaterial({ map: createBentoPicture(), roughness: 0.7 })
-  addMesh(bento, new PlaneGeometry(0.184, 0.126), meal, [bx, top + 0.0305, bz], [-Math.PI / 2, 0, 0])
+  const meal = new PlaneGeometry(0.184, 0.126)
+  addMesh(bento, meal, new MeshStandardMaterial({ map: createBentoPicture('eaten'), roughness: 0.7 }), [bx, top + 0.0305, bz], [-Math.PI / 2, 0, 0])
+  // 蓋を開けたばかりで、まだ手を付けていない中身。上に重ねておき、放送が始まると外す
+  addMesh(bento, meal, new MeshStandardMaterial({ map: createBentoPicture('fresh'), roughness: 0.7 }), [bx, top + 0.0311, bz], [-Math.PI / 2, 0, 0]).name = FRESH_MEAL
   for (const s of [-1, 1]) {
     addMesh(bento, roundedBox([0.2, 0.01, 0.007], 0.002), plastic, [bx, top + 0.033, bz + s * 0.0665])
     addMesh(bento, roundedBox([0.007, 0.01, 0.14], 0.002), plastic, [bx + s * 0.0965, top + 0.033, bz])

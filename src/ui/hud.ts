@@ -16,6 +16,8 @@ import { createEncyclopediaView } from './encyclopediaView.ts'
 
 const HUD = {
   mistakeNoticeSeconds: 1.5,
+  /** 放置した結果を、字幕でも説明するか。切ると、部屋と窓と音だけで分からせる（文は、図鑑には残る） */
+  explainOutcome: false as boolean,
   /** 図鑑に初めて載った異変の名前を、指摘してから出しておく秒数 */
   recordNoticeSeconds: 4,
 } as const
@@ -49,16 +51,18 @@ const ENDING_TEXT: Record<Ending, string> = {
   windowIntruder: '立ち上がったそれと、目が合った。',
   windowPeeper: '映っていたのは、この部屋の窓だった。',
   doorIntruder: '鍵は、閉めたはずだった。',
-  tvShadow: 'それは、画面の向こうにはもういない。',
+  longNeck: '伸びきった首の先までは、血が届かなかった。',
   windowFace: '帰宅したときから、ずっと見られていた。',
   doorKnocker: 'ノックは、番組の中からではなかった。',
   wallEyes: '標識は、忠告だった。もう、目を閉じても見える。',
   signWorker: '看板の作業員は、次の現場に来ていただけだった。',
+  tvLoop: 'この部屋も、誰かのテレビに映っていた。',
   lastTrain: '表示板の「次は あなた」に、間違いはなかった。',
-  ceilingShade: '逆さまだったのは、こちらの方だった。',
+  skyFall: '逆さまだったのは、表示板ではなかった。',
   roomFire: 'グラフの棒が、1件ぶん伸びた。',
   sealedFace: '目も口もない顔が、もう一つ増えた。',
   drainHair: '管の中で凍っていたのは、水ではなかった。',
+  heartGrip: 'その写真は、いま撮られたばかりだった。',
   mannequins: 'この部屋で動かないのは、もう自分だけだった。',
   flatline: '平らな線だけが、朝まで壁に残っていた。',
   skyEye: '観測されていたのは、この部屋のほうだった。',
@@ -219,11 +223,11 @@ export function createHud(game: Game, isReady: () => boolean, encyclopedia: Ency
       case 'resolved':
         return `異変を指摘した。その箇所が、元に戻っていく。\n${recordNotice()}`.trimEnd()
       case 'missed':
-        return state.lastOutcome?.message ?? ''
+        return HUD.explainOutcome ? (state.lastOutcome?.message ?? '') : ''
       case 'dying': {
         const fatal = state.ending && state.ending !== 'mistakes' && state.ending !== 'erosion' ? TIMELINE[state.ending] : null
         const shown = fatal && state.phaseSeconds >= fatal.message && state.phaseSeconds < fatal.messageEnd
-        return shown ? (state.lastOutcome?.message ?? '') : ''
+        return shown && HUD.explainOutcome ? (state.lastOutcome?.message ?? '') : ''
       }
       case 'finished':
         return state.day + 1 < GAME.days ? '今夜の放送は終わった。もう、眠れる。' : '最後の放送が終わった。もう、眠れる。'

@@ -43,6 +43,7 @@ import {
 } from 'three/tsl'
 import { bloom } from 'three/addons/tsl/display/BloomNode.js'
 import { markLoad, PROFILING } from '../core/profiler.ts'
+import type { OwnRoomPhoto } from '../scene/ownRoomPhoto.ts'
 import { ANOMALY_TIMING, FILTER, PROP_HIT, QUALITY } from './broadcastConfig.ts'
 import { COMMENTARIES } from './commentary.ts'
 import type { FieldScene } from './fieldKit.ts'
@@ -57,6 +58,9 @@ import { type CommentarySet, createCommentarySet, createStudio, type Studio, typ
 import { createHandprint } from './textures.ts'
 import { cardLevel } from './titleCards.ts'
 import { type ActiveEffects, type BroadcastFrame, type CanvasPoint, type CommentaryFrame, containsPoint, type InterludeFrame, type NewsFrame, newsLayout, type Rect, REGIONS, REPORTER_RECT, TV_CANVAS_SIZE, TvCanvas } from './tvCanvas.ts'
+
+/** 後ろから見た自室（ANM-43）の、画面としての明るさ */
+const OWN_ROOM_GLOW = 1.25
 
 /** UI の文字を描き直す間隔（秒）。3D 映像は毎フレーム撮影する。 */
 const UI_INTERVAL = 0.03
@@ -191,6 +195,7 @@ export function createBroadcastProgram(
   renderer: WebGPURenderer,
   items: readonly { news: NewsContent; effects: ActiveEffects }[],
   createZombie: ZombieFactory,
+  ownRoom: Pick<OwnRoomPhoto, 'paint'>,
   cancel: AbortSignal,
 ): BroadcastProgram {
   /** 画面の更新に1度譲る。準備の途中で破棄されたら、そこで打ち切る */
@@ -236,6 +241,8 @@ export function createBroadcastProgram(
 
   const library = new SurfaceLibrary()
   const handprint = createHandprint()
+  /** 写真の中のテレビに、1枚前の完成映像を映し返す */
+  const ownRoomView = ownRoom.paint(vec2(uv().x, uv().y.oneMinus()), (inner) => texture(output.texture, inner).rgb).mul(OWN_ROOM_GLOW)
   let sets: Sets | null = null
   /** ワイプの裏を覆って撮るカメラ。ワイプのない映像では、覆わない */
   let covered: Camera | null = null
@@ -255,7 +262,7 @@ export function createBroadcastProgram(
     const { fields, crewLights, environment } = onSet()
     const ready = fields.get(id)
     if (ready) return ready
-    const field = createFieldScene(id, { library, createZombie, handprint })
+    const field = createFieldScene(id, { library, createZombie, handprint, ownRoom: ownRoomView })
     field.scene.environment = environment
     field.scene.environmentIntensity = 0.5
     field.scene.add(createCover())
@@ -590,6 +597,7 @@ export function createBroadcastProgram(
     interference: 0,
     interrupt: null,
     blueScreen: null,
+    pointed: null,
     viewer: { x: 0, y: 0 },
   } as const
   /** takes の1枚を映す準備をする。 */

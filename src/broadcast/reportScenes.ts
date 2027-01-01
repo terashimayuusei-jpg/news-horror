@@ -13,6 +13,7 @@ import {
   Mesh,
   MeshBasicNodeMaterial,
   MeshStandardNodeMaterial,
+  type Node,
   type Object3D,
   type PerspectiveCamera,
   PlaneGeometry,
@@ -40,7 +41,7 @@ import { createAquariumHall, createBreath, createDiver, createFishes, createGlas
 import { createCity } from './models/city.ts'
 import { createChildRoom, createKeepsakes, createRandoseru, createSchoolHat, createShoulderHair } from './models/childRoom.ts'
 import { CLOCK_SHOP, createClockShop } from './models/clockShop.ts'
-import { createChairRow, createGoldScreen, createLectern, createPhotoWall, createPopulationBoard, createStageBackdrop, createStageFlowers } from './models/ceremony.ts'
+import { createChairRow, createGoldScreen, createLectern, createPhotoWall, createStageBackdrop, createStageFlowers, createTownFacts, type FactSpot } from './models/ceremony.ts'
 import { createBrokenPane, createConvenienceStore, createCordon, createGlassCrumbs, STORE } from './models/convenienceStore.ts'
 import { createCorridorLamp, createDoorstep, createFlatDoor, createRailing, FLAT_DOOR } from './models/corridor.ts'
 import { createDealerDesk, createExchangeScreens, createOfficeChair, createPriceWall, createTickerRing } from './models/exchange.ts'
@@ -55,7 +56,7 @@ import { createCabbageField, createCabbageHead, createGreenhouse, createKeiTruck
 import { createFingers } from './models/fingers.ts'
 import { clingSeconds, createForestShrine, createGrove, createSearcher, createSearchMarks, createTreeRibbon, forestLevel, SHRINE } from './models/forestSearch.ts'
 import { createFishShop } from './models/fishShop.ts'
-import { createFlock, FLOCK_FACE, type FlockStage } from './models/flock.ts'
+import { createFlock, FLOCK_BALL, type FlockStage } from './models/flock.ts'
 import { createFogGlass } from './models/fogWriting.ts'
 import { createFoldedMan, FOLDED } from './models/foldedMan.ts'
 import { createBootSole, createFootprints, createSnowSole, walk } from './models/footprints.ts'
@@ -83,7 +84,7 @@ import { createBridgePost, createNewBridge, createOldBridge } from './models/old
 import { createBystanders, createPedestrian, TURNING_PEDESTRIAN } from './models/people.ts'
 import { createModelTrain, createRailwayLayout, createToyCrossing, createTracks, LAYOUT } from './models/modelRailway.ts'
 import { createMoon } from './models/moon.ts'
-import { createLensPrints, createMeteor, createMushroomCloud } from './models/phenomena.ts'
+import { createFireball, createLensPrints, createMushroomCloud } from './models/phenomena.ts'
 import { createAwardFrame, createAwardTable, createPoliceBox, createStationFlag } from './models/policeBox.ts'
 import { createBearStage, createCheckout, createSoldOutShelf } from './models/popupStore.ts'
 import { cardFace, cardMaterial, createAddressMonitor, createMailCart, createPigeonholes, createPostCounter, createSortingMachine } from './models/postOffice.ts'
@@ -98,13 +99,13 @@ import {
   createCurveMirror,
   createDuck,
   createGiant,
-  createHangingShade,
   createLifebuoy,
   createMessageBoard,
   createNobori,
   createOfficeFront,
   createPlanter,
   createPlatformBench,
+  createDestinationSign,
   createPlatformDisplay,
   createPostBox,
   createRadioTower,
@@ -810,8 +811,8 @@ export function createWaterside(library: SurfaceLibrary): FieldScene {
     view: views[0],
     exposure: 1,
     saturation: 1,
-    props: { flockFace: flockBounds },
-    update({ time, cut, effect }) {
+    props: { flockBall: flockBounds },
+    update({ time, cut, effectSeconds, effect }) {
       field.view = views[cut.camera]
       field.view.update(time, cut.seconds)
       water.setFlow(time * 0.25, 0)
@@ -820,11 +821,11 @@ export function createWaterside(library: SurfaceLibrary): FieldScene {
         duck.rotation.set(Math.sin(time * 1.2 + phase) * 0.03, turn + Math.sin(time * 0.3 + phase) * 0.18, 0)
       }
       const stage = FLOCK_STAGES[cut.camera]
-      flock.update(time, stage, effect === 'flockFace')
+      flock.update(time, stage, effect === 'flockBall' ? effectSeconds : null)
       const [x, y, z] = stage.at
-      const { at: [fx, fy], size } = FLOCK_FACE
-      flockBounds.min.set(x + (fx - size * 0.85) * stage.size, y + (fy - size * 1.1) * stage.size, z)
-      flockBounds.max.set(x + (fx + size * 0.85) * stage.size, y + (fy + size * 1.1) * stage.size, z)
+      const { at: [ballX, ballY], radius } = FLOCK_BALL
+      flockBounds.min.set(x + (ballX - radius * 1.1) * stage.size, y + (ballY - radius * 1.1) * stage.size, z)
+      flockBounds.max.set(x + (ballX + radius * 1.1) * stage.size, y + (ballY + radius * 1.1) * stage.size, z)
       refreshShadows('水辺')
     },
     dispose() {},
@@ -2366,23 +2367,26 @@ export function createLastRunScene(library: SurfaceLibrary): FieldScene {
   bouquet.rotation.set(0.2, 0, -0.42)
   driver.held.add(bouquet)
 
-  // 異変の起きる小物: 縦型の表示板。電車と手は、異変の間だけ現れる
-  const display = createPlatformDisplay(library)
-  const displays = addRoving(scene, display, [
-    { at: [-1.75, 0, -5.4], turn: 0.04 },
-    { at: [-1.0, 0, -2.6], turn: 0.3 },
-    { at: [-1.1, 0, -4.3], turn: -0.2 },
+  const closed = createPlatformDisplay(library)
+  place(scene, closed, [-1.75, 0, -5.4], 0.04)
+  // 異変の起きる小物: 屋根から下がる行先の案内板。電車と手は、異変の間だけ現れる
+  const sign = createDestinationSign(library)
+  const signs = addRoving(scene, sign, [
+    { at: [-1.75, 2.36, -3.6], turn: 0 },
+    { at: [-1.75, 2.4, -3.6], turn: 0 },
+    { at: [-0.35, 2.62, -8.9], turn: -0.2 },
   ])
   const train = createGhostTrain(library)
   scene.add(train.object)
-  const hands = createEdgeHands()
+  const hands = createEdgeHands(library)
   scene.add(hands.object)
   const [trainBounds, handsBounds] = [new Box3(), new Box3()]
 
   const views: CameraSet = [
     new FieldCamera(43, [-1.5, 1.75, 4.6], [0.35, 1.35, -7], 0.7),
     new FieldCamera(54, [1.1, 1.52, 4.85], [0.86, 1.2, 0], 0.35),
-    new FieldCamera(36, [-2.9, 1.55, 3.3], [-1.6, 1.3, 1.03], 0.7),
+    // 頭上の案内板が、見出しの下に収まるよう、低い所から水平に撮る
+    new FieldCamera(36, [-2.9, 1.34, 3.3], [-1.6, 1.33, 1.03], 0.7),
   ]
   const refreshShadows = createShadowRefresh(scene)
   const field: FieldScene = {
@@ -2390,7 +2394,7 @@ export function createLastRunScene(library: SurfaceLibrary): FieldScene {
     view: views[0],
     exposure: 1.4,
     saturation: 0.88,
-    props: { youAreNext: displays.bounds, ghostTrain: trainBounds, edgeHands: handsBounds },
+    props: { boundForYou: signs.bounds, ghostTrain: trainBounds, edgeHands: handsBounds },
     update({ time, cut, effectSeconds, effect }) {
       const { camera } = cut
       field.view = views[camera]
@@ -2402,31 +2406,31 @@ export function createLastRunScene(library: SurfaceLibrary): FieldScene {
       if (camera === 1) aimLamp(lamp, [1.9, 2.35, 4.7], [1.15, 0.95, 3.4])
       else aimLamp(lamp, [-3.4, 2.7, 3.6], [-1.16, 1.3, 1.37])
       lamp.intensity = [0, 7, 26][camera]
-      displays.moveTo(camera)
-      display.setCorrupted(effect === 'youAreNext')
-      refreshShadows(`${camera}`)
+      signs.moveTo(camera)
+      closed.visible = camera !== 2
+      sign.setCorrupted(effect === 'boundForYou')
+      refreshShadows(`${camera}/${effect === 'edgeHands'}`)
       train.object.position.set(1.3, 0, [-10.5, -5.5, -6.4][camera])
       train.update(effect === 'ghostTrain' ? effectSeconds : null)
       if (effect === 'ghostTrain') track(trainBounds, train.target)
-      hands.object.position.z = [-4.4, -3.5, -3.3][camera]
-      hands.object.visible = effect === 'edgeHands'
+      hands.object.position.z = [-4.4, -3.2, -6][camera]
+      hands.update(effect === 'edgeHands' ? effectSeconds : null, field.view.camera.position)
       // 骨で動く手は、測ると元の姿勢の幅まで含まれるので、置き場所から決める
       const { z: edge } = hands.object.position
-      handsBounds.min.set(-0.24, -0.16, edge - 0.42)
-      handsBounds.max.set(0.2, 0.16, edge + 0.42)
+      handsBounds.min.set(-0.7, -0.25, edge - 4)
+      handsBounds.max.set(0.5, 0.5, edge + 0.6)
     },
     dispose() {},
   }
   return field
 }
 
-/** NRM-32 の橋の、水面からの高さと奥行き（m）。flood は、赤い水で上がる高さ。waders と shade は、川の中の人と逆さの影の置き場所 */
+/** NRM-32 の橋の、水面からの高さと奥行き（m）。flood は、赤い水で上がる高さ。waders は、川の中の人の置き場所 */
 const BRIDGE = {
   deck: 3.5,
   z: -17,
-  flood: 0.35,
+  flood: 0.6,
   waders: [[-0.6, 0, -12.6], [1.2, 0, -22.6], [0.4, 0, -16.8]],
-  shade: [[-0.4, 3.14, -14.7], [-1.5, 3.14, -18.7], [4.1, 3.14, -14.7]],
 } as const
 
 /** NRM-32・ANM-06 / 49〜51: 夕方の川に架かる、築100年の鉄の橋。橋の全景・錆びた桁のアップ・上流で進む新しい橋の工事をつなぐ。 */
@@ -2467,17 +2471,16 @@ export function createOldBridgeScene(library: SurfaceLibrary): FieldScene {
   const plate = new MeshStandardNodeMaterial({ map: name, roughness: 0.5, metalness: 0.4 })
   for (const x of [-15.3, 15.3]) place(scene, createBridgePost(library, plate), [x, deck, bridgeZ + 2.4])
 
-  // 異変の起きる小物: 橋に付いた水位の表示板。川の中の人と橋の裏の影は、異変の間だけ現れる
+  // 異変の起きる小物: 橋に付いた水位の電光掲示板。川の中の人は、異変の間だけ現れる
   const board = createRiverBoard(library)
   const boards = addRoving(scene, board, [
-    { at: [-3.2, deck + 0.85, bridgeZ + 2.42], turn: 0 },
-    { at: [-0.9, deck + 0.62, bridgeZ + 2.42], turn: 0, scale: 0.85 },
-    { at: [1.2, deck + 0.85, bridgeZ + 2.42], turn: 0 },
+    { at: [-2.6, deck + 0.62, bridgeZ + 2.42], turn: 0, scale: 0.84 },
+    { at: [-0.9, deck + 0.5, bridgeZ + 2.42], turn: 0, scale: 0.6 },
+    { at: [1.2, deck + 0.62, bridgeZ + 2.42], turn: 0, scale: 0.78 },
   ])
   const waders = createWaders(library)
-  const shade = createHangingShade()
-  scene.add(waders.object, shade.object)
-  const [wadersBounds, shadeBounds] = [new Box3(), new Box3()]
+  scene.add(waders.object)
+  const wadersBounds = new Box3()
   // 石の橋脚に付いた量水標と、欄干の浮き輪
   const gauge = createWaterGauge(3)
   place(scene, gauge, [-5.6, -0.3, bridgeZ + 3.02])
@@ -2500,13 +2503,14 @@ export function createOldBridgeScene(library: SurfaceLibrary): FieldScene {
     view: views[0],
     exposure: 1.2,
     saturation: 0.92,
-    props: { waterAtCeiling: boards.bounds, waders: wadersBounds, hangingShade: shadeBounds },
+    props: { hundredMeters: boards.bounds, waders: wadersBounds, flippedBoard: boards.bounds },
     update({ time, cut, effectSeconds, effect }) {
       const { camera } = cut
       field.view = views[camera]
       field.view.update(time, cut.seconds)
       boards.moveTo(camera)
-      board.setCorrupted(effect === 'waterAtCeiling')
+      board.setCorrupted(effect === 'hundredMeters')
+      board.setFlipped(effect === 'flippedBoard')
       place(scene, waders.object, BRIDGE.waders[camera])
       waders.update(effect === 'waders' ? effectSeconds : null)
       if (effect === 'waders') {
@@ -2514,25 +2518,17 @@ export function createOldBridgeScene(library: SurfaceLibrary): FieldScene {
         // 水面より下は見えない
         wadersBounds.min.y = 0
       }
-      place(scene, shade.object, BRIDGE.shade[camera])
-      shade.update(effect === 'hangingShade' ? effectSeconds : null)
-      if (effect === 'hangingShade') {
-        // 骨で曲げた体は、測ると元の姿勢の幅まで含まれるので、体の寸法から決める
-        const [x, top, depth] = BRIDGE.shade[camera]
-        const drop = shade.target.position.y
-        shadeBounds.min.set(x - 0.42, top + drop - 2.1, depth - 0.25)
-        shadeBounds.max.set(x + 0.42, top, depth + 0.25)
-      }
       for (const [i, duck] of ducks.entries()) {
         duck.position.y = Math.sin(time * 1.3 + i * 2) * 0.02
         duck.rotation.y = 0.5 + i * 1.3 + Math.sin(time * 0.35 + i) * 0.4
       }
       const red = effect === 'redRiver'
-      // 平常時は手前へ、異変中は、赤黒く濁ったまま、静かに上流（奥）へ流れる
-      water.setFlow(time * (red ? -1.5 : 1.1), red ? 0.5 : 0)
-      water.object.position.y = red ? BRIDGE.flood * smooth(0, ANOMALY_TIMING.riverSeconds, effectSeconds) : 0
+      // 平常時は手前へ、異変中は上流（奥）へ流れながら、見比べないと分からない速さで、赤く濁り、水かさを増していく
+      const risen = red ? MathUtils.clamp(effectSeconds / ANOMALY_TIMING.riverSeconds, 0, 1) : 0
+      water.setFlow(time * (red ? -1.2 : 1.1), risen * 0.5)
+      water.object.position.y = BRIDGE.flood * risen
       // 赤い水が、空の映り込みで白く霞まないようにする
-      scene.environmentIntensity = red ? 0.12 : 0.5
+      scene.environmentIntensity = 0.5 - 0.38 * smooth(0, 0.6, risen)
       work.intensity = [120, 170, 90][camera]
     },
     dispose() {},
@@ -2879,6 +2875,8 @@ export function createBalloonFestival(library: SurfaceLibrary): FieldScene {
       smiling.object.rotation.y = FESTIVAL_SMILE[camera].turn
       balloons[FESTIVAL_ASIDE.index].object.position.set(...(camera === 2 ? FESTIVAL_ASIDE : FESTIVAL[FESTIVAL_ASIDE.index]).at)
       smiling.setCorrupted(effect === 'grinningBalloon')
+      // 閉じていた目と口が、少しずつ開いていく
+      smiling.setOpening(0.18 + 0.82 * MathUtils.clamp(effectSeconds / ANOMALY_TIMING.grinSeconds, 0, 1))
       fire[0].intensity = levels[0] * 320
       fire[1].intensity = camera === 1 ? burning * 7 : 0
       if (camera === 2) aimLamp(work, [-1.6, 2.9, 4], [0.75, 1.2, 0.6])
@@ -3061,7 +3059,7 @@ export function createYearMarketScene(library: SurfaceLibrary): FieldScene {
 }
 
 /** NWS-20・ANM-43: 賞与の季節の街。駅前の街頭ビジョン・家電量販店のテレビ売り場・調査会社への取材をつなぐ。どの映像にも、大きな画面が映る。 */
-export function createBonusScene(library: SurfaceLibrary): FieldScene {
+export function createBonusScene(library: SurfaceLibrary, ownRoom: Node<'vec3'>): FieldScene {
   const scene = baseScene(0x12151f, 0.006)
   const ambient = new HemisphereLight(0x8c9cc8, 0x5a4a3c, 1)
   scene.add(ambient)
@@ -3071,6 +3069,10 @@ export function createBonusScene(library: SurfaceLibrary): FieldScene {
   const heaven = markDynamic(new Group())
   addSky(heaven, 0x05070f, 0x3a3648, 0.8)
   plaza.add(heaven)
+
+  // 自室を後ろから撮った写真。その中のテレビには、いま流れているこの番組が映るので、同じ画面がどこまでも続く
+  const roomScreen = new MeshStandardNodeMaterial({ color: 0x0c0c0c, roughness: 0.5 })
+  roomScreen.emissiveNode = ownRoom
 
   // 駅前広場: 見上げるビルの街頭ビジョンと、灯を巻いた並木
   addMesh(plaza, worldBox(80, 0.1, 80, 1.8), library.material('paving', 0x7c7a78), [0, -0.05, -14])
@@ -3082,7 +3084,7 @@ export function createBonusScene(library: SurfaceLibrary): FieldScene {
     for (let k = -2; k <= 2; k++) addMesh(plaza, worldBox(0.22, 2.9, 0.3), library.material('paintedMetal', 0x24272b, 0.4), [x + k * w * 0.2, 1.6, z + 6.1])
     addMesh(plaza, worldBox(w * 0.9, 0.8, 0.4), library.material('paintedMetal', [0x7a2420, 0x24446c, 0x2c5a3c][i % 3], 0.2), [x, 3.5, z + 6.2])
   }
-  const vision = createStreetVision(library)
+  const vision = createStreetVision(library, roomScreen)
   place(plaza, vision.object, [-4.6, 17.5, -37.4])
   const sparkle = new InstancedMesh(new SphereGeometry(0.03, 6, 4), glow(0xffd08a, 3.2), 900)
   sparkle.castShadow = false
@@ -3105,7 +3107,7 @@ export function createBonusScene(library: SurfaceLibrary): FieldScene {
 
   // 家電量販店の、テレビの売り場
   addMesh(shop, worldBox(9, 0.1, 8, 1.2), library.material('interior', 0xa4a29c, 0.2), [0, -0.05, 2.4])
-  const corner = createTvCorner(library)
+  const corner = createTvCorner(library, roomScreen)
   shop.add(corner.object)
   addMesh(shop, worldBox(9, 0.1, 8, 2.4), library.material('interior', 0x8c8c8a), [0, 3.24, 2.4]).castShadow = false
   for (const x of [-2, 1]) for (const z of [1.4, 3.6]) place(shop, createCeilingPanel(library, 1.3), [x, 3.18, z])
@@ -3118,7 +3120,7 @@ export function createBonusScene(library: SurfaceLibrary): FieldScene {
   for (const s of [-1, 1]) addMesh(office, worldBox(0.1, 2.8, 8, 2.4), wall, [s * 3.1, 1.4, 0])
   addMesh(office, worldBox(7, 0.1, 8, 2.4), wall, [0, 2.85, 0]).castShadow = false
   for (const x of [-1.6, 1.3]) place(office, createCeilingPanel(library, 1.4), [x, 2.78, -0.6])
-  const survey = createSurveyScreen(library)
+  const survey = createSurveyScreen(library, roomScreen)
   place(office, survey.object, [-0.86, 1.55, -2.5])
   addMesh(office, roundedBox([2.6, 0.04, 1], 0.012, 1), library.material('wood', 0xb89468), [-1.1, 0.72, -1.2])
   for (const [x, z] of [[-2.2, -0.9], [0, -0.9], [-2.2, -1.5], [0, -1.5]] as const) addMesh(office, new CylinderGeometry(0.02, 0.02, 0.7, 10), library.material('paintedMetal', 0x6c7074, 0.6), [x, 0.35, z])
@@ -3259,9 +3261,9 @@ export function createMemorialScene(library: SurfaceLibrary): FieldScene {
     const person = model?.object ?? createPedestrian(library, { coat: 0x1b1c20, umbrella: false, detail: 48 }).object
     place(scene, markDynamic(person), [x, 0, z], facing)
     model?.setPose({ breath: 0, blink: 1, mouth: 0, smile: 0, nod: 0.42 + i * 0.03, turn: 0, gaze: 0 })
-    return model ? [model] : []
+    return model ? [{ model, facing }] : []
   })
-  // 碑の横に立つ係の人。ANM-39 では、1人だけ顔を上げて、こちらを見つめる
+  // 碑の横に立つ係の人。ANM-39 では、3人とも、初めからこちらへ向き直って見つめている
   const witness = createInterviewee(library, 'official')
   const standing = witness?.object ?? createPedestrian(library, { coat: 0x1b1c20, umbrella: false, detail: 96 }).object
   markDynamic(standing)
@@ -3272,6 +3274,7 @@ export function createMemorialScene(library: SurfaceLibrary): FieldScene {
   ])
   // 骨で動くモデルは、元の姿勢の幅まで範囲に入るので、体の寸法から決める
   const bounds = new Box3()
+  const reach = new Vector3()
 
   const candles = new PointLight(0xffa552, 7, 5, 1.8)
   candles.position.set(-0.35, 1.3, -1.7)
@@ -3290,8 +3293,8 @@ export function createMemorialScene(library: SurfaceLibrary): FieldScene {
     view: views[0],
     exposure: 1.15,
     saturation: 0.82,
-    props: { staringMourner: bounds },
-    update({ time, cut, effectSeconds, effect }) {
+    props: { staringMourners: bounds },
+    update({ time, cut, effect }) {
       const { camera } = cut
       field.view = views[camera]
       field.view.update(time, cut.seconds)
@@ -3299,20 +3302,27 @@ export function createMemorialScene(library: SurfaceLibrary): FieldScene {
       const { x, y, z } = standing.position
       bounds.min.set(x - 0.32, y, z - 0.2)
       bounds.max.set(x + 0.32, y + 1.76, z + 0.2)
-      const stare = effect === 'staringMourner' ? smooth(0.6, 2.4, effectSeconds) : 0
+      const staring = effect === 'staringMourners'
       const { x: cx, z: cz } = field.view.camera.position
       const toCamera = Math.atan2(cx - x, cz - z) - standing.rotation.y
-      witness?.setPose({ breath: Math.sin(time * 1.2), blink: 1 - stare, mouth: 0, smile: 0, nod: 0.4 * (1 - stare) - 0.03 * stare, turn: toCamera * stare, gaze: 0 })
-      for (const [i, model] of mourners.entries()) {
-        model.object.visible = camera === 0
-        model.setPose({ breath: Math.sin(time * 1.1 + i), blink: 1, mouth: 0, smile: 0, nod: 0.42 + i * 0.03, turn: 0, gaze: 0 })
+      // 見つめる間は、息も瞬きもしない
+      const stare = { breath: 0, blink: 0, mouth: 0, smile: 0, nod: -0.03, turn: 0, gaze: 0 }
+      witness?.setPose(staring ? { ...stare, turn: toCamera } : { breath: Math.sin(time * 1.2), blink: 1, mouth: 0, smile: 0, nod: 0.4, turn: 0, gaze: 0 })
+      for (const [i, { model, facing }] of mourners.entries()) {
+        const { object } = model
+        object.visible = camera === 0
+        object.rotation.y = staring ? Math.atan2(cx - object.position.x, cz - object.position.z) : facing
+        model.setPose(staring ? stare : { breath: Math.sin(time * 1.1 + i), blink: 1, mouth: 0, smile: 0, nod: 0.42 + i * 0.03, turn: 0, gaze: 0 })
+        if (camera !== 0) continue
+        bounds.expandByPoint(reach.copy(object.position).addScalar(-0.25).setY(0.2))
+        bounds.expandByPoint(reach.copy(object.position).addScalar(0.25).setY(1.76))
       }
       candles.intensity = 6.4 + Math.sin(time * 9) * 0.4 + Math.sin(time * 23) * 0.3
       if (camera === 2) aimLamp(crew, [-1.2, 3.6, -5.6], [2.6, 1.2, -8.2])
       else aimLamp(crew, [2.4, 3.2, 3.4], [0, 1.1, -2.6])
       crew.intensity = [34, 20, 60][camera]
       ambient.intensity = [1.35, 1.35, 2.2][camera]
-      refreshShadows(`${camera}`)
+      refreshShadows(`${camera}/${staring}`)
     },
     dispose() {},
   }
@@ -3676,11 +3686,11 @@ export function createStargazing(library: SurfaceLibrary): FieldScene {
     new FieldCamera(56, [0, 1.3, 2], [-0.6, 5.9, -7.4], 0.5),
     new FieldCamera(41, [0.05, 1.36, 4.1], [0.25, 1.68, 1], 0.7),
   ]
-  /** 月と、隕石の落ち始め・落ちる先が見える所（番組の座標） */
-  const [moons, falls] = [[[655, 165], [250, 200], [255, 185]], [[470, 392], [470, 470], [330, 372]]] as const
+  /** 月と、隕石の落ち始め・落ちる先が見える所（番組の座標）。落ちる先は、山の稜線のすぐ裏 */
+  const moons = [[655, 165], [250, 200], [255, 185]] as const
+  const falls = [[[150, 160], [452, 398]], [[740, 60], [330, 560]], [[560, 90], [250, 380]]] as const
   const moon = createMoon(27)
-  const meteor = createMeteor()
-  meteor.object.scale.setScalar(44)
+  const meteor = createFireball()
   const stars = createShootingStars(4)
   scene.add(moon.object, meteor.object, stars.object)
   // 空の物が手ブレで揺れないよう、動かさないカメラの向きから置く
@@ -3697,14 +3707,13 @@ export function createStargazing(library: SurfaceLibrary): FieldScene {
 
   const fog = scene.fog
   const [fogNight, fogFire, skyNight, skyFire] = [0x141a2a, 0x6b2a14, 0x5c72a8, 0xc06038].map((tone) => new Color(tone))
-  const [from, to] = [new Vector3(), new Vector3()]
   const refreshShadows = createShadowRefresh(scene)
   const field: FieldScene = {
     scene,
     view: views[0],
     exposure: 1.3,
     saturation: 1,
-    props: { moonFace: moonBounds },
+    props: { growingMoon: moonBounds },
     update({ time, cut, effectSeconds: t, effect }) {
       const { camera } = cut
       field.view = views[camera]
@@ -3717,28 +3726,18 @@ export function createStargazing(library: SurfaceLibrary): FieldScene {
       const still = stills[camera]
       moon.object.position.copy(pointAt(still, moons[camera][0], moons[camera][1], 590))
       moon.object.lookAt(still.position)
-      moon.setCorrupted(effect === 'moonFace')
-      moon.update(effect === 'moonFace' ? t : null)
-      if (effect === 'moonFace') track(moonBounds, moon.target)
+      moon.update(effect === 'growingMoon' ? t : null)
+      if (effect === 'growingMoon') track(moonBounds, moon.target)
       stars.update(time, (x, y) => pointAt(still, x, y, 420).clone(), still.position)
 
-      const { meteorSeconds } = ANOMALY_TIMING
-      const fall = effect === 'meteor' ? MathUtils.clamp(t / meteorSeconds, 0, 1) : null
-      meteor.setProgress(fall)
-      if (fall !== null) {
-        const [x, y] = falls[camera]
-        from.copy(pointAt(still, x + 30, -210, 300))
-        to.copy(pointAt(still, x, y, 300))
-        meteor.object.position.lerpVectors(from, to, fall ** 1.35)
-      }
-
-      const fire = fall === null ? 0 : fall ** 1.6 * 0.9
-      const burst = fall === null ? 0 : smooth(meteorSeconds - 0.12, meteorSeconds, t)
-      sky.set({ stars: 1, blaze: fire })
-      blaze.intensity = fire * 3.2
-      ambient.color.lerpColors(skyNight, skyFire, fire * 0.7)
-      if (fog instanceof FogExp2) fog.color.lerpColors(fogNight, fogFire, fire * 0.8)
-      field.exposure = [1.35, 1.35, 1.25][camera] + burst * 60
+      const light = meteor.update(effect === 'meteor' ? t : null, (x, y) => pointAt(still, x, y, 560).clone(), falls[camera][0], falls[camera][1], still.position)
+      // 落ちた瞬間だけ、丘まで照らされる。その後は、山の向こうが燃え続ける
+      const fire = effect === 'meteor' ? 0.1 * smooth(0, 30, t) : 0
+      sky.set({ stars: 1, blaze: fire * 0.5 + light * 0.12 })
+      blaze.intensity = light * 5 + fire * 2
+      ambient.color.lerpColors(skyNight, skyFire, Math.min(fire + light * 0.35, 1))
+      if (fog instanceof FogExp2) fog.color.lerpColors(fogNight, fogFire, Math.min(fire + light * 0.3, 1))
+      field.exposure = [1.35, 1.35, 1.25][camera]
       refreshShadows(`${camera}`)
     },
     dispose() {},
@@ -3749,7 +3748,22 @@ export function createStargazing(library: SurfaceLibrary): FieldScene {
 /** 記念式典の会場。舞台の床の高さと、展示の並ぶロビーの位置（X） */
 const JUBILEE = { stage: 0.8, lobby: 24 } as const
 
-/** NRM-38・ANM-52: 市制70年の記念式典。舞台の全景・昔の写真の展示・市長への取材をつなぐ。どの映像にも、人口の表示板が立っている。 */
+/** 街の数字の札（FACTS の番号）を立てる所: 舞台の全景と、市長の後ろ */
+const FACT_SPOTS: Readonly<Record<'stage' | 'aside', readonly FactSpot[]>> = {
+  stage: [
+    { fact: 2, at: [-4.35, 0.8, -6.3], turn: 0.2 }, { fact: 5, at: [-1.85, 0.8, -6.75], turn: 0.08 },
+    { fact: 3, at: [-4.15, 1.5, -7.5], turn: 0.18 }, { fact: 9, at: [-2.95, 1.5, -7.6], turn: 0.12 }, { fact: 6, at: [-1.75, 1.5, -7.7], turn: 0.06 },
+    { fact: 4, at: [3.45, 0.8, -6.6], turn: -0.12 }, { fact: 10, at: [4.65, 0.8, -6.3], turn: -0.2 },
+    { fact: 7, at: [3.35, 1.5, -7.7], turn: -0.1 }, { fact: 8, at: [4.55, 1.5, -7.5], turn: -0.18 },
+  ],
+  aside: [
+    { fact: 2, at: [-1.45, 1.22, -7.0], turn: 0.2, scale: 0.68 }, { fact: 5, at: [-0.13, 1.22, -7.15], turn: 0.1, scale: 0.68 },
+    { fact: 3, at: [-1.5, 1.72, -7.3], turn: 0.2, scale: 0.68 }, { fact: 6, at: [-0.79, 1.22, -7.05], turn: 0.16, scale: 0.68 }, { fact: 4, at: [-0.18, 1.72, -7.4], turn: 0.1, scale: 0.68 },
+    { fact: 8, at: [-1.4, 0.72, -6.8], turn: 0.2, scale: 0.68 }, { fact: 7, at: [-0.74, 0.72, -6.85], turn: 0.16, scale: 0.68 },
+  ],
+}
+
+/** NRM-38・ANM-52: 市制70年の記念式典。舞台の全景・昔の写真の展示・市長への取材をつなぐ。舞台には、街の数字を書いた札が並び、その1枚が人口の札。 */
 export function createJubileeScene(library: SurfaceLibrary): FieldScene {
   const scene = baseScene(0x1c1814, 0.004)
   const ambient = new HemisphereLight(0xdcd8d0, 0x6c4c38, 1.5)
@@ -3791,11 +3805,16 @@ export function createJubileeScene(library: SurfaceLibrary): FieldScene {
     scene.add(markDynamic(set))
   }
 
-  const board = createPopulationBoard(library)
+  // 街の数字の札。人口の札だけが、映像ごとに置き場所を替える。写真の展示には立てない
+  const facts = createTownFacts(library)
+  const onStage = facts.createCluster(FACT_SPOTS.stage)
+  const aside = facts.createCluster(FACT_SPOTS.aside)
+  for (const set of [onStage, aside]) scene.add(markDynamic(set))
+  const board = facts.population
   const boards = addRoving(scene, board, [
-    { at: [-2.5, stage, -6.3], turn: 0.16, scale: 1.25 },
-    { at: [lobby - 0.35, 0, 0.1], turn: 0.1, scale: 0.86 },
-    { at: [-0.62, stage, -7.1], turn: 0.22, scale: 1 },
+    { at: [-3.05, stage, -6.5], turn: 0.14, scale: 1 },
+    { at: [-3.05, stage, -6.5], turn: 0.14, scale: 1 },
+    { at: [-0.84, stage + 0.92, -7.35], turn: 0.16, scale: 0.68 },
   ])
   const mayor = addInterview(scene, library, 'mayor', [0.95, stage, -5.7], -0.24, [1.12, stage + 1.2, -5.2], 0x2a3448)
   // 胸に着けた、紅白のリボンの花
@@ -3822,6 +3841,9 @@ export function createJubileeScene(library: SurfaceLibrary): FieldScene {
       field.view.update(time, cut.seconds)
       hall.visible = camera !== 1
       gallery.visible = camera === 1
+      onStage.visible = camera === 0
+      aside.visible = camera === 2
+      board.object.visible = camera !== 1
       boards.moveTo(camera)
       board.setCorrupted(effect === 'populationOne')
       mayor.person.visible = camera === 2

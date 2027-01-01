@@ -4,12 +4,16 @@ import {
   Group,
   HemisphereLight,
   type InstancedMesh,
+  MeshBasicNodeMaterial,
+  type Node,
+  PlaneGeometry,
   PointLight,
   type Texture,
 } from 'three/webgpu'
+import { createApartmentRear, FLATS } from '../scene/apartmentRear.ts'
 import { ANOMALY_TIMING } from './broadcastConfig.ts'
 import { addSky, baseScene, type FieldScene, place } from './fieldKit.ts'
-import { addMesh, clamp01, type CameraSet, createSpot, FieldCamera, freezeShadows, markDynamic, mergeStatic, type SurfaceLibrary, worldBox } from './kit.ts'
+import { addMesh, type CameraSet, createSpot, FieldCamera, freezeShadows, markDynamic, mergeStatic, smooth, type SurfaceLibrary, worldBox } from './kit.ts'
 import { createCity } from './models/city.ts'
 import {
   createApartment,
@@ -26,6 +30,7 @@ import {
   type WetGround,
 } from './models/street.ts'
 import { createSquadCar, createVehiclePaints } from './models/vehicles.ts'
+import { createPicture } from './textures.ts'
 import type { TvEffect } from './tvCanvas.ts'
 import type { SceneId } from './newsFeed.ts'
 import { createAquariumScene, createBackyard, createBakeryScene, createBalloonFestival, createBearTown, createBenchPark, createBonusScene, createCabbageFarm, createCapybaraScene, createCatSearch, createClinicScene, createClockShopScene, createCorridor, createCrashedStoreScene, createExchange, createForestSearch, createDominoHall, createRailwayExhibition, createStrawberryHouse, createFishShopScene, createFuelStation, createGymnasiumScene, createHighland, createIslandPort, createJizoRoadScene, createJubileeScene, createKeyShopScene, createKitchenScene, createLastRunScene, createLibraryHall, createLiveHouseScene, createLivingRoomScene, createLotteryHall, createMemorialScene, createOldBridgeScene, createOldTunnelScene, createPileupScene, createPoliceBoxScene, createPopupStoreScene, createPostOfficeScene, createRainyTownScene, createSiegeScene, createRamenFair, createRoadworkScene, createRooftopScene, createSaleFloor, createSkewerBar, createSkyDeckScene, createSnowPassScene, createStarDome, createStargazing, createWarehouseFire, createWashroomScene, createWaterside, createYearMarketScene } from './reportScenes.ts'
@@ -81,7 +86,13 @@ function createCityScene(library: SurfaceLibrary): FieldScene {
   return field
 }
 
-/** NWS-05・ANM-01 / 05 / 16 / 18 / 25: 防犯カメラが見下ろす住宅街。人影は左端の電柱の陰から現れる。 */
+/**
+ * 灯荘の、廊下の側を映すときの置き場所（X, Z）。道の突き当たりに建ち、2階の廊下が正面に見える。
+ * 204号室の玄関は左、外階段は右の家の陰
+ */
+const LODGE = { at: [2, -34.5], door: [-2.15, -29.5], from: 4.1, lane: -28.85 } as const
+
+/** NWS-05・ANM-01 / 05 / 16 / 18 / 25: 防犯カメラが見下ろす住宅街。突き当たりに、自分の住む灯荘が建っている。 */
 function createResidential(library: SurfaceLibrary, createZombie: ZombieFactory): FieldScene {
   const scene = baseScene(0x11151d, 0.026)
   addSky(scene, 0x030509, 0x171a22, 0.4)
@@ -122,26 +133,46 @@ function createResidential(library: SurfaceLibrary, createZombie: ZombieFactory)
   const rain: InstancedMesh = createRain(3600, [0, 3.6, -8], [9, 8, 30], [[-2.3, 5.1, -4.2], [2.4, 5.1, -16]])
   scene.add(rain)
 
-  // ANM-05: 突き当たりに建つ自分のアパートを、路地から見上げる
+  // 突き当たりに建つ自分のアパート。普段は廊下の側が遠くに見え、ANM-05 では、反対の窓の側を路地から見上げる
   const apartment = createApartment(library)
   mergeStatic(apartment.object)
   markDynamic(apartment.object)
-  apartment.object.position.z = -17.6
   scene.add(apartment.object)
-  const screenGlow = new PointLight(0x9db8e8, 0, 6, 1.8)
-  screenGlow.position.set(OWN_WINDOW.x, OWN_WINDOW.y, -16.9)
+  const lodge = new Group()
+  const rear = createApartmentRear(library)
+  mergeStatic(rear)
+  place(lodge, rear, [LODGE.at[0], 0, LODGE.at[1]], Math.PI)
+  // 開いた204号室の玄関。奥は、消し忘れたテレビの光だけ
+  const doorway = new Group()
+  doorway.position.set(LODGE.door[0], FLATS.floor, LODGE.door[1])
+  const inside = createPicture(128, 288, 901, (ctx, w, h) => {
+    ctx.fillStyle = '#05070b'
+    ctx.fillRect(0, 0, w, h)
+    const light = ctx.createRadialGradient(w * 0.7, h * 0.52, 2, w * 0.7, h * 0.52, h * 0.7)
+    light.addColorStop(0, '#5c78a8')
+    light.addColorStop(0.35, '#33486e')
+    light.addColorStop(1, 'rgba(5, 7, 11, 0)')
+    ctx.fillStyle = light
+    ctx.fillRect(0, 0, w, h)
+  })
+  const opening = new PlaneGeometry(0.84, 1.96).translate(0, 0.98, 0.075)
+  addMesh(doorway, opening, new MeshBasicNodeMaterial({ map: inside })).castShadow = false
+  addMesh(doorway, worldBox(0.04, 1.98, 0.84), library.material('paintedMetal', 0x62706e, 0.25), [-0.44, 0.99, 0.48], [0, -0.12, 0])
+  lodge.add(doorway)
+  scene.add(markDynamic(lodge))
+  // 普段は2階の廊下の灯。ANM-05 では、テレビの光になる
+  const screenGlow = new PointLight(0x9db8e8, 0, 9, 1.6)
   scene.add(screenGlow)
 
-  // 防犯カメラの高さ・濡れた路面に近い低さ・離れた所からの望遠。どのカメラにも、左の電柱の陰から出てくる人影が映る
+  // 防犯カメラの高さ・濡れた路面に近い低さ・離れた所からの望遠。どのカメラにも、突き当たりの灯荘の2階の廊下が映る
   const patrolViews: CameraSet = [
-    new FieldCamera(39, [2.6, 3.7, 5.4], [-0.5, 0.9, -6.5], 0.35),
-    new FieldCamera(45, [1.7, 0.72, 4.3], [-0.9, 1.3, -7], 0.6),
-    new FieldCamera(23, [-1.6, 1.6, 9.4], [-0.85, 1.25, -8], 0.5),
+    new FieldCamera(39, [2.6, 3.7, 5.4], [-0.5, 2.25, -6.5], 0.35),
+    new FieldCamera(45, [1.7, 0.72, 4.3], [-0.9, 1.55, -7], 0.6),
+    new FieldCamera(23, [-1.2, 1.6, 9.4], [-0.95, 2.3, -8], 0.5),
   ]
   const lurkView = new FieldCamera(33, [0.7, 1.45, -7.2], [OWN_WINDOW.x, OWN_WINDOW.y - 0.15, -17.6], 1.6, 0.42, ANOMALY_TIMING.ownRoomZoomSeconds)
   const shadowed = freezeShadows(scene)
   let staged: TvEffect | null = null
-  let turn = 0
   const field: FieldScene = {
     scene,
     view: patrolViews[0],
@@ -150,33 +181,42 @@ function createResidential(library: SurfaceLibrary, createZombie: ZombieFactory)
     update({ time, cut, effectSeconds, effect }) {
       const visible = effect === 'zombie'
       const lurking = effect === 'ownRoom'
-      // 影は、立っている物が替わった時だけ描き直す。人影が歩く間は、1フレームに1灯ずつ順に描き直す
+      // 影は、立っている物が替わった時だけ描き直す
       if (effect !== staged) for (const { shadow } of shadowed) shadow.needsUpdate = true
       staged = effect
-      turn = (turn + 1) % shadowed.length
-      if (visible) shadowed[turn].shadow.needsUpdate = true
       field.view = lurking ? lurkView : patrolViews[cut.camera]
       field.view.update(time, lurking ? effectSeconds : cut.seconds)
       field.saturation = lurking ? 0.8 : 0.45
       field.exposure = lurking ? 1.6 : 1.15
-      apartment.object.visible = lurking
+      apartment.object.position.set(lurking ? 0 : LODGE.at[0], 0, lurking ? -17.6 : LODGE.at[1])
+      apartment.object.rotation.y = lurking ? 0 : Math.PI
+      lodge.visible = !lurking
+      doorway.visible = visible
       // アパートを見上げる構図では、建物を隠さないよう道端の小物を置かない
       props.visible = !lurking
       squad.update(time)
       // 自室の TV と同じ、不規則な明滅
       const screen = 0.75 + 0.25 * Math.sin(time * 5.3) * Math.sin(time * 1.7) + 0.12 * Math.sin(time * 13.1)
       apartment.setScreenLight(screen)
-      screenGlow.intensity = lurking ? screen * 3 : 0
+      screenGlow.color.setHex(lurking ? 0x9db8e8 : 0xdfe8dc)
+      if (lurking) screenGlow.position.set(OWN_WINDOW.x, OWN_WINDOW.y, -16.9)
+      else screenGlow.position.set(0.5, 5.6, LODGE.lane + 0.5)
+      screenGlow.intensity = lurking ? screen * 3 : 22
       updateRain(rain, time, 8)
       far.setLevel(flicker(time, 1))
       near.setLevel(0.94 + 0.06 * flicker(time, 4))
+      // 1体ずつ、廊下を歩いて204号室へ入っていく。しばらくすると、また次の1体が来る
+      const { zombieEvery, zombiePace } = ANOMALY_TIMING
+      const walked = (Math.max(effectSeconds, 0) % zombieEvery) * zombiePace
+      const along = LODGE.from - LODGE.door[0]
+      const into = Math.min(Math.max(walked - along, 0), 1.6)
       // 描画の準備を済ませておくため、いない間も消さずに地面の下へ置く
-      const t = clamp01(effectSeconds / ANOMALY_TIMING.zombieApproachSeconds)
-      const walk = effectSeconds * 0.9
-      const lurch = Math.sin(walk * 2) * 0.05
-      zombie.object.position.set(-3.38 + t * 2.05, visible ? 0 : -50, -5.3 + t * 3.1 + lurch)
-      zombie.object.rotation.y = 0.42
-      zombie.setWalk(walk)
+      zombie.object.position.set(LODGE.from - Math.min(walked, along), visible ? FLATS.floor : -50, LODGE.lane - into)
+      zombie.object.rotation.y = -Math.PI / 2 - (Math.PI / 2) * smooth(-0.3, 0.3, walked - along)
+      zombie.object.visible = !visible || into < 1.5
+      zombie.setWalk(walked * 2.1)
+      // 天井に背が届くほど大きい。廊下では、身をかがめて歩く
+      zombie.object.scale.setScalar(1.55)
     },
     mirror: ground.mirror,
     setReflectionScale: ground.setReflectionScale,
@@ -191,6 +231,8 @@ interface FieldResources {
   createZombie: ZombieFactory
   /** 自室の TV 画面に残る跡と共有する手形 */
   handprint: Texture
+  /** ANM-43 の、後ろから見た自室。面の uv に合わせた色 */
+  ownRoom: Node<'vec3'>
 }
 
 const FACTORIES: Readonly<Record<SceneId, (resources: FieldResources) => FieldScene>> = {
@@ -227,7 +269,7 @@ const FACTORIES: Readonly<Record<SceneId, (resources: FieldResources) => FieldSc
   postOffice: ({ library }) => createPostOfficeScene(library),
   skyDeck: ({ library }) => createSkyDeckScene(library),
   yearMarket: ({ library }) => createYearMarketScene(library),
-  bonusSeason: ({ library }) => createBonusScene(library),
+  bonusSeason: ({ library, ownRoom }) => createBonusScene(library, ownRoom),
   capybaraYard: ({ library }) => createCapybaraScene(library),
   memorialSite: ({ library }) => createMemorialScene(library),
   warehouse: ({ library }) => createWarehouseFire(library),

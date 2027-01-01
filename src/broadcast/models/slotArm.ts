@@ -1,7 +1,9 @@
-import { Bone, BufferGeometry, CatmullRomCurve3, Color, Float32BufferAttribute, Group, Matrix4, MeshStandardNodeMaterial, Skeleton, SkinnedMesh, SphereGeometry, Uint16BufferAttribute, Vector3 } from 'three/webgpu'
+import { Bone, BufferGeometry, CatmullRomCurve3, Color, Float32BufferAttribute, Group, LatheGeometry, Matrix4, Mesh, MeshStandardNodeMaterial, Skeleton, SkinnedMesh, SphereGeometry, Uint16BufferAttribute, Vector2, Vector3 } from 'three/webgpu'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { createRelief } from '../../scene/shapes.ts'
-import { clamp01, loft, markDynamic, type Ring, smooth } from '../kit.ts'
+import { clamp01, loft, markDynamic, type Ring, smooth, type SurfaceLibrary } from '../kit.ts'
+import { createBuriedHead } from './characters.ts'
+import { createWetHair, SODDEN } from './drumLoad.ts'
 import { tinted } from './props.ts'
 
 /** 腕の長さ（m。手首まで）と、腕を曲げる骨の数。人の腕より長い */
@@ -106,20 +108,75 @@ export function createSlotArms(count: number, adjust?: (skin: MeshStandardNodeMa
   return Array.from({ length: count }, () => createSlotArm(geometry, material))
 }
 
-/** ANM-48: 線路の下から、ホームの縁に掛かった両手の指先。動かない。縁は X=0 で、-X 側がホーム。原点は縁の上の、両手の間。 */
-export function createEdgeHands(): { object: Group } {
+/** ANM-48 の手の、縁に沿った位置（m）・ホームへ伸びる長さ・這い出し始める遅れ（秒） */
+const CLIMBERS = [
+  { z: 0, reach: 0.46, delay: 0 }, { z: -1.15, reach: 0.3, delay: 2.4 }, { z: -2.5, reach: 0.42, delay: 1.2 },
+] as const
+
+/**
+ * ANM-48: 線路の下から、ホームへ這い上がる何組もの手。床を掻いて、少しずつ伸びてくる。腕の間には、濡れた髪の頭と、黒い服の肩が覗く。手前の1人だけが、顔を上げている。
+ * 縁は X=0 で、-X 側がホーム。原点は縁の上の、手前の組。
+ */
+export function createEdgeHands(library: SurfaceLibrary): { object: Group; update(seconds: number | null, eye: Vector3): void } {
   const object = markDynamic(new Group())
-  for (const [i, arm] of createSlotArms(2).entries()) {
-    const side = i === 0 ? 1 : -1
-    const path = [[0.2, -1.1], [0.16, -0.45], [0.09, -0.085], [0.035, -0.012]].map(([x, y]) => new Vector3(x, y, 0))
-    arm.setPose({ path, reach: 1, back: new Vector3(0.8, 0.6, 0), curl: (finger) => [0.5, 0.44, 0.48, 0.55, 0.3][finger], spread: 1 })
-    // 左右の手は、鏡に映した形
-    arm.object.scale.z = side
-    arm.object.position.z = side * 0.16
+  const arms = createSlotArms(CLIMBERS.length * 2).map((arm, i) => {
     object.add(arm.object)
+    // 左右の手は、鏡に映した形
+    arm.object.scale.z = i % 2 ? -1 : 1
+    return { arm, climber: CLIMBERS[Math.floor(i / 2)], side: i % 2 ? -1 : 1, lag: (i % 2) * 1.6 }
+  })
+  const head = createBuriedHead(library, SODDEN)
+  const dark = new MeshStandardNodeMaterial({ color: 0x0e0f12, roughness: 0.62 })
+  const hair = createWetHair()
+  // 首から下は、濡れて貼り付いた黒い服
+  const shoulders = new LatheGeometry([[0.045, 0.05], [0.058, -0.01], [0.09, -0.045], [0.185, -0.085], [0.225, -0.16], [0.215, -0.5], [0.2, -1.1]].map(([x, y]) => new Vector2(x, y)), 24).scale(1, 1, 0.7)
+  const skull = new SphereGeometry(0.097, 20, 16).scale(1, 1.1, 1.16).translate(0, 0.222, 0.004)
+  const climbers = CLIMBERS.map((_, i) => {
+    const [figure, face] = [new Group(), new Group()]
+    figure.add(new Mesh(shoulders, dark), face)
+    if (i === 0) face.add(head.object, hair)
+    else face.add(new Mesh(skull, dark), new Mesh(hair.geometry, hair.material))
+    object.add(figure)
+    return { figure, face }
+  })
+  object.scale.setScalar(1.4)
+  const back = new Vector3(0, 1, 0)
+  return {
+    object,
+    update(seconds, eye) {
+      object.visible = seconds !== null
+      if (seconds === null) return
+      for (const { arm, climber, side, lag } of arms) {
+        const t = Math.max(seconds - climber.delay * 0.3, 0)
+        // 掻いては止まり、また掻く。左右の手は交互に出る
+        const beat = (t + lag) / 3.2
+        const pulled = Math.floor(beat) + smooth(0, 0.3, beat % 1)
+        const far = climber.reach * (0.72 + 0.28 * (1 - Math.exp(-pulled * 0.3))) + (side > 0 ? 0.05 : 0)
+        const claw = Math.sin(Math.min((beat % 1) / 0.3, 1) * Math.PI)
+        const z = (climber.z + side * 0.21) * side
+        // 手のひらの形が見えるよう、指先は手前へ向ける
+        const toward = 0.24 * side
+        arm.setPose({
+          path: [new Vector3(0.24, -0.6, z), new Vector3(0.18, -0.16, z), new Vector3(0.03, 0.1, z), new Vector3(-far * 0.6, 0.085, z + toward * 0.5), new Vector3(-far, 0.028, z + toward)],
+          reach: 1,
+          back,
+          curl: (finger) => [0.24, 0.16, 0.2, 0.28, 0.2][finger] + claw * 0.35,
+          spread: 2.3,
+          stretch: 1.1,
+        })
+      }
+      // 手前の1人は、カメラを見ている。後ろは、うなだれたまま。ごくゆっくり、体が上がってくる
+      const rise = smooth(0, 44, seconds)
+      for (const [i, { figure, face }] of climbers.entries()) {
+        figure.position.set(0.2 - 0.05 * rise, -0.2 + (0.16 - i * 0.03) * rise + 0.006 * Math.sin(seconds * 1.1 + i), CLIMBERS[i].z)
+        figure.rotation.set(0, -Math.PI / 2, 0.16)
+        const turn = Math.atan2(eye.x - object.position.x - 0.28, eye.z - object.position.z) + Math.PI / 2
+        if (i === 0) face.rotation.set(-0.08, turn, 0.14, 'YXZ')
+        else face.rotation.set(0.62, 0.3 - i * 0.25, 0.1, 'YXZ')
+      }
+      head.setPose({ blink: -0.5, gaze: 0, gazeY: 0.1, mouth: 0 })
+    },
   }
-  object.scale.setScalar(1.25)
-  return { object }
 }
 
 function createSlotArm(geometry: BufferGeometry, material: MeshStandardNodeMaterial): SlotArm {

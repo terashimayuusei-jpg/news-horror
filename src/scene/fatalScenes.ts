@@ -42,11 +42,16 @@ import { createAirRaid } from './airRaid.ts'
 import { createDrowned } from './drowning.ts'
 import { createFire, type Flame } from './fire.ts'
 import { createHallucination } from './hallucination.ts'
+import { createHeartGrip } from './heartGrip.ts'
+import { createLongNeck } from './longNeck.ts'
 import { createNoiseVolume, type NoiseVolume } from './noiseVolume.ts'
 import { createRandom } from '../broadcast/textures.ts'
 import { DOOR, ROOM, WINDOW } from './room.ts'
+import type { OwnRoomPhoto } from './ownRoomPhoto.ts'
 import type { RoomSurfaces } from './roomSurfaces.ts'
 import { roundedBox } from './shapes.ts'
+import { createSkyFall } from './skyFall.ts'
+import { createTvLoop } from './tvLoop.ts'
 import type { WindowBreak } from './windowBreak.ts'
 import { createWallBreak } from './wallBreak.ts'
 
@@ -74,17 +79,6 @@ const STAGE = {
     color: 0xfff0cc,
     intensity: 7,
   },
-  ceilingShade: {
-    /** 天井を歩く速さ（m/秒）と、明かりが戻るたびに歩き始める位置の Z */
-    speed: 0.53,
-    from: [-1.25, -0.6],
-    /** 目の前で身をかがめる位置の Z と、かがむ速さ（元の動きへの倍率） */
-    close: -0.05,
-    haste: 1.25,
-    color: 0xb9c6d8,
-    /** 顔を照らす光の強さと高さ（m）。歩いて来る間と、顔を寄せた後 */
-    light: { walk: [0.7, 0.85], stare: [0.8, 1.4] },
-  },
   roomFire: {
     color: 0xff7a22,
     intensity: 7,
@@ -97,6 +91,10 @@ const STAGE = {
     /** 顔に巻きつく束の、目からの距離と、片側の幅（m） */
     wrapDepth: 0.13,
     wrapWidth: 0.115,
+    /** 最後に現れる逆さの顔の、目からの奥行き（現れた瞬間と、迫りきった後。m）と、正面から照らす灯の強さ・高さ */
+    face: [-0.7, -0.53],
+    color: 0xb9c6d8,
+    light: [1, 0.05],
   },
   mannequins: {
     /** 明かりが戻るたびの立ち位置（X, Z）。最後の1回は、先頭の1体が目の前で身をかがめる */
@@ -359,38 +357,6 @@ function createLastTrain(library: SurfaceLibrary, glare: PointLight, wallpaper: 
   }
 }
 
-/** ANM-51: 明かりが途切れるたびに天井を歩いて近づき、目の前で身をかがめて顔を寄せる逆さの影。ANM-51 の映像と同じ姿。 */
-function createCeilingShade(glare: PointLight): FatalScene {
-  const line = TIMELINE.ceilingShade
-  const { speed, from, close, haste, color: tint, light } = STAGE.ceilingShade
-  const object = new Group()
-  const shade = createShade(glare)
-  object.add(shade.object)
-  return {
-    object,
-    update(t, time, camera) {
-      const reached = line.near.filter((at) => t >= at).length
-      object.visible = reached > 0 && !line.near.some((at) => t > at - line.flicker && t < at)
-      glare.intensity = 0
-      if (!object.visible) return
-      const since = t - line.near[reached - 1]
-      const start = from.at(reached - 1)
-      if (start === undefined) {
-        shade.stare(since * haste, smooth(line.flipped, line.blackout, t))
-        shade.object.position.set(camera.position.x + Math.sin(time * 41) * 0.003, ROOM.height, close + smooth(line.flip, line.blackout, t) * 0.1)
-      } else {
-        shade.walk(since * speed)
-        shade.object.position.set(camera.position.x, ROOM.height, start + since * speed)
-      }
-      // テレビを背にした顔を、手前からわずかに照らす
-      glare.color.set(tint)
-      const [intensity, height] = start === undefined ? light.stare : light.walk
-      glare.intensity = intensity
-      glare.position.set(camera.position.x + 0.35, height, shade.object.position.z + 0.75)
-    },
-  }
-}
-
 /** ANM-55: ドアの下から入り、部屋へ回る炎。 */
 function createRoomFire(glare: PointLight, noiseAt: NoiseVolume): FatalScene {
   const line = TIMELINE.roomFire
@@ -471,10 +437,10 @@ function createSealedFace(noiseAt: NoiseVolume): FatalScene {
   }
 }
 
-/** ANM-71: 天井から垂れ、顔の両側から巻きつく、濡れた長い髪。 */
-function createDrainHairScene(): FatalScene {
+/** ANM-71: 天井から垂れ、顔の両側から巻きつく、濡れた長い髪。何も見えなくなった後、髪が割れて、その持ち主の逆さの顔が目の前に出る。 */
+function createDrainHairScene(glare: PointLight): FatalScene {
   const line = TIMELINE.drainHair
-  const { at: [centerX, centerZ], spread, bottom, wrapDepth, wrapWidth } = STAGE.drainHair
+  const { at: [centerX, centerZ], spread, bottom, wrapDepth, wrapWidth, face, color: tint, light } = STAGE.drainHair
   const random = createRandom(171)
   const near = (size: number): number => (random() + random() - 1) * size
   const object = new Group()
@@ -520,9 +486,12 @@ function createDrainHairScene(): FatalScene {
     object.add(hair.mesh)
     return { side, mesh: hair.mesh }
   })
+  const owner = createShade(glare)
+  object.add(owner.object)
   return {
     object,
     update(t, time, camera) {
+      const revealed = t >= line.face
       shown.value = smooth(line.drips[0], line.drop + 0.6, t)
       hanging.setGrowth(smooth(line.drop, line.hung, t) * 0.92 + 0.08 * smooth(line.drop - 0.3, line.drop, t))
       // 見上げている間に、束ごとこちらへ寄ってくる
@@ -532,11 +501,25 @@ function createDrainHairScene(): FatalScene {
       patch.scale.setScalar(1 + close * 0.9)
       for (const { side, mesh } of sides) {
         // 一度に閉じず、巻きつくたびに狭まる
-        const shut = 0.62 * smooth(line.wrap, line.lift, t) + 0.38 * smooth(line.lift + 0.3, line.blackout - 0.2, t)
+        const shut = (0.62 * smooth(line.wrap, line.lift, t) + 0.38 * smooth(line.lift + 0.3, line.face - 0.35, t)) * (1 - smooth(line.face - 0.03, line.face + 0.1, t))
         const open = wrapWidth * 1.9 * (1 - shut) - wrapWidth * 0.2 * shut
         mesh.position.set(side * open + Math.sin(time * 3.1 + side) * 0.0015, 0, 0).applyQuaternion(camera.quaternion).add(camera.position)
         mesh.quaternion.copy(camera.quaternion)
+        // 真ん中へ寄った分だけ広げ、外側に隙間を作らない
+        mesh.scale.x = 1 + 0.45 * shut
       }
+      hanging.mesh.visible = !revealed
+      owner.object.visible = revealed
+      glare.intensity = 0
+      if (!revealed) return
+      const since = t - line.face
+      // 身をかがめきった姿から、さらに顔を寄せて、口を開く
+      owner.stare(2.7 + since * 1.6, smooth(0.08, 0.5, since) * 0.8)
+      const z = camera.position.z + lerp(face[0], face[1], smooth(0.05, 0.75, since))
+      owner.object.position.set(camera.position.x + Math.sin(time * 47) * 0.006, ROOM.height + camera.position.y - EYE - 0.032, z)
+      glare.color.set(tint)
+      glare.intensity = light[0]
+      glare.position.set(camera.position.x + 0.14, camera.position.y + light[1], z + 0.75)
     },
   }
 }
@@ -996,16 +979,20 @@ function createCapybaraFlood(library: SurfaceLibrary, glare: PointLight): FatalS
 }
 
 /** 専用の見せ場がある結末を、まとめて受け持つ。glare は haunting.ts と共有する照明（灯を増やすと全体が重くなるため）、windowBreak も haunting.ts と共有する窓ガラス。 */
-export function createFatalScenes(scene: Scene, library: SurfaceLibrary, glare: PointLight, { wallpaper, town }: RoomSurfaces, windowBreak: WindowBreak, screen: Mesh<PlaneGeometry>, picture: Texture): FatalScenes {
+export function createFatalScenes(scene: Scene, library: SurfaceLibrary, glare: PointLight, { wallpaper, town }: RoomSurfaces, windowBreak: WindowBreak, screen: Mesh<PlaneGeometry>, picture: Texture, ownRoom: OwnRoomPhoto): FatalScenes {
   const noiseAt = createNoiseVolume()
+  /** 目の前いっぱいに映る物は、glare と、この灯だけで照らす */
+  const spots = scene.children.filter((child) => child instanceof SpotLight)
   const scenes: Record<StagedEnding, FatalScene> = {
     wallEyes: createWallEyes(glare, noiseAt, wallpaper),
     signWorker: createWorkerScene(library, glare),
     lastTrain: createLastTrain(library, glare, wallpaper),
-    ceilingShade: createCeilingShade(glare),
+    longNeck: createLongNeck(glare, spots),
+    skyFall: createSkyFall(picture),
+    heartGrip: createHeartGrip(glare, spots, screen),
     roomFire: createRoomFire(glare, noiseAt),
     sealedFace: createSealedFace(noiseAt),
-    drainHair: createDrainHairScene(),
+    drainHair: createDrainHairScene(glare),
     mannequins: createMannequinCrowd(library, glare),
     flatline: createFlatline(glare, screen),
     skyEye: createWindowEye(glare, windowBreak),
@@ -1014,9 +1001,10 @@ export function createFatalScenes(scene: Scene, library: SurfaceLibrary, glare: 
     darkEyes: createDarkEyes(library, glare),
     bearBurst: createBearBurst(glare),
     abduction: createAbduction(glare, wallpaper),
-    spiritedAway: createSpiritedAway(glare, scene.children.filter((child) => child instanceof SpotLight)),
+    spiritedAway: createSpiritedAway(glare, spots),
     capybaraFlood: createCapybaraFlood(library, glare),
     drowned: createDrowned(glare, screen, picture),
+    tvLoop: createTvLoop(ownRoom, screen),
     airRaid: createAirRaid(glare, noiseAt, town, windowBreak),
   }
   const entries = Object.entries(scenes)

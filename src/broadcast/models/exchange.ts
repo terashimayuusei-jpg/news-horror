@@ -25,7 +25,7 @@ const SWEEP_SECONDS = 4.6
 const [BASE, LEAP] = [0.27, 0.42]
 
 export interface ExchangeScreens {
-  /** 1日の値動きの図。異変の間は、同じ色の線のまま、左から順に心電図へ描き換わる */
+  /** 1日の値動きの図。異変の間は、題が「脈拍」に替わり、同じ色の線のまま、心電図になる */
   chart: MeshBasicNodeMaterial
   /** 輪に流れる株価の帯。異変の間も変わらない */
   ribbon: MeshBasicNodeMaterial
@@ -56,10 +56,12 @@ const grid = (ctx: Ctx, w: number, h: number, ground: string, line: string): voi
 export function createExchangeScreens(): ExchangeScreens {
   const [quiet, alarming] = [true, false].map((moving) => createPicture(1024, 576, 77, (ctx, w, h, random) => {
     grid(ctx, w, h, '#040a12', '#12243a')
-    write(ctx, '総合株価', 66, 28, 76, '#e6d8a4')
-    write(ctx, '2,841', 104, 640, 80, '#f0f2f4', 'right')
-    write(ctx, '+6', 78, w - 28, 80, UP, 'right')
+    write(ctx, moving ? '総合株価' : '脈拍', 66, 28, 76, '#e6d8a4')
+    write(ctx, moving ? '2,841' : '72', 104, 640, 80, '#f0f2f4', 'right')
+    write(ctx, moving ? '+6' : '-1', 78, w - 28, 80, moving ? UP : DOWN, 'right')
     for (const [i, label] of ['始値', '前場', '後場', '終値'].entries()) write(ctx, label, 34, 60 + i * 302, h * 0.96, '#7f8c9c', 'center')
+    // 輪の陰で題が隠れる映像でも、何の図か読めるよう、線の下にも書く
+    write(ctx, moving ? '総合株価（円）' : '脈拍（回／分）', 54, 30, h * 0.87, '#cfc39a')
     if (!moving) return
     // 朝から夕方までの、小さな値動き
     const points: [number, number][] = []
@@ -97,7 +99,7 @@ export function createExchangeScreens(): ExchangeScreens {
   const wiped = mix(1, smoothstep(0.985, 0.955, age), plot)
   const screen = texture(alarming).rgb.add(ink.mul(trace).mul(plot)).mul(wiped)
   const chart = new MeshBasicNodeMaterial()
-  chart.colorNode = mix(texture(quiet).rgb, screen, step(0, drawnAt)).mul(0.82)
+  chart.colorNode = mix(texture(quiet).rgb, screen, step(0, drawnAt).max(step(0.745, at.y).mul(step(0, seconds)))).mul(0.82)
 
   const strip = createPicture(4096, 128, 80, (ctx, w, h) => {
     ctx.fillStyle = '#05070a'

@@ -33,6 +33,7 @@ import { beginLoadProfile, markLoad, PROFILING, reportLoad } from './core/profil
 import { createHaunting } from './scene/haunting.ts'
 import { createRoom } from './scene/room.ts'
 import { createOutsideStage } from './scene/outsideStage.ts'
+import { createOwnRoomPhoto } from './scene/ownRoomPhoto.ts'
 import { createReflection } from './scene/reflection.ts'
 import { createTv } from './scene/tv.ts'
 import { createHomecoming, type HomeStep, ROOM_WALK, type Stand } from './scene/homecoming.ts'
@@ -61,7 +62,7 @@ const STANDING = { standing: { apart: 1, raised: 1 }, fov: ESCALATION.standingFo
 const SCREEN_LIGHT: Record<Signal, number> = { standby: 0.45, on: 1, ended: 0.45, lost: 0.6, off: 0, blue: 1.25 }
 
 function toBroadcastFrame(game: GameView, { signal, interference, interrupt }: Atmosphere, viewer: CanvasPoint): BroadcastFrame {
-  const { phase, phaseSeconds, slotSeconds, broadcastSeconds, damage } = game.state
+  const { phase, phaseSeconds, slotSeconds, broadcastSeconds, damage, pending } = game.state
   const slot = game.current()
   // 指摘されると外れ、ニュース本来の内容に戻る
   const anomaly = game.activeAnomaly()
@@ -83,6 +84,7 @@ function toBroadcastFrame(game: GameView, { signal, interference, interrupt }: A
     interference,
     interrupt,
     lookalike: hasOmen(damage, 'double'),
+    pointed: phase === 'checking' && pending && phaseSeconds < GAME.checkingSeconds - GAME.pointedOffSeconds ? { at: pending.at, seconds: phaseSeconds } : null,
     viewer,
   }
   if (!isScripted(slot)) return { ...base, interlude: { kind: slot.kind, seconds: slotSeconds, upcoming: slot.upcoming } }
@@ -146,6 +148,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
   const [createZombie] = await Promise.all([loadZombieFactory(), loadCharacters()])
   if (PROFILING) await markLoad('人物の .glb')
   const cancel = new AbortController()
+  const ownRoom = createOwnRoomPhoto()
   const program = createBroadcastProgram(
     renderer,
     [
@@ -156,11 +159,12 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
       }),
     ],
     createZombie,
+    ownRoom,
     cancel.signal,
   )
   const reflection = createReflection()
   const tv = createTv(scene, program.texture, program.handprint, reflection.pictures[0], room.surfaces)
-  const haunting = createHaunting(scene, program.library, createZombie, room.surfaces, tv.screen, program.texture)
+  const haunting = createHaunting(scene, program.library, createZombie, room.surfaces, tv.screen, program.texture, ownRoom)
   const outsideStage = createOutsideStage(program.library, () => program.environment(), room.yard)
   const homecoming = createHomecoming(scene, room.surfaces)
   if (PROFILING) await markLoad('自室の怪異・結末 生成')
@@ -328,7 +332,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     { yaw: ESCALATION.doorYaw, scene: { door: 1, intruder: 0.5 } },
     { of: 'doorVisitor', yaw: ESCALATION.doorYaw, scene: { door: 1, visitor: true } },
     { of: 'condolence', yaw: ESCALATION.doorYaw, scene: { door: 1, mourner: true } },
-    { yaw: 0, scene: { shadow: 0.5, stain: 1, leak: 1 } },
+    { yaw: 0, scene: { stain: 1, leak: 1 } },
     { of: 'poltergeist', yaw: 0, scene: { wreck: TIMELINE.poltergeist.slam } },
     { of: 'cabbage', yaw: ESCALATION.pillowView.yaw, pitch: ESCALATION.pillowView.pitch, scene: { cabbage: TIMELINE.cabbage.away } },
     { of: 'shelfFace', yaw: ESCALATION.shelfView.yaw, pitch: ESCALATION.shelfView.pitch, scene: { shelfFace: TIMELINE.shelfFace.away } },
@@ -338,7 +342,6 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     { of: 'slotArm', yaw: ESCALATION.slotView.yaw, pitch: ESCALATION.slotView.pitch, scene: { doorLight: 1, slotArm: TIMELINE.slotArm.strike } },
     { of: 'bentoFingers', yaw: ESCALATION.bentoView.yaw, pitch: ESCALATION.bentoView.pitch, scene: { bentoFingers: TIMELINE.bentoFingers.point } },
     { of: 'foggedWindow', yaw: ESCALATION.windowView.yaw, scene: { foggedWindow: TIMELINE.foggedWindow.away } },
-    { of: 'xrayWall', yaw: ESCALATION.xrayView.yaw, scene: { xrayWall: TIMELINE.xrayWall.flashes[2] + 0.06 } },
     { of: 'speakerDrum', yaw: ESCALATION.drumView.yaw, pitch: ESCALATION.drumView.pitch, scene: { speakerDrum: TIMELINE.speakerDrum.stare } },
     { of: 'intercom', yaw: ESCALATION.intercomView.yaw, pitch: ESCALATION.intercomView.pitch, scene: { doorLight: 0.35, intercom: TIMELINE.intercom.away } },
     { of: 'curtain', yaw: ESCALATION.windowView.yaw, scene: { curtain: TIMELINE.curtain.away } },
@@ -359,12 +362,19 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     { of: 'signWorker', yaw: ESCALATION.behindYaw, pitch: 0.27, scene: { door: 1, eyeOffset: [0, 0.08, -0.95], fov: ESCALATION.workerFov, staged: { ending: 'signWorker', seconds: TIMELINE.signWorker.blackout - 0.4 } } },
     { of: 'lastTrain', yaw: 0, scene: { staged: { ending: 'lastTrain', seconds: TIMELINE.lastTrain.cracks[2] } } },
     { of: 'lastTrain', yaw: 0, scene: { crash: 0.2, staged: { ending: 'lastTrain', seconds: TIMELINE.lastTrain.crash + 0.2 } } },
-    { of: 'ceilingShade', yaw: 0, scene: { staged: { ending: 'ceilingShade', seconds: TIMELINE.ceilingShade.near[2] } } },
+    { of: 'longNeck', yaw: ESCALATION.neckView.yaw, pitch: ESCALATION.neckView.pitch, scene: { eyeOffset: [...ESCALATION.neckAt], fov: 1.3, staged: { ending: 'longNeck', seconds: TIMELINE.longNeck.faint } } },
+    { of: 'skyFall', yaw: 0, scene: { wreck: 0.8, staged: { ending: 'skyFall', seconds: TIMELINE.skyFall.flip } } },
+    { of: 'skyFall', yaw: 0, pitch: -1.2, scene: { eyeOffset: [...ESCALATION.skyAt], fov: 1.5, staged: { ending: 'skyFall', seconds: TIMELINE.skyFall.town + 1 } } },
     { of: 'roomFire', yaw: ESCALATION.doorYaw, scene: { staged: { ending: 'roomFire', seconds: TIMELINE.roomFire.back } } },
+    { of: 'tvLoop', yaw: 0, scene: { staged: { ending: 'tvLoop', seconds: 2 } } },
+    { of: 'tvLoop', yaw: 0, scene: { staged: { ending: 'tvLoop', seconds: 6 } } },
     { of: 'airRaid', yaw: ESCALATION.windowView.yaw, scene: { staged: { ending: 'airRaid', seconds: TIMELINE.airRaid.incoming } } },
     { of: 'airRaid', yaw: ESCALATION.windowView.yaw, scene: { staged: { ending: 'airRaid', seconds: TIMELINE.airRaid.burst + 0.2 } } },
     { of: 'sealedFace', yaw: 0, scene: { staged: { ending: 'sealedFace', seconds: TIMELINE.sealedFace.struggles[1] } } },
     { of: 'drainHair', yaw: 0, pitch: ESCALATION.hairView, scene: { staged: { ending: 'drainHair', seconds: TIMELINE.drainHair.lift } } },
+    { of: 'drainHair', yaw: 0, scene: { staged: { ending: 'drainHair', seconds: TIMELINE.drainHair.face + 0.4 } } },
+    { of: 'heartGrip', yaw: 0, scene: { staged: { ending: 'heartGrip', seconds: TIMELINE.heartGrip.shots[3] } } },
+    { of: 'heartGrip', yaw: 0, pitch: ESCALATION.chestView, scene: { staged: { ending: 'heartGrip', seconds: TIMELINE.heartGrip.stop } } },
     { of: 'mannequins', yaw: 0, scene: { staged: { ending: 'mannequins', seconds: TIMELINE.mannequins.near[2] } } },
     { of: 'flatline', yaw: 0, scene: { staged: { ending: 'flatline', seconds: TIMELINE.flatline.front } } },
     { of: 'skyEye', yaw: ESCALATION.windowView.yaw, scene: { staged: { ending: 'skyEye', seconds: TIMELINE.skyEye.cracks[2] } } },
@@ -455,20 +465,33 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
   }
 
   let reflected = false
+  let photographed = false
   /** この進行表で見逃しうる、窓の下の道の出来事と、テレビへの映り込みを用意する */
   const prepareOutcomes = async (slots: readonly Slot[]): Promise<void> => {
     const events = new Set<YardEvent>()
-    let mirrored = false
+    let [mirrored, looped] = [false, false]
     for (const slot of slots) {
       if (!isScripted(slot)) continue
       for (const { outcome } of slot.anomalies) {
         if (outcome.kind === 'world' && isYardEvent(outcome.omen)) events.add(outcome.omen)
+        if (outcome.kind === 'player_fatal' && outcome.ending === 'tvLoop') looped = true
         if (outcome.kind !== 'player_erode') continue
         if (isYardEvent(outcome.haunt)) events.add(outcome.haunt)
         else if (outcome.haunt === 'mirrorGuest') mirrored = true
       }
     }
     await outsideStage.prepare(renderer, events)
+    if (looped && !photographed) {
+      photographed = true
+      previewing = true
+      try {
+        await nextFrame()
+        stage({ ...opening, signal: 'on', ambient: 2.6, lamp: 1, doorLight: 0.5 }, 0)
+        await ownRoom.shoot(renderer, scene, tv.screen, program.library)
+      } finally {
+        previewing = false
+      }
+    }
     if (!mirrored || reflected) return
     reflected = true
     // 撮る間だけ部屋を整えるので、画面には描かない
@@ -508,7 +531,6 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
       cancel.signal.throwIfAborted()
       // 手元の袋は、見下ろしたときだけ映る
       standAt(stop, i === 0 ? WALK.glance : 0)
-      way.shoot(renderer)
       renderer.setRenderTarget(offscreen)
       renderer.render(way.scene, way.camera)
       renderer.setRenderTarget(null)
@@ -621,7 +643,6 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
       const { cues, caught } = wayHome.update(elapsed, delta, walker, atmosphere.facingDoor, atmosphere)
       for (const cue of cues) sound.trace(cue)
       if (caught) game.caught(caught)
-      wayHome.shoot(renderer)
       renderer.render(wayHome.scene, wayHome.camera)
     }
   }

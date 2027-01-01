@@ -6,7 +6,7 @@ import {
 } from './tracePeople.ts'
 import { CALM } from './townMood.ts'
 import { createBalloonsTrace, createEmptyTrace, createImpactTrace, createInkTrace, createNoonTrace, createOutageTrace, createStormTrace, createTideTrace } from './traceSky.ts'
-import { createChasmTrace, createFissureTrace, createMonitorTrace, createQuakeTrace, createRailTrace, createRiftTrace, createSunkenTrace } from './traceGround.ts'
+import { createChasmTrace, createFissureTrace, createQuakeTrace, createRailTrace, createRiftTrace, createSunkenTrace } from './traceGround.ts'
 import { type Lamp, STILL, type Trace, type TraceCue, type TraceHost, type TraceStop, type TraceView, turnBetween } from './traceKit.ts'
 import {
   createAjarTrace, createBlackPostTrace, createCatBillTrace, createCondolenceTrace, createDoorsTrace, createExtraStepTrace, createFlagsTrace, createMailTrace, createMirrorTrace, createNoticeTrace, createSwingTrace, createVendingEyesTrace,
@@ -53,7 +53,6 @@ const MAKERS: Readonly<Record<TraceId, (host: TraceHost) => Trace>> = {
   'ANM-17': createQuakeTrace,
   'ANM-40': createChasmTrace,
   'ANM-41': createFissureTrace,
-  'ANM-43': createMonitorTrace,
   'ANM-47': createRailTrace,
   'ANM-49': createSunkenTrace,
   'ANM-87': createRiftTrace,

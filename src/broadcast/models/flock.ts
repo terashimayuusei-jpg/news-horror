@@ -1,4 +1,5 @@
 import { BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Euler, Float32BufferAttribute, InstancedMesh, Matrix4, MeshBasicNodeMaterial, Quaternion, Vector3 } from 'three/webgpu'
+import { ANOMALY_TIMING } from '../broadcastConfig.ts'
 import { markDynamic, smooth, type Vec3 } from '../kit.ts'
 import { createRandom } from '../textures.ts'
 
@@ -10,7 +11,7 @@ const FLOCK = {
   tone: 0x14161c,
 } as const
 
-/** 群れが飛ぶ所。at は中心、size は顔の高さの半分（m） */
+/** 群れが飛ぶ所。at は中心、size は帯の長さの約4割（m） */
 export interface FlockStage {
   at: Vec3
   size: number
@@ -18,12 +19,12 @@ export interface FlockStage {
 
 export interface Flock {
   mesh: InstancedMesh
-  /** faced なら、帯の先頭の塊が、顔の形に並ぶ */
-  update(time: number, stage: FlockStage, faced: boolean): void
+  /** gathering は、一点へ集まり始めてからの秒数。null なら、いつもの帯 */
+  update(time: number, stage: FlockStage, gathering: number | null): void
 }
 
-/** ANM-74: 顔の中心と、その高さの半分。長さは FlockStage の size を1とする。share は、顔に並ぶ鳥の割合、to は、残りの帯の終わる所 */
-export const FLOCK_FACE = { at: [1.36, 0], size: 0.43, share: 0.42, to: 1.5 } as const
+/** ANM-74: 鳥の集まる一点と、その塊の半径。長さは FlockStage の size を1とする */
+export const FLOCK_BALL = { at: [1.0, 0.04], radius: 0.36 } as const
 
 /** 翼を上げた1羽。高さを縮めたり裏返したりすると、羽ばたいて見える。頭は +Z */
 function createBird(): BufferGeometry {
@@ -42,18 +43,7 @@ function createBird(): BufferGeometry {
   return bird
 }
 
-/** 顔の中で、鳥のいない所か。座標は顔の高さの半分を1とする */
-function isHollow(x: number, y: number): boolean {
-  const eye = ((Math.abs(x) - 0.29) / 0.19) ** 2 + ((y - 0.17 + Math.abs(x) * 0.2) / 0.165) ** 2 < 1
-  const nose = Math.abs(x) < 0.035 + (0.02 - y) * 0.16 && y < 0.0 && y > -0.17 && Math.abs(x) > 0.025
-  const mouth = (x / 0.24) ** 2 + ((y + 0.47) / 0.045) ** 2 < 1
-  return eye || nose || mouth
-}
-
-/** 頬がこけ、顎の細い顔の輪郭 */
-const halfWidth = (y: number): number => 0.76 * Math.sqrt(Math.max(1 - y ** 2, 0)) * (y < 0 ? 1 - 0.3 * smooth(0, -0.9, y) : 1)
-
-/** 夕空を渡る鳥の群れ。普段は帯になってうねり、ANM-74 では、帯の先頭の塊だけが、顔の形に並ぶ。 */
+/** 夕空を渡る鳥の群れ。普段は帯になってうねり、ANM-74 では、空の一点へ集まって、黒い塊になっていく。 */
 export function createFlock(): Flock {
   const random = createRandom(74)
   const { birds, flaps } = FLOCK
@@ -63,49 +53,42 @@ export function createFlock(): Flock {
   mesh.frustumCulled = false
   mesh.castShadow = false
   const members = Array.from({ length: birds }, (_, i) => {
-    let [x, y] = [0, 0]
-    // 目鼻の縁と輪郭には、多めに集める
-    for (let tries = 0; tries < 400; tries++) {
-      y = random() * 2 - 1
-      const half = halfWidth(y)
-      x = (random() * 2 - 1) * half
-      if (isHollow(x, y)) continue
-      const rim = Math.abs(x) > half * 0.9 || isHollow(x * 1.12, y) || isHollow(x * 0.88, y) || isHollow(x, y - 0.04) || isHollow(x, y + 0.04)
-      if (rim || random() < 0.55) break
-    }
+    // 塊の中の位置。真ん中ほど詰まり、縁からは数羽がはみ出す
+    const [rise, angle, far] = [random() * 2 - 1, random() * Math.PI * 2, random() ** 0.62 * (random() < 0.06 ? 1.3 : 1)]
     return {
-      x,
-      y,
+      rise: rise * far,
+      angle,
+      out: Math.sqrt(1 - rise * rise) * far,
       // 帯の中の位置。長さ・幅・奥行き
       along: random() * 2 - 1,
       across: (random() + random() + random()) / 1.5 - 1,
       depth: random() * 2 - 1,
       phase: random() * Math.PI * 2,
       rate: 0.85 + random() * 0.35,
-      faced: i < birds * FLOCK_FACE.share,
-      // 顔の輪郭から、ばらけてはみ出す鳥もいる
-      loose: random() < 0.16 ? 1.06 + random() * 0.5 : 1,
+      // 半分は初めから集まっていて、残りが少しずつ吸い寄せられる
+      joins: i < birds * 0.5 ? -9 : (i / birds - 0.5) * 2 * ANOMALY_TIMING.flockSeconds,
       stray: random() < 0.05 ? 2.6 : 1,
     }
   })
   const [placed, at, turn, angles, scale] = [new Matrix4(), new Vector3(), new Quaternion(), new Euler(), new Vector3()]
   return {
     mesh,
-    update(time, { at: [cx, cy, cz], size }, faced) {
-      const { at: [faceX, faceY], size: faceSize, to } = FLOCK_FACE
-      const lean = 0.16 + 0.05 * Math.sin(time * 0.4)
-      const [c, s] = [Math.cos(lean), Math.sin(lean)]
-      for (const [i, { x, y, along, across, depth, phase, rate, faced: member, loose, stray }] of members.entries()) {
+    update(time, { at: [cx, cy, cz], size }, gathering) {
+      const { at: [ballX, ballY], radius } = FLOCK_BALL
+      for (const [i, { rise, angle, out, along, across, depth, phase, rate, joins, stray }] of members.entries()) {
         // 帯は、端から端へゆっくり流れ、太さを変えながらうねる
         const flow = ((along + time * 0.035 + 1) % 2 + 2) % 2 - 1
         const wide = (0.17 + 0.13 * Math.sin(flow * 4.2 + time * 0.31) + 0.05 * Math.sin(flow * 9 - time * 0.5)) * stray
-        const bx = faced ? -2.5 + (flow + 1) * 0.5 * (to + 2.5) : flow * 2.5
+        const bx = flow * 2.5
         const by = 0.34 * Math.sin(flow * 2.4 + time * 0.17) + 0.12 * Math.sin(flow * 6.1 - time * 0.23) + across * wide
-        const near = faced && member
-        const wobble = near ? 0.022 : 0.042
-        const px = (near ? faceX + (x * c - y * s) * faceSize * loose : bx) + Math.sin(time * 1.3 * rate + phase) * wobble
-        const py = (near ? faceY + (x * s + y * c) * faceSize * loose : by) + Math.cos(time * 1.1 * rate + phase * 1.7) * wobble
-        at.set(cx + px * size, cy + py * size, cz + depth * size * (near ? 0.08 : 0.5))
+        const near = gathering === null ? 0 : smooth(joins, joins + 7, gathering)
+        // 塊の中では、ひとつの点のまわりを、ゆっくり回り続ける
+        const spin = angle + time * (0.5 + 0.35 * (1 - out)) * rate
+        const wobble = 0.042 - 0.03 * near
+        const px = bx + (ballX + Math.cos(spin) * out * radius - bx) * near + Math.sin(time * 1.3 * rate + phase) * wobble
+        const py = by + (ballY + rise * radius * 0.92 - by) * near + Math.cos(time * 1.1 * rate + phase * 1.7) * wobble
+        const pz = depth * 0.5 * (1 - near) + Math.sin(spin) * out * radius * near
+        at.set(cx + px * size, cy + py * size, cz + pz * size)
         angles.set(0.12 * Math.sin(phase * 3), 1.15 + 0.25 * Math.sin(phase), 0.25 * Math.sin(phase * 2 + time * 0.6))
         const beat = Math.sin(time * flaps * rate * Math.PI * 2 + phase)
         scale.set(1, beat * 0.95 + 0.25, 1)

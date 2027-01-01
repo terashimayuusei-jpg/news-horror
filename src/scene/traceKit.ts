@@ -1,4 +1,4 @@
-import { Group, type Matrix4, type Object3D, type Scene, type Texture } from 'three/webgpu'
+import { Group, type Matrix4, type Object3D, type Scene } from 'three/webgpu'
 import { markDynamic, mergeStatic, type SurfaceLibrary, type Vec3 } from '../broadcast/kit.ts'
 import type { CurveMirror, PropModel } from '../broadcast/models/props.ts'
 import type { SoakedKit } from '../broadcast/models/soakedFigures.ts'
@@ -29,16 +29,6 @@ export interface Pane {
   size: readonly [number, number]
 }
 
-/** 歩く人の後ろ姿を写し取る仕組み。place を入れると、その場所の近くを歩く間だけ、写し直す */
-export interface Monitor {
-  readonly picture: Texture
-  /** 写す間だけ隠す、テレビの画面 */
-  screen: Object3D | null
-  place: readonly [number, number] | null
-  /** 写っている人が、振り返っている度合い（0〜1） */
-  turned: number
-}
-
 /** 跡を入れる区画と、普段の物を欠けさせる口 */
 export interface TraceHost {
   library: SurfaceLibrary
@@ -53,8 +43,6 @@ export interface TraceHost {
   soaked(): SoakedKit
   /** 町全体の様子。show(stage) で書き換える。歩き始めるたびに、先に普段の値へ戻る */
   mood: TownMood
-  /** 後ろから歩く人を写す、道端のテレビ（ANM-43） */
-  monitor: Monitor
   /** 枝道の自販機。普段は動かない（ANM-91） */
   machine: Group
   /** 歩く人を待つものと、跡が分け合う様子。歩き始めるたびに戻る */

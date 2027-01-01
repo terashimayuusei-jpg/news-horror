@@ -82,6 +82,19 @@ const EXTRAS: readonly Extra[] = [
   { at: [1.6, 0, 0.75], turn: -0.5, size: 0.88, when: 12, rise: 0, seen: [0, 1] },
 ]
 
+/** 映像が替わるたびに増える、柵の奥の園路と庭の群れ。木立と飼育員の立つ所は避ける */
+const CROWD: readonly Extra[] = Array.from({ length: 64 }, (_, i) => {
+  const lot = (k: number): number => {
+    const value = Math.sin((i + 1) * 127.1 + k * 311.7) * 43758.5453
+    return value - Math.floor(value)
+  }
+  const row = Math.floor(i / 8)
+  const x = ((i % 8) - 3.5) * 0.86 + (row % 2) * 0.43 + (lot(0) - 0.5) * 0.3
+  const z = -2.75 - row * 0.92 - lot(1) * 0.34
+  return { at: [x, 0, z], turn: (lot(2) - 0.5) * 1.5, size: 0.84 + lot(3) * 0.24, when: 13 + ((i * 37) % 64) * 0.42, rise: 0, seen: [0, 2] }
+})
+const ALL = [...EXTRAS, ...CROWD]
+
 export interface GrowingHerd {
   object: Group
   /** effectSeconds が負なら、1頭も増えていない。戻り値は、いま数が変わったかの目印 */
@@ -92,7 +105,7 @@ export interface GrowingHerd {
 
 /** ANM-97: 獣舎で増えていくカピバラ */
 export function createGrowingHerd(library: SurfaceLibrary): GrowingHerd {
-  const herd = createCapybaraHerd(library, EXTRAS.length, 0.6)
+  const herd = createCapybaraHerd(library, ALL.length, 0.4)
   const bounds = new Box3()
   const [low, high] = [new Vector3(), new Vector3()]
   return {
@@ -102,16 +115,17 @@ export function createGrowingHerd(library: SurfaceLibrary): GrowingHerd {
       bounds.makeEmpty()
       // 立っている物は、いまの映像に替わった時までに増えた分だけ。目の前で急に現れない
       const before = effectSeconds - cut.seconds
-      let standing = 0
-      for (const [i, { at: [x, y, z], turn, size, when, rise, seen }] of EXTRAS.entries()) {
+      let [standing, shown] = [0, 0]
+      for (const { at: [x, y, z], turn, size, when, rise, seen } of ALL) {
         const up = rise > 0 ? smooth(when, when + 2.6, effectSeconds) : before >= when ? 1 : 0
-        if (rise === 0 && up > 0) standing++
-        herd.put(i, [x, y - rise * (1 - up), z], turn, up > 0 ? size : 0)
+        if (up <= 0) continue
+        if (rise === 0) standing++
+        herd.put(shown++, [x, y - rise * (1 - up), z], turn, size)
         if (up < 0.5 || !seen.includes(cut.camera)) continue
         bounds.expandByPoint(low.set(x - 0.3 * size, Math.max(y, 0), z - 0.35 * size))
         bounds.expandByPoint(high.set(x + 0.3 * size, y + 0.72 * size, z + 0.4 * size))
       }
-      herd.commit()
+      herd.commit(shown)
       return `${standing}`
     },
   }

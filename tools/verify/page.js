@@ -332,7 +332,6 @@ export function createPage({ game, program, stage, camera, renderer, scene, tv, 
       // 灯の付け替えが落ち着くまで進める
       const show = (delta) => {
         way.home.update(20, delta, { x, z, yaw, pitch, distance, pace }, turning, { traces, ambush, struck })
-        way.home.shoot(renderer)
         renderer.render(way.home.scene, way.home.camera)
       }
       for (let i = 0; i < 4; i++) show(1)

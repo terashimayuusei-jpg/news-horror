@@ -398,6 +398,7 @@ export function createStudio(library: SurfaceLibrary, aspect: number): Studio {
         blink: Math.max(blink, reading * 0.45) * (1 - warp) * (1 - stare) - stare * 0.75,
         mouth: mouth * (1 - warp),
         warp,
+        grow: effect === 'distortedAnchor' ? Math.min(Math.max(effectSeconds - anchorDelay - anchorSeconds, 0) * ANOMALY_TIMING.anchorGrow, ANOMALY_TIMING.anchorGrowMax) : 0,
         gaze: Math.sin(time * 0.37) * 0.25 * (1 - stare) + viewer.x * 1.5 * stare,
         gazeY: viewer.y * stare - reading,
         soak: effect === 'soakedAnchor' ? 1 : 0,
@@ -636,7 +637,7 @@ function createCommentaryRoom(library: SurfaceLibrary, boardWidth: number, board
 /** 外部モデルが読めないときの、キャスターの仮モデルを流用した解説者。腕は動かず、消える顔は裂けた顔で代える。 */
 function createSubstituteCommentator(library: SurfaceLibrary): CommentatorModel {
   const { object, setPose } = createAnchorModel(library)
-  return { object, setPose: ({ blank, ...pose }) => setPose({ ...pose, warp: blank ? 1 : 0, soak: 0 }) }
+  return { object, setPose: ({ blank, ...pose }) => setPose({ ...pose, warp: blank ? 1 : 0, grow: 0, soak: 0 }) }
 }
 
 /** 解説パートのセット。左に解説者、右に図表のフリップ。照明が混ざらないよう、キャスターとは別のシーンにする。 */

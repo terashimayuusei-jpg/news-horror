@@ -70,6 +70,8 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
   program.setDisplayWidth(DISPLAY_WIDTH)
 
   const newsSlot = (content, anomaly = null, presented = true) => ({ kind: 'news', content, presented, seconds: 60, pageSeconds: 7, anomalies: anomaly ? [anomaly] : [] })
+  /** ANM-43 で使う、後ろから見た自室の写真。初めの1回だけ撮る */
+  const shootOwnRoom = () => prepareOutcomes([newsSlot(SAMPLE, ANOMALIES.find(({ id }) => id === 'ANM-43'))])
   const commentarySlot = (content) => ({ kind: 'commentary', content, seconds: 60, pageSeconds: 7, anomalies: [] })
   /** 放送の一場面。Game の代わりに、番組と部屋の描画へ渡す。 */
   const viewOf = (slot, slotSeconds, anomaly = null, effectSeconds = 0, change = {}, { page = 0, bulletin = null } = {}) => ({
@@ -274,6 +276,7 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
     },
     /** すべての異変の、初めて映った瞬間（_0）と、映像の異変が進みきった頃（_1）。初めから異変の姿になっているかを見る */
     async first() {
+      await shootOwnRoom()
       const wanted = new URLSearchParams(location.search).get('only')?.split(',').filter(Boolean) ?? []
       for (const anomaly of ANOMALIES.filter(({ id, target }) => target !== 'bulletin' && (wanted.length === 0 || wanted.includes(id)))) {
         const { id, target, effect, patch } = anomaly
@@ -286,7 +289,7 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
           setCut(camera, { studio: target === 'anchor', seconds: 0.1 })
           await shoot(`first/${id}_${camera + 1}_0`, viewOf(slot, 14, anomaly, start, {}, { page }), TV_ONLY, 3)
         }
-        if (target !== 'video') continue
+        if (target !== 'video' && target !== 'anchor') continue
         const last = anomaly.onCut ?? 0
         setCut(last, { seconds: 6 })
         await shoot(`first/${id}_${last + 1}_1`, viewOf(slot, 40, anomaly, start + 34, {}, { page: 4 }), TV_ONLY, 3)
@@ -422,6 +425,7 @@ export async function run({ game, program, stage, camera, renderer, scene, tv, t
     },
     /** 結末を通しで動かし、暗転までを8枚（1つだけ撮るときは24枚）に分けて写す */
     async ending() {
+      await shootOwnRoom()
       setCut(0)
       const slot = newsSlot(SAMPLE)
       const step = 1 / 20

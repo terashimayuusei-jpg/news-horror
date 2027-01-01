@@ -195,39 +195,86 @@ const centered = (ctx: Ctx, text: string, x: number, y: number, size: number, to
   ctx.fillText(text, x, y, wide)
 }
 
-/** 式典の会場に置いた、市の人口の表示板。正面は +Z、原点は足元の中央。ANM-52 では「1人」になる。 */
-export function createPopulationBoard(library: SurfaceLibrary): PropModel {
+/** 舞台に並ぶ、街の数字の札。先頭が人口で、次は ANM-52 のときの人口。残りは異変と関係のない、ただの数字 */
+const FACTS: readonly (readonly [title: string, value: string])[] = [
+  ['人口', '41万人'], ['人口', '1人'], ['面積', '182km²'], ['世帯数', '19万'], ['公園', '214か所'], ['小学校', '38校'],
+  ['市の木', 'くすのき'], ['市の花', 'さざんか'], ['市の鳥', 'かわせみ'], ['橋', '163本'], ['図書館', '9館'],
+]
+
+/** 札の大きさ（m）と、足元から札の中央までの高さ */
+const PLATE = { width: 1, height: 0.62, center: 0.44 } as const
+
+/** 札の番号（FACTS）と、立てる所 */
+export interface FactSpot {
+  fact: number
+  at: Vec3
+  turn: number
+  scale?: number
+}
+
+export interface TownFacts {
+  /** 人口の札。異変では「1人」になる */
+  population: PropModel
+  /** ほかの札を、まとめて立てる */
+  createCluster(spots: readonly FactSpot[]): Group
+}
+
+/** 式典の舞台に並ぶ、街の数字の札。どれも同じ緑の札で、人口もその1枚。正面は +Z、原点は足元の中央。 */
+export function createTownFacts(library: SurfaceLibrary): TownFacts {
+  const [columns, rows, wide, tall] = [3, 4, 400, 248]
+  const face = new MeshStandardNodeMaterial({ roughness: 0.6, map: createPicture(columns * wide, rows * tall, 476, (ctx) => {
+    for (const [i, [title, value]] of FACTS.entries()) {
+      const [x, y] = [(i % columns) * wide, Math.floor(i / columns) * tall]
+      ctx.fillStyle = '#0c4a34'
+      ctx.fillRect(x, y, wide, tall)
+      ctx.strokeStyle = '#a8965a'
+      ctx.lineWidth = 4
+      ctx.strokeRect(x + 9, y + 9, wide - 18, tall - 18)
+      centered(ctx, title, x + wide / 2, y + 52, 50, '#b4b0a4', wide - 60)
+      ctx.fillStyle = '#082c20'
+      ctx.fillRect(x + 24, y + 90, wide - 48, 134)
+      centered(ctx, value, x + wide / 2, y + 160, 92, '#c8ac3c', wide - 72)
+    }
+  }) })
+  const plate = (fact: number): PlaneGeometry => {
+    const geometry = new PlaneGeometry(PLATE.width, PLATE.height)
+    const uv = geometry.getAttribute('uv')
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, ((fact % columns) + uv.getX(i)) / columns, 1 - (Math.floor(fact / columns) + 1 - uv.getY(i)) / rows)
+    return geometry
+  }
+  const wood = library.material('wood', 0x8a6238)
+  const frame = (parent: Group): void => {
+    addMesh(parent, roundedBox([PLATE.width + 0.06, PLATE.height + 0.06, 0.04], 0.01, 0.8), wood, [0, PLATE.center, 0])
+    for (const s of [-1, 1]) addMesh(parent, worldBox(0.035, PLATE.center, 0.3, 0.8), wood, [s * 0.36, (PLATE.center - PLATE.height / 2) / 2, -0.04]).scale.y = (PLATE.center - PLATE.height / 2) / PLATE.center
+  }
   const object = markDynamic(new Group())
   const target = new Group()
-  const paint = (count: string): MeshStandardNodeMaterial => new MeshStandardNodeMaterial({ roughness: 0.6, map: createPicture(1024, 700, 476, (ctx, w, h) => {
-    ctx.fillStyle = '#0c4a34'
-    ctx.fillRect(0, 0, w, h)
-    ctx.strokeStyle = '#a8965a'
-    ctx.lineWidth = 8
-    ctx.strokeRect(20, 20, w - 40, h - 40)
-    centered(ctx, '西都市の人口', w / 2, 128, 116, '#b4b0a4', w - 100)
-    ctx.fillStyle = '#082c20'
-    ctx.fillRect(70, 216, w - 140, 330)
-    centered(ctx, count, w / 2, 392, 290, '#c8ac3c', w - 180)
-    centered(ctx, '市制70年', w / 2, 616, 72, '#b4b0a4', w - 200)
-  }) })
-  const faces = ['41万人', '1人'].map((count) => markDynamic(addMesh(target, new PlaneGeometry(1.46, 1), paint(count), [0, 1.42, 0.031])))
-  const wood = library.material('wood', 0x8a6238)
-  const legs = new Group()
-  addMesh(legs, roundedBox([1.54, 1.08, 0.05], 0.012, 0.8), wood, [0, 1.42, 0])
-  for (const s of [-1, 1]) {
-    addMesh(legs, roundedBox([0.055, 1.0, 0.045], 0.008, 0.8, true), wood, [s * 0.6, 0.46, -0.01])
-    addMesh(legs, roundedBox([0.055, 0.045, 0.52], 0.008, 0.8), wood, [s * 0.6, 0.025, 0])
-  }
-  mergeStatic(legs)
-  target.add(legs)
+  const faces = [0, 1].map((fact) => markDynamic(addMesh(target, plate(fact), face, [0, PLATE.center, 0.0215])))
+  frame(target)
+  mergeStatic(target)
   object.add(target)
   const setCorrupted = (corrupted: boolean): void => {
     faces[0].visible = !corrupted
     faces[1].visible = corrupted
   }
   setCorrupted(false)
-  return { object, target, setCorrupted }
+  return {
+    population: { object, target, setCorrupted },
+    createCluster(spots) {
+      const cluster = new Group()
+      for (const { fact, at, turn, scale = 1 } of spots) {
+        const stand = new Group()
+        frame(stand)
+        addMesh(stand, plate(fact), face, [0, PLATE.center, 0.0215])
+        stand.position.set(...at)
+        stand.rotation.y = turn
+        stand.scale.setScalar(scale)
+        cluster.add(stand)
+      }
+      mergeStatic(cluster)
+      return cluster
+    },
+  }
 }
 
 /** 折り目のある金の屏風。原点は床の中央で、正面は +Z。 */

@@ -2,7 +2,7 @@ import {
   Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, MeshBasicNodeMaterial, MeshStandardNodeMaterial, Object3D, PlaneGeometry, Vector3,
 } from 'three/webgpu'
 import { atan, attribute, cameraPosition, mix, mx_worley_noise_float, normalMap, positionWorld, sin, smoothstep, texture, time, uniform, uv, vec2, vec3 } from 'three/tsl'
-import { addCable, addMesh, clamp01, markDynamic, mergeStatic, smooth, type SurfaceLibrary, type Vec3, worldBox } from '../broadcast/kit.ts'
+import { addCable, addMesh, clamp01, markDynamic, smooth, type SurfaceLibrary, type Vec3, worldBox } from '../broadcast/kit.ts'
 import { createAirCrack } from '../broadcast/models/airCrack.ts'
 import { brush, tinted } from '../broadcast/models/props.ts'
 import { createTrafficCone, createUtilityPole } from '../broadcast/models/street.ts'
@@ -472,60 +472,3 @@ export function createRiftTrace({ scene }: TraceHost): Trace {
   })
 }
 
-/** ANM-43: 道端に捨てられたテレビが点いていて、歩いている自分の後ろ姿が映っている。二夜明けると、灯荘の階段の下にあり、映っている自分だけが振り返る */
-export function createMonitorTrace({ scene, monitor }: TraceHost): Trace {
-  const spots = [null, { at: [41.75, 0.05, 45.1], turn: 2.54 }, { at: [70.75, 0.03, 60.35], turn: -0.64 }] as const
-  const screens: Mesh[] = []
-  const dim = uniform(1)
-  return createFixture((stage) => {
-    const { at, turn } = spots[stage as 1 | 2]
-    const set = new Group()
-    const [shell, dark, matte] = [brush(0.5), brush(0.35), brush(0.85)]
-    // 台にしたビールの箱と、古いブラウン管のテレビ
-    matte(set, roundedBox([0.62, 0.32, 0.44], 0.02), 0x7a5a1c, [0, 0.16, 0])
-    for (let i = 0; i < 4; i++) matte(set, roundedBox([0.1, 0.18, 0.01], 0.004), 0x2a1e0a, [-0.225 + i * 0.15, 0.17, 0.221])
-    shell(set, roundedBox([0.74, 0.58, 0.22], 0.03), 0x2c2d30, [0, 0.62, 0.12])
-    shell(set, roundedBox([0.58, 0.46, 0.34], 0.05), 0x222326, [0, 0.61, -0.12])
-    dark(set, roundedBox([0.56, 0.46, 0.02], 0.02), 0x0a0a0c, [-0.05, 0.635, 0.232])
-    for (const y of [0.78, 0.7]) dark(set, new CylinderGeometry(0.024, 0.026, 0.024, 16).rotateX(PI / 2), 0x7c7e80, [0.29, y, 0.236])
-    for (let i = 0; i < 6; i++) dark(set, roundedBox([0.08, 0.008, 0.004], 0.001), 0x0a0a0c, [0.29, 0.6 - i * 0.02, 0.232])
-    const glass = new MeshBasicNodeMaterial({ fog: false })
-    const p = uv()
-    // 走査線と、横へ流れる乱れ
-    const slip = smoothstep(0.985, 1, sin(p.y.mul(9).sub(time.mul(0.8)))).mul(0.02).mul(sin(time.mul(31)))
-    const shot = texture(monitor.picture, vec2(p.x.add(slip), p.y.oneMinus())).rgb
-    const grey = shot.dot(vec3(0.3, 0.55, 0.15)).pow(0.8)
-    const line = sin(p.y.mul(500)).mul(0.13).add(0.87)
-    const corner = smoothstep(0.78, 0.4, p.sub(0.5).mul(vec2(1, 1)).length())
-    glass.colorNode = vec3(0.62, 0.78, 0.86).mul(grey.mul(1.5).add(0.03)).mul(line).mul(corner).mul(dim)
-    // 画面は、少しだけ手前へ膨らむ
-    const bulge = sheet(16, 12, [0.52, 0.41], 1, (u, v) => [(u - 0.5) * 0.52, (v - 0.5) * 0.41, 0.03 * (1 - (u * 2 - 1) ** 2) * (1 - (v * 2 - 1) ** 2)])
-    const uvs = bulge.getAttribute('uv')
-    const position = bulge.getAttribute('position')
-    for (let i = 0; i < uvs.count; i++) uvs.setXY(i, position.getX(i) / 0.52 + 0.5, position.getY(i) / 0.41 + 0.5)
-    const screen = markDynamic(new Mesh(bulge, glass))
-    screen.position.set(-0.05, 0.635, 0.243)
-    screen.castShadow = false
-    screens[stage] = screen
-    mergeStatic(set)
-    set.add(screen)
-    set.position.fromArray(at)
-    set.rotation.y = turn
-    return { parts: [{ parent: scene, object: set }], stops: stage === 1 ? [{ x: 43.6, z: 42, yaw: PI - 0.6 }] : [{ x: 70, z: 62.6, yaw: 0.2 }] }
-  }, {
-    show(stage) {
-      const spot = spots[stage as 0 | 1 | 2]
-      monitor.place = spot ? [spot.at[0], spot.at[2]] : null
-      monitor.screen = screens[stage] ?? null
-      monitor.turned = 0
-    },
-    update(view, stage) {
-      const [x, , z] = spots[stage as 1 | 2].at
-      dim.value = 0.86 + 0.14 * Math.sin(view.clock * 23) * Math.sin(view.clock * 7.3)
-      if (stage < 2) return
-      // 近くまで来ると、映っている自分だけが振り返る
-      const near = view.away(x, z) < 3.4 && Math.abs(view.bearing(x, z)) < 0.7
-      monitor.turned = clamp01(monitor.turned + (near ? 1 : -0.6) * view.delta * 1.1)
-    },
-  })
-}

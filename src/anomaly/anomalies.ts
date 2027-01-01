@@ -12,19 +12,19 @@ import type { ActiveEffects, RegionId, TvEffect } from '../broadcast/tvCanvas.ts
  * dark: 窓の外の明かりが消え失せる / crowded: 窓の外の部屋に残らず明かりが点き、ざわめきが続く
  * heatwave: 窓の向こうを赤い光が走る / procession: 明かりを持った人の列が、窓の外を同じ方角へ流れ続ける
  * season: 真冬の窓の外に花びらが舞い続ける / laughter: 窓の外の笑い声が遠ざかり、ときどき戻ってくる
- * moon: 顔のある月が、窓のすぐ外まで降りてきて居座る / cough: 窓の外が咳であふれ、明かりが一つずつ消えていく
+ * moon: 大きくなった月が、窓のすぐ外まで降りてきて居座る / cough: 窓の外が咳であふれ、明かりが一つずつ消えていく
  * flyingTown: 明かりの点いた家が、窓の外を飛んでいく / gnawed: 何かが建物を噛み砕く音が続き、街並みに食い千切られた跡が増えていく
  */
 /**
  * 窓の下の道で起きること。放送で見逃したことが、そのまま道で起きる。scene/outsideStage.ts が描く
  * gazer: 街灯の下から見上げる1人 / creepingJizo: 街灯が瞬くたびに近づく地蔵 / blackGutter: 側溝から広がる黒い水
  * redFlood: 道に溢れる赤い水 / backward: 人も車も、後ろ向きに進む / groundFire: 光る裂け目が伸びてくる
- * strayTrain: 線路のない道を、満員の電車が通る / balloonPeek: 歯を剥いた気球が、窓を覗く / flock: 電線と道を埋める鳥
- * charred: 焼け焦げた建物の窓に、明かりと人影 / ownRoom: 向かいの窓に、この部屋が映る / pointed: 道に立つ全員が、この窓を指す
+ * strayTrain: 線路のない道を、満員の電車が通る / balloonPeek: 歯を剥いた気球が、窓を覗く / meatRain: 空から、肉の塊が降り続ける
+ * charred: 焼け焦げた建物の窓に、明かりと人影 / pointed: 道に立つ全員が、この窓を指す
  * misshapen: 向かいの窓の人影の、腕や首の数が合わない / carsVanish: 道の途中で、車が消えていく
  */
 export const YARD_EVENTS = [
-  'gazer', 'creepingJizo', 'blackGutter', 'redFlood', 'backward', 'groundFire', 'strayTrain', 'balloonPeek', 'flock', 'charred', 'ownRoom', 'pointed', 'misshapen', 'carsVanish',
+  'gazer', 'creepingJizo', 'blackGutter', 'redFlood', 'backward', 'groundFire', 'strayTrain', 'balloonPeek', 'meatRain', 'charred', 'pointed', 'misshapen', 'carsVanish',
 ] as const
 export type YardEvent = (typeof YARD_EVENTS)[number]
 export const isYardEvent = (id: string): id is YardEvent => (YARD_EVENTS as readonly string[]).includes(id)
@@ -77,7 +77,7 @@ export interface WorldOutcome {
  * wallHands: 奥の壁紙を、内側から手のひらが押し続ける / eyeballs: テレビ台と床に目玉が転がり、こちらを見て、1つずつ増える
  * slotArm: 玄関の郵便受けから腕が伸びて、内側の鍵を探し、蓋が鳴り続ける
  * bentoFingers: 食べかけの弁当の中で、焼けた指が動き、1本がこちらを指す / foggedWindow: 窓が曇って「ついた」と書かれ、手のひらの跡が残る
- * xrayWall: 左の壁が一瞬ずつ透け、中に立つ骨が見える / speakerDrum: 右のスピーカーの丸い所が洗濯機の窓になり、中で顔が回る
+ * speakerDrum: 右のスピーカーの丸い所が洗濯機の窓になり、中で顔が回る
  * intercom: 玄関脇のインターホンが鳴り、画面の顔が近づく。その後も鳴り続ける / curtain: カーテンがひとりでに閉まり、裏から人の形が押す
  * clawWall: 右の壁紙が、内側から引っかかれて裂け、4本ずつの爪の跡が増え続ける
  * waders: 川から上がった人の列が、窓の下の道に立ち、街灯が瞬くたびに近づいている
@@ -114,7 +114,6 @@ export type HauntId =
   | 'slotArm'
   | 'bentoFingers'
   | 'foggedWindow'
-  | 'xrayWall'
   | 'speakerDrum'
   | 'intercom'
   | 'curtain'
@@ -135,14 +134,15 @@ export interface ErodeOutcome {
 /**
  * windowIntruder: 窓を破って転がり込み、明滅の中で立ち上がって飛びかかってくる
  * windowPeeper: 窓を叩き、ガラスに張り付いて覗き込む
- * doorIntruder: 玄関の鍵が開き、入ってくる / tvShadow: TV から影が溢れて停電
+ * doorIntruder: 玄関の鍵が開き、入ってくる / longNeck: 首の骨が鳴るたびに目が天井へ近づき、見下ろすと、自分の首が長く伸びている。頭まで血が届かず、暗くなる
  * windowFace: 造作のない白い顔が窓に押し付けられ、ガラスが割れる
  * doorKnocker: 番組で鳴っていたノックが玄関で鳴り、ノブが回って開く
  * wallEyes: 壁の模様が目と顔になって流れ、テレビに話しかけられ、壁ごと迫ってくる
  * signWorker: 背後で重機の音が膨らんで途切れ、振り向くと、ショベルの腕を振りかぶった作業員がいる
- * lastTrain: 踏切の音とともに、電車が奥の壁を突き破る / ceilingShade: 逆さの影が天井を歩いて近づき、天地が入れ替わる
+ * lastTrain: 踏切の音とともに、電車が奥の壁を突き破る / skyFall: 上下が入れ替わって天井へ落ち、家ごと、夜空へ落ちていく
  * roomFire: ドアの外で火を点けられ、炎と煙に巻かれる
- * sealedFace: 自分の口とまぶたが、皮膚で塞がっていく / drainHair: 天井から濡れた髪が垂れ、顔に巻きついて引き上げられる
+ * sealedFace: 自分の口とまぶたが、皮膚で塞がっていく / drainHair: 天井から濡れた髪が垂れ、顔に巻きついて引き上げられる。何も見えなくなった後、逆さの顔が目の前に出る
+ * heartGrip: テレビに自分の胸の写真が映り、骨の手が心臓を掴む。見下ろすと、胸から指の骨が出ている
  * mannequins: 明かりが瞬くたびに、暗い部屋のマネキンが増え、囲まれて、上から覗き込まれる
  * flatline: 自分の脈の線がテレビから壁へ走り出し、次第に遅くなって、平らになる
  * skyEye: 窓の外が真っ暗になり、窓いっぱいの目が開く。目が合うとガラスが割れ、開いた瞳孔に飲み込まれる
@@ -154,6 +154,7 @@ export interface ErodeOutcome {
  * spiritedAway: 背後で鈴が鳴り、振り向いても誰もいない。向き直ると、目の前に神がいて、顔を覗き込まれる
  * capybaraFlood: 部屋にいる1頭のカピバラが、明かりの瞬くたびに増え、窓の外まで埋まって、目の前まで積み上がる
  * drowned: 床から水が満ち、天井との隙間が消える。水の底で、水槽の魚が泳いでいる
+ * tvLoop: 観ているテレビに、観ている自分の背中が映る。そこへ引き込まれ、自分のいる部屋が、次々に、外のテレビの映像になっていく
  * airRaid: 窓の外へ光が次々に落ち、最後の1つがこの部屋へ来る（異変ではなく、三日目の最後の緊急ニュースの結末）
  *
  * 異変1つに結末1つ。同じ結末を、別の異変で使い回さない。
@@ -162,13 +163,12 @@ export type FatalEnding =
   | 'windowIntruder'
   | 'windowPeeper'
   | 'doorIntruder'
-  | 'tvShadow'
   | 'windowFace'
   | 'doorKnocker'
   | StagedEnding
 
 /** 専用の見せ場を fatalScenes.ts が描く結末 */
-export type StagedEnding = 'wallEyes' | 'signWorker' | 'lastTrain' | 'ceilingShade' | 'roomFire' | 'sealedFace' | 'drainHair' | 'mannequins' | 'flatline' | 'skyEye' | 'resuscitation' | 'cupboard' | 'darkEyes' | 'bearBurst' | 'abduction' | 'spiritedAway' | 'capybaraFlood' | 'drowned' | 'airRaid'
+export type StagedEnding = 'longNeck' | 'wallEyes' | 'signWorker' | 'lastTrain' | 'skyFall' | 'roomFire' | 'sealedFace' | 'drainHair' | 'heartGrip' | 'mannequins' | 'flatline' | 'skyEye' | 'resuscitation' | 'cupboard' | 'darkEyes' | 'bearBurst' | 'abduction' | 'spiritedAway' | 'capybaraFlood' | 'drowned' | 'tvLoop' | 'airRaid'
 
 /**
  * 帰り道で来る死。放送の夜ではなく、見逃した後の帰り道で、ジャンプスケアとともに来る（scene/wayAmbush.ts）。
@@ -208,7 +208,7 @@ export interface Anomaly {
   /** このニュースや解説に重ねても成立するか。映像の異変は、対応する現場でしか描けない。 */
   fits: (content: NewsContent | CommentaryContent) => boolean
   /** 差し替える文面。指摘されると外れ、ニュース本来の文面に戻る。 */
-  patch?: Partial<Pick<NewsContent, 'headline' | 'corruptedTail' | 'forecast'>> & {
+  patch?: Partial<Pick<NewsContent, 'headline' | 'corruptedTail' | 'forecast' | 'caption'>> & {
     /** 変な緊急速報の文面。target が 'bulletin' の異変だけに書く */
     bulletin?: BulletinLines
   }
@@ -238,14 +238,14 @@ const only = (...ids: readonly string[]): Fits => ({ id }) => ids.includes(id)
 export const ANOMALIES: readonly Anomaly[] = [
   {
     id: 'ANM-01',
-    name: '映像の端のゾンビ',
-    difficulty: 'easy',
+    name: '自宅へ入っていく怪物',
+    difficulty: 'medium',
     target: 'video',
     effect: 'zombie',
     fits: at('residential'),
     outcome: {
       kind: 'player_fatal',
-      message: '窓から、何かが転がり込んできた。',
+      message: '窓が割れた。……さっき、この建物へ入っていったものだ。',
       ending: 'windowIntruder',
     },
   },
@@ -267,8 +267,8 @@ export const ANOMALIES: readonly Anomaly[] = [
   },
   {
     id: 'ANM-03',
-    name: '垂直落下する巨大隕石',
-    difficulty: 'easy',
+    name: '山の向こうへ落ちる隕石',
+    difficulty: 'medium',
     target: 'video',
     effect: 'meteor',
     fits: at('stargazing'),
@@ -277,8 +277,8 @@ export const ANOMALIES: readonly Anomaly[] = [
       omen: 'distantBlast',
       message: '音のしない光。……遅れて、部屋が揺れた。',
       region: '隣県 沿岸部',
-      bulletin: '【速報】隣県沿岸部が壊滅 直径数キロの落下物か',
-      report: '落下物により壊滅。海岸線が消えた。',
+      bulletin: '【速報】隣県沿岸部に隕石が相次ぎ落下 一帯と連絡取れず',
+      report: '隕石が次々と落ち、壊滅。海岸線が消えた。',
     },
   },
   {
@@ -301,6 +301,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     target: 'video',
     effect: 'ownRoom',
     fits: at('residential'),
+    patch: { caption: { kind: 'live', place: '西町3丁目8 灯荘 204号室' } },
     outcome: {
       kind: 'player_fatal',
       message: '窓を、誰かが叩いている。',
@@ -361,8 +362,8 @@ export const ANOMALIES: readonly Anomaly[] = [
     fits: inNews,
     outcome: {
       kind: 'player_fatal',
-      message: '画面が暗転し、長い影が部屋へ溢れ出した。',
-      ending: 'tvShadow',
+      message: '首の骨が、鳴った。……目の高さが、少しずつ上がっていく。',
+      ending: 'longNeck',
     },
   },
   {
@@ -474,13 +475,13 @@ export const ANOMALIES: readonly Anomaly[] = [
     target: 'headline',
     effect: 'futureDisaster',
     fits: anywhere,
-    patch: { headline: '明日正午に発生した大地震の被害まとめ（すでに確定）' },
+    patch: { headline: '明日未明にかけて発生した大地震' },
     outcome: {
       kind: 'world',
       omen: 'quake',
       message: '部屋が揺れている。……明日の、はずだったのに。',
       region: '南部 沿岸地方',
-      bulletin: '【速報】明日正午の大地震が先ほど発生 被害は発表済みのとおり',
+      bulletin: '【速報】明日未明の大地震が先ほど発生 被害は発表済みのとおり',
       report: '翌日の大地震が前夜に発生。被害は見出しのとおり。',
     },
   },
@@ -508,7 +509,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     target: 'headline',
     effect: 'endlessBroadcast',
     fits: anywhere,
-    patch: { headline: '【特別編成】今夜の放送はあなたが目を閉じるまで終わりません' },
+    patch: { headline: '今夜の放送はあなたが目を閉じるまで終わりません' },
     outcome: {
       kind: 'player_erode',
       message: '時計が戻っている。このニュースは、さっき観たはずだ。',
@@ -595,7 +596,7 @@ export const ANOMALIES: readonly Anomaly[] = [
     outcome: {
       kind: 'world',
       omen: 'season',
-      message: '窓の外に、花びらが舞っている。下から、上へ。',
+      message: '窓の外に、桜の花びらが舞っている。……真冬の、夜なのに。',
       region: '隣県 山間部',
       bulletin: '【気象】隣県山間部は猛暑のち流氷 地下300mで桜が満開 標高は毎時更新します',
       report: '季節と地形が崩壊。地図が毎時書き換わっている。',
@@ -806,10 +807,10 @@ export const ANOMALIES: readonly Anomaly[] = [
   },
   {
     id: 'ANM-39',
-    name: '1人だけこちらを見る参列者',
+    name: '全員がこちらを見る参列者',
     difficulty: 'medium',
     target: 'video',
-    effect: 'staringMourner',
+    effect: 'staringMourners',
     prop: true,
     fits: at('memorialSite'),
     outcome: {
@@ -875,9 +876,9 @@ export const ANOMALIES: readonly Anomaly[] = [
     prop: true,
     fits: at('bonusSeason'),
     outcome: {
-      kind: 'player_erode',
-      message: '向かいの窓に、テレビを観ている人がいる。……あれは、この部屋だ。',
-      haunt: 'ownRoom',
+      kind: 'player_fatal',
+      message: 'テレビに、この部屋が映っている。……それを観ている、自分の背中も。',
+      ending: 'tvLoop',
     },
   },
   {
@@ -916,10 +917,10 @@ export const ANOMALIES: readonly Anomaly[] = [
   },
   {
     id: 'ANM-46',
-    name: '「次は あなた」の表示板',
+    name: '「あなた 方面」の案内板',
     difficulty: 'medium',
     target: 'video',
-    effect: 'youAreNext',
+    effect: 'boundForYou',
     prop: true,
     fits: at('lastRun'),
     outcome: {
@@ -947,8 +948,8 @@ export const ANOMALIES: readonly Anomaly[] = [
   },
   {
     id: 'ANM-48',
-    name: 'ホームの縁を掴む手',
-    difficulty: 'hard',
+    name: 'ホームへ這い上がる手',
+    difficulty: 'easy',
     target: 'video',
     effect: 'edgeHands',
     prop: true,
@@ -961,10 +962,10 @@ export const ANOMALIES: readonly Anomaly[] = [
   },
   {
     id: 'ANM-49',
-    name: '「水位 天井」の表示板',
+    name: '「水位 100m」の表示板',
     difficulty: 'hard',
     target: 'video',
-    effect: 'waterAtCeiling',
+    effect: 'hundredMeters',
     prop: true,
     fits: at('oldBridge'),
     outcome: {
@@ -989,22 +990,22 @@ export const ANOMALIES: readonly Anomaly[] = [
   },
   {
     id: 'ANM-51',
-    name: '橋の裏に逆さに立つ影',
+    name: '上下が逆さの表示板',
     difficulty: 'medium',
     target: 'video',
-    effect: 'hangingShade',
+    effect: 'flippedBoard',
     prop: true,
     fits: at('oldBridge'),
     outcome: {
       kind: 'player_fatal',
-      message: '足音がする。上の階ではない。……この部屋の、天井だ。',
-      ending: 'ceilingShade',
+      message: '机の上の物が、浮いている。……落ちる先が、入れ替わった。',
+      ending: 'skyFall',
     },
   },
   {
     id: 'ANM-52',
-    name: '「人口 1人」の看板',
-    difficulty: 'medium',
+    name: '「人口 1人」の札',
+    difficulty: 'hard',
     target: 'video',
     effect: 'populationOne',
     prop: true,
@@ -1020,7 +1021,7 @@ export const ANOMALIES: readonly Anomaly[] = [
   },
   {
     id: 'ANM-53',
-    name: '歯を剥くアドバルーン',
+    name: '目と口を開ける気球',
     difficulty: 'hard',
     target: 'video',
     effect: 'grinningBalloon',
@@ -1037,10 +1038,10 @@ export const ANOMALIES: readonly Anomaly[] = [
   },
   {
     id: 'ANM-54',
-    name: '顔になった月',
+    name: '大きくなる月',
     difficulty: 'medium',
     target: 'video',
-    effect: 'moonFace',
+    effect: 'growingMoon',
     prop: true,
     fits: at('stargazing'),
     outcome: {
@@ -1325,19 +1326,19 @@ export const ANOMALIES: readonly Anomaly[] = [
   },
   {
     id: 'ANM-74',
-    name: '群れが空に作る顔',
+    name: '一点に集まる鳥の群れ',
     difficulty: 'hard',
     target: 'video',
     prop: true,
-    effect: 'flockFace',
+    effect: 'flockBall',
     fits: at('waterside'),
     outcome: {
       kind: 'world',
-      omen: 'flock',
-      message: '無数の羽音が、窓の外に降りてきた。……すべて、こちらを向いている。',
+      omen: 'meatRain',
+      message: '鳥の声が、いっせいに止んだ。……空から、肉の塊が降ってくる。',
       region: '西区',
-      bulletin: '西区の上空を鳥の大群が覆う 日照なし 住民の安否不明',
-      report: '空を覆った群れが、顔の形のまま動かない。',
+      bulletin: '西区の上空に集まった鳥の大群が消える 空からの落下物が続く',
+      report: '空から肉の塊が降り続け、誰も外へ出られない。',
     },
   },
   {
@@ -1370,7 +1371,7 @@ export const ANOMALIES: readonly Anomaly[] = [
   },
   {
     id: 'ANM-77',
-    name: '値動きの線に混じる脈',
+    name: '「脈拍」になった株価',
     difficulty: 'hard',
     target: 'video',
     prop: true,
@@ -1426,16 +1427,16 @@ export const ANOMALIES: readonly Anomaly[] = [
   },
   {
     id: 'ANM-81',
-    name: '胸の中から掴む手',
+    name: '心臓を握る骨の手',
     difficulty: 'hard',
     target: 'video',
     prop: true,
     effect: 'chestFilm',
     fits: at('clinic'),
     outcome: {
-      kind: 'player_erode',
-      message: '壁の中で、低い音が唸った。……光るたびに、骨が立っている。',
-      haunt: 'xrayWall',
+      kind: 'player_fatal',
+      message: 'テレビに、胸の写真が映っている。……動いている心臓は、自分のものだ。',
+      ending: 'heartGrip',
     },
   },
   {

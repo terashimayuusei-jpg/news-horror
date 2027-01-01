@@ -6,7 +6,7 @@ import { COMMENTARIES, type CommentaryContent } from '../broadcast/commentary.ts
 import { BLUE_SCREENS, type BlueScreen, BULLETINS, type BulletinLines, FINALE, RETRACTION } from '../broadcast/interruptions.ts'
 import { type InsertId, LIGHT_NEWS, NEWS, type NewsContent, pageCount } from '../broadcast/newsFeed.ts'
 import type { InterludeKind } from '../broadcast/titleCards.ts'
-import { bulletinRect, type BulletinView, type CanvasPoint, CLOCK_RECT, containsPoint, FOOTAGE_REPORTER_RECT, hitTest, newsLayout, PHOTO_RECT, REPORTER_RECT, type RegionId, TICKER_RECT } from '../broadcast/tvCanvas.ts'
+import { AUDIO_POINT, bulletinRect, type BulletinView, type CanvasPoint, CLOCK_RECT, containsPoint, FOOTAGE_REPORTER_RECT, hitTest, newsLayout, PHOTO_RECT, REPORTER_RECT, type RegionId, TICKER_RECT } from '../broadcast/tvCanvas.ts'
 
 export const GAME = {
   /** 放送を見届ける日数 */
@@ -57,6 +57,8 @@ export const GAME = {
   finalePageSeconds: 7.7,
   /** 指摘してから、正誤が分かるまで。合っていても間違っていても同じ長さで、その間は枠の進行も放置の判定も止まる */
   checkingSeconds: 4.6,
+  /** 指摘した所の印を消してから、正誤を出すまでの秒数。図鑑の写真に、印を写さないため */
+  pointedOffSeconds: 0.35,
   /** 正解後、ノイズが収まって正しいニュースに戻るまで */
   resolvedSeconds: 1.2,
   /** 枠の終わり際に指摘しても、正しいニュースを見せておく最低限の秒数（正解の瞬間から） */
@@ -209,7 +211,7 @@ export interface GameState {
   /** 現在の枠で「確認中」に入った時点の slotSeconds と、止まっていた秒数 */
   holds: readonly { at: number; seconds: number }[]
   /** 「確認中」の指摘。押した時点で決まっていて、確認が終わるまで画面には出さない。found が null なら誤指摘 */
-  pending: { found: Anomaly | null; inPicture: boolean } | null
+  pending: { found: Anomaly | null; inPicture: boolean; at: CanvasPoint } | null
   /** 現在の枠の青い画面を、もう映したか */
   blueShown: boolean
   /** その日の番組が始まってからの秒数 */
@@ -925,7 +927,7 @@ export function createGame({ onEvent, onFound, log, isReady }: GameOptions): Gam
         if (relaying && hasOmen(state.damage, 'double') && point && containsPoint(presented ? REPORTER_RECT : FOOTAGE_REPORTER_RECT, point)) return
       }
       const cutAway = right?.target === 'video' ? cut !== null && cut.insert !== null : right?.target === 'anchor' && region === 'video'
-      state.pending = { found: right, inPicture: !cutAway }
+      state.pending = { found: right, inPicture: !cutAway, at: point ?? AUDIO_POINT }
       state.holds = [...state.holds, { at: state.slotSeconds, seconds: 0 }]
       log(`確認中: ${slot.content.id} (${region ?? 'none'})`)
       enter('checking')

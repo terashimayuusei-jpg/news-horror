@@ -126,6 +126,11 @@ const CARD_STYLE = { ...TV_CANVAS_SIZE, ...COLOR, font: FONT, station: STATION.n
 /** 解説の題名と肩書きの札。報道の紺と赤は使わず、セットに合わせた暖色にする */
 const COMMENTARY_COLOR = { paper: '#fbf5e8', ink: '#3b2a1c', accent: '#d47a22', shade: 'rgba(24, 17, 11, 0.74)' } as const
 
+/** 指摘した所の印。半分の大きさ・現れるときの大きさ（px）・縮む秒数・角の長さ・画面の端から空ける幅 */
+const POINTED = { half: 50, from: 130, shrinkSeconds: 0.28, corner: 26, margin: 10, color: '#ffd62e' } as const
+/** スピーカーを指摘したときの印の位置（音量の表示の中央） */
+export const AUDIO_POINT: CanvasPoint = { x: 1170, y: 108 }
+
 /** 原稿の1文の置き方。plate と outline は中央に出す字幕で、plate は文の幅に合わせた下地、outline は縁取りを付ける */
 interface SentenceStyle {
   x: number
@@ -133,7 +138,6 @@ interface SentenceStyle {
   maxWidth: number
   size: number
   ink: string
-  brokenInk: string
   look: 'plain' | 'plate' | 'outline'
 }
 
@@ -166,22 +170,22 @@ export type TvEffect =
   | 'extraJizo'
   | 'emptySwing'
   | 'brokenCage'
-  | 'staringMourner'
+  | 'staringMourners'
   | 'roadless'
   | 'burningCrack'
   | 'emptySign'
   | 'roomOnVision'
   | 'crowdedWindows'
   | 'giant'
-  | 'youAreNext'
+  | 'boundForYou'
   | 'ghostTrain'
   | 'edgeHands'
-  | 'waterAtCeiling'
+  | 'hundredMeters'
   | 'waders'
-  | 'hangingShade'
+  | 'flippedBoard'
   | 'populationOne'
   | 'grinningBalloon'
-  | 'moonFace'
+  | 'growingMoon'
   | 'distortedAnchor'
   | 'distortedAudio'
   | 'corruptedBody'
@@ -217,7 +221,7 @@ export type TvEffect =
   | 'drainHair'
   | 'tankHands'
   | 'mannequin'
-  | 'flockFace'
+  | 'flockBall'
   | 'lotteryEyes'
   | 'slotArms'
   | 'pulseChart'
@@ -299,6 +303,8 @@ interface FrameBase {
   blueScreen: BlueScreenView | null
   /** 中継に、キャスターと同じ顔のリポーターを立たせるか */
   lookalike: boolean
+  /** 「確認中」の間だけ、指摘した所。正誤が出る前に消える */
+  pointed: { at: CanvasPoint; seconds: number } | null
   /** 視聴者の視線の向き（-1〜1、右と上が正） */
   viewer: CanvasPoint
 }
@@ -486,6 +492,7 @@ export class TvCanvas {
       if (frame.interlude) this.drawInterlude(frame)
       else if (frame.commentary) this.drawCommentary(frame, elapsedSeconds)
       else this.drawNews(frame, elapsedSeconds)
+      if (frame.pointed) this.drawPointed(frame.pointed.at, frame.pointed.seconds)
       if (interference > 0) this.drawNoise(interference ** 2 * 0.3 * Math.random())
       if (interrupt !== null) {
         ctx.fillStyle = 'rgba(0, 0, 0, 0.9)'
@@ -499,6 +506,36 @@ export class TvCanvas {
       }
     }
     if (import.meta.env.DEV) this.drawDebug()
+  }
+
+  /** 指摘した所の印。正しくても間違っていても同じ形で、縮んで止まり、ゆっくり明滅する */
+  private drawPointed({ x, y }: CanvasPoint, seconds: number): void {
+    const { ctx } = this
+    const { half, from, shrinkSeconds, corner, margin, color } = POINTED
+    const { width: right, height: bottom } = TV_CANVAS_SIZE
+    const r = half + (from - half) * (1 - smooth(0, shrinkSeconds, seconds))
+    ctx.globalAlpha = smooth(0, 0.1, seconds) * (0.8 + 0.2 * Math.cos(seconds * 5))
+    ctx.lineCap = 'round'
+    // 明るい映像の上でも暗い映像の上でも見えるよう、暗い縁に黄色を重ねる
+    for (const [width, style] of [[15, 'rgba(4, 8, 20, 0.8)'], [7, color]] as const) {
+      ctx.lineWidth = width
+      ctx.strokeStyle = style
+      ctx.beginPath()
+      for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+        // 画面の端を指摘したときも、4つの角が欠けないようにする
+        const [cx, cy] = [Math.min(Math.max(x + sx * r, margin), right - margin), Math.min(Math.max(y + sy * r, margin), bottom - margin)]
+        ctx.moveTo(cx, cy - sy * corner)
+        ctx.lineTo(cx, cy)
+        ctx.lineTo(cx - sx * corner, cy)
+      }
+      ctx.stroke()
+      ctx.fillStyle = style
+      ctx.beginPath()
+      ctx.arc(x, y, width * 0.7, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.lineCap = 'butt'
+    ctx.globalAlpha = 1
   }
 
   private drawNews(frame: NewsFrame, elapsedSeconds: number): void {
@@ -549,7 +586,6 @@ export class TvCanvas {
       maxWidth: r.w - 104,
       size: 32,
       ink: COLOR.white,
-      brokenInk: '#ff5a4a',
       look: 'plate',
     })
   }
@@ -905,7 +941,6 @@ export class TvCanvas {
       maxWidth: width - SCREEN.margin * 2,
       size: 31,
       ink: COLOR.white,
-      brokenInk: '#ff5a4a',
       look: 'outline',
     })
   }
@@ -962,14 +997,13 @@ export class TvCanvas {
       maxWidth: w - x - SCREEN.margin,
       size: 30,
       ink: '#0a1633',
-      brokenInk: '#4a0008',
       look: 'plain',
     })
   }
 
   private drawSentence(sentence: string, corruptedTail: string | undefined, corruptSeconds: number | null, style: SentenceStyle): void {
     const { ctx } = this
-    const { maxWidth, size, centerY, ink, brokenInk, look } = style
+    const { maxWidth, size, centerY, ink, look } = style
     ctx.font = `700 ${size}px ${FONT}`
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
@@ -999,6 +1033,8 @@ export class TvCanvas {
       widest = Math.max(widest, x)
     })
     const lineHeight = 38
+    // 崩れた文字は、色も縁も正しい文字と同じまま、わずかに震える
+    const jitterOf = (index: number, broken: boolean): number => (broken ? (hash(flickerStep * 5 + index) - 0.5) * 5 : 0)
     const top = centerY - (line * lineHeight) / 2
     const x0 = style.x + (look === 'plain' ? 0 : (maxWidth - widest) / 2)
     if (look === 'plate') this.fillRounded(x0 - 20, top - 28, widest + 40, line * lineHeight + 54, 10, COMMENTARY_COLOR.shade)
@@ -1009,19 +1045,13 @@ export class TvCanvas {
       ctx.lineJoin = 'round'
       ctx.lineWidth = 8
       ctx.strokeStyle = COLOR.navyDark
-      for (const { char, x: cx, line: row, broken } of placed) if (!broken) ctx.strokeText(char, x0 + cx, top + row * lineHeight)
+      for (const { char, x: cx, line: row, index, broken } of placed) ctx.strokeText(char, x0 + cx, top + row * lineHeight + jitterOf(index, broken))
       // 残すと、ワイプの枠の角まで丸くなる
       ctx.lineJoin = 'miter'
     }
     for (const { char, x: cx, line: row, broken, index } of placed) {
-      const jitter = broken ? (hash(flickerStep * 5 + index) - 0.5) * 7 : 0
-      const y = top + row * lineHeight + jitter
-      if (broken) {
-        ctx.fillStyle = 'rgba(150, 0, 12, 0.35)'
-        ctx.fillText(char, x0 + cx + jitter * 0.9, y + 3)
-      }
-      ctx.fillStyle = broken ? brokenInk : ink
-      ctx.fillText(char, x0 + cx, y)
+      ctx.fillStyle = ink
+      ctx.fillText(char, x0 + cx, top + row * lineHeight + jitterOf(index, broken))
     }
   }
 

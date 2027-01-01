@@ -19,8 +19,9 @@ import {
   Vector3,
 } from 'three/webgpu'
 import { cameraPosition, color, cos, exp, float, max, mix, mx_noise_float, positionWorld, reflect, sin, smoothstep, step, texture, uniform, uv, vec2, vec3 } from 'three/tsl'
-import { type Atmosphere, clawStrokes, crackPeek, drumStare, ESCALATION, footprintCount, intercomCall, isServed, needleDrop, stormGust, TIMELINE, xrayFlash } from '../anomaly/escalation.ts'
-import { addMesh, clamp01, loft, type Ring, smooth, type SurfaceLibrary, type Vec3 } from '../broadcast/kit.ts'
+import type { OwnRoomPhoto } from './ownRoomPhoto.ts'
+import { type Atmosphere, clawStrokes, crackPeek, drumStare, ESCALATION, footprintCount, intercomCall, isServed, needleDrop, stormGust, TIMELINE } from '../anomaly/escalation.ts'
+import { addMesh, clamp01, smooth, type SurfaceLibrary, type Vec3 } from '../broadcast/kit.ts'
 import { createAirCrack } from '../broadcast/models/airCrack.ts'
 import { createClawGouges, type Swipe } from '../broadcast/models/clawGouges.ts'
 import { createBuriedHead, createDoorIntruder, SHELF_PALLOR } from '../broadcast/models/characters.ts'
@@ -38,7 +39,6 @@ import { createPressedHand, pushOf } from '../broadcast/models/pressedHand.ts'
 import { createDropGeometry, createDropMaterial } from '../broadcast/models/phenomena.ts'
 import { createFacelessFigure, createPedestrian, TURNING_PEDESTRIAN } from '../broadcast/models/people.ts'
 import { createSlotArms } from '../broadcast/models/slotArm.ts'
-import { createWallBones } from '../broadcast/models/xray.ts'
 import type { ZombieFactory } from '../broadcast/models/zombie.ts'
 import { createRandom } from '../broadcast/textures.ts'
 import { SLOT } from './furniture.ts'
@@ -160,10 +160,6 @@ const HAUNTING = {
   bentoGlare: [0.62, 0.1],
   /** 自室の窓の曇りの色 */
   fogTone: [0.062, 0.07, 0.082],
-  /** 透ける左の壁の、骨の立つ所（Y と Z）・壁からの浮き（m）・そこから漏れる光の強さ */
-  bonesAt: [1.2, -1.16],
-  bonesLift: 0.008,
-  bonesGlare: 0.55,
   /** 右のスピーカーに開く、洗濯機の窓。中心の位置・大きさ・奥行きの潰し方と、自ら光る強さ・照り返しの強さ */
   drumAt: [0.88, 0.54, ROOM.backZ + 0.376],
   drumScale: [0.37, 0.37, 0.13],
@@ -195,9 +191,6 @@ const HAUNTING = {
   /** 突風に舞う紙の枚数と、落ちる範囲（X・Z） */
   paperCount: 26,
   paperArea: [[-0.75, 1.2], [-1.75, 0.2]],
-  /** 影が立ち上がる位置（TV の手前）と、覆いかぶさる位置 */
-  shadowFrom: -1.62,
-  shadowTo: -0.45,
 } as const
 
 export interface Haunting {
@@ -212,36 +205,6 @@ function setPresent(object: Object3D, present: boolean): void {
   if (!present) object.position.y = -50
 }
 
-const ring = (x: number, y: number, z: number, rx: number, rz = rx): Ring => ({ center: [x, y, z], rx, rz })
-
-/** TV から這い出る、首と腕の長い人影。画面の光を背にした輪郭だけで見せる。 */
-function createShadowFigure(): Group {
-  const figure = new Group()
-  const black = new MeshBasicNodeMaterial({ color: 0x000000, fog: false })
-  addMesh(
-    figure,
-    loft([ring(0, -0.5, 0, 0.13), ring(0, 0, 0, 0.12, 0.09), ring(0, 0.32, 0, 0.17, 0.09), ring(0, 0.5, 0, 0.19, 0.08), ring(0, 0.58, 0, 0.06), ring(0.02, 0.72, 0.02, 0.034), ring(0.05, 0.9, 0.06, 0.03)]),
-    black,
-  )
-  const head = addMesh(figure, new SphereGeometry(1, 28, 20), black, [0.075, 0.99, 0.09], [0.2, 0, -0.35])
-  head.scale.set(0.085, 0.13, 0.095)
-  for (const s of [-1, 1]) {
-    addMesh(
-      figure,
-      loft([ring(s * 0.16, 0.5, 0, 0.045), ring(s * 0.34, 0.42, 0.1, 0.032), ring(s * 0.5, 0.56, 0.24, 0.026), ring(s * 0.52, 0.76, 0.42, 0.02), ring(s * 0.5, 0.83, 0.5, 0.03, 0.018)]),
-      black,
-    )
-    for (let i = 0; i < 4; i++) {
-      const x = s * 0.5 + (i - 1.5) * 0.016
-      addMesh(figure, loft([ring(x, 0.83, 0.5, 0.008), ring(x + (i - 1.5) * 0.018, 0.92, 0.55, 0.007), ring(x + (i - 1.5) * 0.026, 0.96, 0.64, 0.003)], 0.4, 0, 10), black)
-    }
-  }
-  figure.traverse((part) => {
-    part.castShadow = false
-    part.receiveShadow = false
-  })
-  return figure
-}
 
 /** 壁を登り、天井を伝って近づいてくる、濡れた素足の跡。暗い壁でも見えるよう、溜まった水の縁が TV の光を返す。 */
 function createWetFootprints(): Footprints {
@@ -391,26 +354,6 @@ function createBentoFingers() {
         fingers.set(i, placed, curl * (1 - pointing) + 0.04 * pointing)
       }
       fingers.commit()
-    },
-  }
-}
-
-/** ANM-81: 光るたびに透けて、中に立つ骨の見える左の壁。 */
-function createBoneWall() {
-  const bones = createWallBones()
-  const mesh = new Mesh(new PlaneGeometry(...bones.size), bones.material)
-  const [y, z] = HAUNTING.bonesAt
-  mesh.position.set(-ROOM.width / 2 + HAUNTING.bonesLift, y, z)
-  mesh.rotation.y = Math.PI / 2
-  mesh.raycast = () => {}
-  return {
-    mesh,
-    update(age: number): number {
-      const { index, level } = xrayFlash(age)
-      // 初めは、背を向けた姿からこちらへ向き直る。その後は、光るたびに姿が変わる
-      const stance = index < 3 ? index : (index * 2) % 3
-      bones.set({ stance, level, drift: index < 3 ? 0 : 0.12 * Math.sin(index * 2.3) })
-      return level
     },
   }
 }
@@ -674,6 +617,7 @@ export function createHaunting(
   surfaces: RoomSurfaces,
   screen: Mesh<PlaneGeometry>,
   picture: Texture,
+  ownRoom: OwnRoomPhoto,
 ): Haunting {
   const intruder = createZombie(library)
   const cabbageHead = createCabbageHead(library)
@@ -695,9 +639,8 @@ export function createHaunting(
   scene.add(rollingEyes.mesh, lockArm.object)
   const bentoFingers = createBentoFingers()
   const ownFog = createOwnFog()
-  const boneWall = createBoneWall()
   const speakerDrum = createSpeakerDrum(library)
-  scene.add(bentoFingers.object, ownFog.mesh, boneWall.mesh, speakerDrum.object)
+  scene.add(bentoFingers.object, ownFog.mesh, speakerDrum.object)
   // 普段は消えている、玄関脇のインターホン
   const intercom = createIntercom()
   intercom.object.position.set(HAUNTING.intercomAt[0], HAUNTING.intercomAt[1], ROOM.frontZ)
@@ -728,14 +671,13 @@ export function createHaunting(
   scene.add(windowBreak.object)
   /** ANM-39 で、玄関先の人が抱えている花。流れる日にだけ作る */
   let flowers: Group | null = null
-  const shadow = createShadowFigure()
   const glare = new PointLight(HAUNTING.glareColor, 0, 3.5, 2)
   // ANM-07 で振り向いた人物と同じ姿。玄関の影と、窓に張り付く人物を兼ねる
   const visitor = createPedestrian(library, TURNING_PEDESTRIAN)
   // ANM-10 と同じ、造作のない白い人影
   const pale = createFacelessFigure(library)
-  scene.add(intruder.object, shadow, glare, visitor.object, pale.object)
-  const fatalScenes = createFatalScenes(scene, library, glare, surfaces, windowBreak, screen, picture)
+  scene.add(intruder.object, glare, visitor.object, pale.object)
+  const fatalScenes = createFatalScenes(scene, library, glare, surfaces, windowBreak, screen, picture, ownRoom)
 
   const face = new Vector3()
   const bite = new Vector3()
@@ -1051,17 +993,7 @@ export function createHaunting(
         ownFog.set(smooth(breath, breath + 1.1, fogged), fogged < slam ? drawn : 0.8 + 0.2 * clamp01((fogged - slam) / 7))
       }
 
-      // 壁の幻覚は、左の壁も覆う
-      const { xrayWall, speakerDrum: drummed } = atmosphere
-      boneWall.mesh.visible = xrayWall !== null && atmosphere.staged?.ending !== 'wallEyes'
-      if (xrayWall !== null) {
-        const level = boneWall.update(xrayWall)
-        if (boneWall.mesh.visible && level > 0 && breakIn === null && approach === null && atmosphere.staged === null) {
-          const [y, z] = HAUNTING.bonesAt
-          glare.intensity = Math.max(glare.intensity * (1 - level), HAUNTING.bonesGlare * level)
-          glare.position.set(-ROOM.width / 2 + 0.45, y + 0.2, z)
-        }
-      }
+      const { speakerDrum: drummed } = atmosphere
       speakerDrum.object.visible = drummed !== null && atmosphere.crash === null
       if (drummed !== null) {
         const { look, away } = TIMELINE.speakerDrum
@@ -1140,14 +1072,6 @@ export function createHaunting(
         glare.position.set(DOOR.x - 0.7, 1.5, ROOM.frontZ - 0.9)
       }
 
-      const growth = atmosphere.shadow
-      setPresent(shadow, growth !== null)
-      if (growth !== null) {
-        const { shadowFrom, shadowTo } = HAUNTING
-        shadow.position.set(Math.sin(elapsedSeconds * 1.7) * 0.02, 0.2 + growth * 0.42, shadowFrom + (shadowTo - shadowFrom) * growth ** 2)
-        shadow.scale.set(0.7 + growth * 0.5, 0.25 + growth * 0.85, 0.6 + growth * 0.4)
-        shadow.rotation.z = Math.sin(elapsedSeconds * 2.9) * 0.03
-      }
       fatalScenes.update(atmosphere, elapsedSeconds, camera)
     },
   }

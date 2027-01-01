@@ -28,7 +28,7 @@ import {
   TorusGeometry,
   Vector3,
 } from 'three/webgpu'
-import { attribute, color, float, lights, luminance, mix, normalMap, texture, vec2, vec3, vec4, vertexColor } from 'three/tsl'
+import { attribute, color, float, lights, luminance, materialColor, mix, mx_noise_float, normalMap, positionGeometry, smoothstep, texture, uniform, vec2, vec3, vec4, vertexColor } from 'three/tsl'
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
@@ -278,12 +278,12 @@ export function createLoadedAnchor(): AnchorModel | null {
   return {
     object,
     head,
-    setPose({ breath, blink, mouth, warp, gaze, gazeY, soak, nod, turn }) {
+    setPose({ breath, blink, mouth, warp, grow, gaze, gazeY, soak, nod, turn }) {
       const { speechJaw, speechFunnel, warpJaw, warpMouth, warpEyes, warpRoll } = CHARACTERS
       for (const { mesh, dry, wet } of surfaces) mesh.material = soak > 0.5 ? wet : dry
       character.root.position.y = breath * 0.0022
       character.root.scale.z = 1 + breath * 0.006
-      const stretch = warp * ANOMALY_TIMING.anchorNeckStretch
+      const stretch = warp * ANOMALY_TIMING.anchorNeckStretch + grow
       neck.position.set(rest.x + warp * 0.012, rest.y + stretch, rest.z)
       neck.rotation.set(nod, turn, warp * -0.16 + turn * 0.2)
       head.position.set(warp * 0.012, 1.45 + stretch, 0.012)
@@ -297,7 +297,7 @@ export function createLoadedAnchor(): AnchorModel | null {
   }
 }
 
-export interface CommentatorPose extends Omit<AnchorPose, 'warp' | 'soak'> {
+export interface CommentatorPose extends Omit<AnchorPose, 'warp' | 'grow' | 'soak'> {
   /** 目と口が消えているか */
   blank: boolean
   /** 指し棒を持つ左手首の位置（足元が原点）と、棒の先を向ける点 */
@@ -1683,6 +1683,65 @@ export function createInterviewee(library: SurfaceLibrary, id: IntervieweeId): I
       character.setMorph('mouthSmileLeft', smile)
       character.setMorph('mouthSmileRight', smile)
       character.setMorph('mouthSmile', smile)
+    },
+  }
+}
+
+export interface SeatedSelf {
+  /** 原点は、立ったときの足元。正面は +Z で、椅子に座った高さまで下げて使う */
+  object: Group
+  /** 首の付け根（object の座標） */
+  collar: Vector3
+  /** 胸の左側に滲む血の広がり（0〜1） */
+  setStain(level: number): void
+}
+
+/** 胸の血の中心（初期姿勢の座標） */
+const STAIN_AT = [0.052, 1.265, 0.1] as const
+
+/** 見下ろしたときに映る、椅子に座った自分の体。首から上は無い。目の前に映るので、only の灯だけで照らす。読み込めなければ null。 */
+export function createSeatedSelf(only: readonly Light[]): SeatedSelf | null {
+  const character = createCharacter('turningMan')
+  if (!character) return null
+  const object = new Group()
+  object.add(character.root)
+  const collar = character.bone('Neck').getWorldPosition(new Vector3())
+  // 手を膝に置いて、腰掛ける
+  for (const [side, s] of [['Left', 1], ['Right', -1]] as const) {
+    createArm(character, side, [s * 0.8, -1, -0.5])([s * 0.17, 1.03, 0.27], [s * 0.11, 0.97, 0.5])
+    character.bone(`${side}UpLeg`).rotation.x = -1.45
+    character.bone(`${side}Leg`).rotation.x = 1.4
+  }
+  character.pivot('Neck').scale.setScalar(0.001)
+  const stained = uniform(0)
+  const from = positionGeometry.sub(vec3(...STAIN_AT)).mul(vec3(1, 0.8, 0.5))
+  const edge = from.length().add(mx_noise_float(positionGeometry.mul(34)).mul(0.012))
+  const soaked = smoothstep(stained.mul(0.105), stained.mul(0.105).sub(0.022), edge).mul(smoothstep(0, 0.05, stained))
+  const node = lights([...only])
+  const made = new Map<Material, Material>()
+  for (const mesh of character.meshes) {
+    const [source] = [mesh.material].flat()
+    if (!(source instanceof MeshStandardMaterial)) continue
+    let material = made.get(source)
+    if (!material) {
+      const { map, normalMap: relief, normalScale, roughness, alphaTest, side, vertexColors } = source
+      // 暗い部屋で見下ろしても、形が沈まない色にする
+      const lit = new MeshStandardNodeMaterial({ map, normalMap: relief, normalScale, roughness, alphaTest, side, vertexColors, color: source.color.clone().multiplyScalar(source.name === 'coat' || source.name === 'trousers' ? 2.1 : 1) })
+      lit.lightsNode = node
+      if (source.name !== 'skin' && source.name !== 'shoes') {
+        lit.colorNode = mix(materialColor, vec3(0.1, 0.004, 0.003), soaked.mul(0.94))
+        lit.roughnessNode = mix(float(roughness), float(0.24), soaked)
+      }
+      material = lit
+      made.set(source, material)
+    }
+    mesh.material = material
+  }
+  return {
+    object,
+    collar,
+    setStain(level) {
+      stained.value = level
     },
   }
 }

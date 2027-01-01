@@ -23,6 +23,8 @@ export interface AnchorPose {
   mouth: number
   /** 首の伸びと顔の裂け（0〜1） */
   warp: number
+  /** 伸びきった後も、さらに伸び続けた首の長さ（m） */
+  grow: number
   gaze: number
   gazeY: number
   /** びしょ濡れの度合い（0〜1） */
@@ -204,13 +206,13 @@ export function createAnchorModel(library: SurfaceLibrary, detail = 256): Anchor
   return {
     object,
     head: head.group,
-    setPose({ breath, blink, mouth, warp, gaze, gazeY, soak, nod, turn }) {
+    setPose({ breath, blink, mouth, warp, grow, gaze, gazeY, soak, nod, turn }) {
       for (const { material, color, roughness, dark } of cloths) {
         material.color.copy(color).multiplyScalar(1 - (1 - dark) * soak)
         material.roughness = roughness * (1 - 0.42 * soak)
       }
       head.setSoak(soak)
-      const stretch = warp * ANOMALY_TIMING.anchorNeckStretch
+      const stretch = warp * ANOMALY_TIMING.anchorNeckStretch + grow
       upper.position.y = breath * 0.0022
       upper.scale.z = 1 + breath * 0.006
       neck.scale.set(1 - warp * 0.24, 1 + stretch / neckLength, 1 - warp * 0.24)

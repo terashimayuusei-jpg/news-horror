@@ -1,11 +1,11 @@
-import { MeshBasicNodeMaterial, Vector2 } from 'three/webgpu'
-import { exp, mix, smoothstep, texture, uniform, uv, vec2, vec3 } from 'three/tsl'
+import { MeshBasicNodeMaterial, type Node, type Texture } from 'three/webgpu'
+import { mix, smoothstep, step, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl'
 import { createPicture, type Ctx, type Random } from '../textures.ts'
 
 /** 写真の縦横の画素数 */
 const FILM = { width: 1024, height: 1200 } as const
-/** 頭骨の絵の画素数と、上顎の歯の下端・顎の付け根の高さ */
-const SKULL = { width: 640, height: 800, bite: 556, hinge: 440 } as const
+
+type Point = readonly [number, number]
 
 const gray = (level: number, alpha = 1): string => `rgba(${Math.round(level * 0.93)}, ${Math.round(level * 0.98)}, ${level}, ${alpha})`
 
@@ -75,165 +75,6 @@ function drawHand(ctx: Ctx, wrist: readonly [number, number], heading: number, s
       drawBone(ctx, from, to, size * (0.046 - k * 0.007), size * (0.04 - k * 0.009), 206 + k * 12)
     }
   }
-}
-
-/** 頭骨の、上顎の歯までの部分。 */
-function paintCranium(ctx: Ctx, w: number, _h: number, random: Random): void {
-  const c = w / 2
-  const { bite } = SKULL
-  const outline = (): void => {
-    ctx.beginPath()
-    ctx.moveTo(c - 150, bite - 40)
-    ctx.bezierCurveTo(c - 176, 480, c - 214, 450, c - 226, 392)
-    ctx.bezierCurveTo(c - 244, 330, c - 262, 290, c - 256, 214)
-    ctx.bezierCurveTo(c - 244, 78, c - 130, 24, c, 24)
-    ctx.bezierCurveTo(c + 130, 24, c + 244, 78, c + 256, 214)
-    ctx.bezierCurveTo(c + 262, 290, c + 244, 330, c + 226, 392)
-    ctx.bezierCurveTo(c + 214, 450, c + 176, 480, c + 150, bite - 40)
-    ctx.quadraticCurveTo(c, bite, c - 150, bite - 40)
-    ctx.closePath()
-  }
-  outline()
-  const bone = ctx.createRadialGradient(c, 220, 40, c, 260, 330)
-  for (const [at, level] of [[0, 92], [0.55, 112], [0.8, 158], [1, 214]] as const) bone.addColorStop(at, gray(level, 0.95))
-  ctx.fillStyle = bone
-  ctx.fill()
-  ctx.save()
-  outline()
-  ctx.clip()
-  // 骨の厚みのムラと、内側を走る血管の溝
-  for (let i = 0; i < 260; i++) {
-    const [x, y, r] = [random() * w, 20 + random() * 520, 12 + random() * 46]
-    const spot = ctx.createRadialGradient(x, y, 0, x, y, r)
-    const level = random() < 0.5 ? 40 : 220
-    spot.addColorStop(0, gray(level, 0.055))
-    spot.addColorStop(1, gray(level, 0))
-    ctx.fillStyle = spot
-    ctx.fillRect(x - r, y - r, r * 2, r * 2)
-  }
-  ctx.lineCap = 'round'
-  for (const s of [-1, 1]) {
-    for (let i = 0; i < 6; i++) {
-      ctx.strokeStyle = gray(48, 0.28)
-      ctx.lineWidth = 3
-      ctx.beginPath()
-      ctx.moveTo(c + s * (214 - i * 6), 300 - i * 12)
-      ctx.quadraticCurveTo(c + s * (170 - i * 20), 180 - i * 12, c + s * (70 + i * 22), 70 + i * 22)
-      ctx.stroke()
-    }
-  }
-  ctx.restore()
-  ctx.lineWidth = 9
-  ctx.strokeStyle = gray(236, 0.85)
-  outline()
-  ctx.stroke()
-  // 頬骨の弓と、眉の上の隆起
-  for (const s of [-1, 1]) {
-    ctx.strokeStyle = gray(226, 0.7)
-    ctx.lineWidth = 20
-    ctx.beginPath()
-    ctx.moveTo(c + s * 232, 356)
-    ctx.quadraticCurveTo(c + s * 226, 420, c + s * 128, 440)
-    ctx.stroke()
-    ctx.lineWidth = 16
-    ctx.beginPath()
-    ctx.moveTo(c + s * 30, 262)
-    ctx.quadraticCurveTo(c + s * 116, 216, c + s * 210, 274)
-    ctx.stroke()
-  }
-  // 眼窩。奥ほど暗く、縁だけが白い
-  for (const s of [-1, 1]) {
-    const [x, y] = [c + s * 112, 326]
-    ctx.save()
-    ctx.translate(x, y)
-    ctx.rotate(s * 0.12)
-    const socket = ctx.createRadialGradient(0, 4, 10, 0, 0, 84)
-    socket.addColorStop(0, gray(1, 1))
-    socket.addColorStop(0.72, gray(8, 1))
-    socket.addColorStop(1, gray(46, 0.96))
-    ctx.fillStyle = socket
-    ctx.beginPath()
-    ctx.ellipse(0, 0, 78, 68, 0, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.lineWidth = 9
-    ctx.strokeStyle = gray(240, 0.9)
-    ctx.stroke()
-    ctx.restore()
-  }
-  // 鼻の穴と、中の仕切り
-  ctx.beginPath()
-  ctx.moveTo(c, 362)
-  ctx.bezierCurveTo(c - 26, 384, c - 50, 428, c - 42, 456)
-  ctx.quadraticCurveTo(c - 20, 474, c, 458)
-  ctx.quadraticCurveTo(c + 20, 474, c + 42, 456)
-  ctx.bezierCurveTo(c + 50, 428, c + 26, 384, c, 362)
-  ctx.fillStyle = gray(6, 0.98)
-  ctx.fill()
-  ctx.lineWidth = 7
-  ctx.strokeStyle = gray(226, 0.8)
-  ctx.stroke()
-  ctx.lineWidth = 5
-  ctx.strokeStyle = gray(150, 0.8)
-  ctx.beginPath()
-  ctx.moveTo(c + 2, 372)
-  ctx.lineTo(c - 2, 456)
-  ctx.stroke()
-  drawTeeth(ctx, c, bite - 4, 1)
-}
-
-/** 横一列の歯。way は、歯茎から伸びる向き（1 で下、-1 で上） */
-function drawTeeth(ctx: Ctx, c: number, edge: number, way: 1 | -1): void {
-  const widths = [27, 23, 24, 25, 25, 28]
-  for (const s of [-1, 1]) {
-    let x = 0
-    for (const [i, wide] of widths.entries()) {
-      const long = [54, 48, 56, 44, 40, 36][i]
-      const rise = i ** 2 * 1.2
-      const left = s > 0 ? c + x : c - x - wide
-      const top = way > 0 ? edge - long - rise : edge + rise
-      ctx.beginPath()
-      ctx.roundRect(left + 1.5, top, wide - 3, long, [8, 8, 8, 8])
-      ctx.fillStyle = gray(240, 0.95)
-      ctx.fill()
-      // 歯の根と、中の神経
-      ctx.beginPath()
-      const root = way > 0 ? top : top + long
-      ctx.moveTo(left + 4, root)
-      ctx.quadraticCurveTo(left + wide / 2, root - way * 62, left + wide - 4, root)
-      ctx.fillStyle = gray(196, 0.75)
-      ctx.fill()
-      ctx.fillStyle = gray(70, 0.6)
-      ctx.fillRect(left + wide / 2 - 1.5, way > 0 ? top - 24 : top + long * 0.4, 3, long * 0.6 + 20)
-      x += wide
-    }
-  }
-}
-
-/** 下顎。 */
-function paintJaw(ctx: Ctx, w: number, _h: number): void {
-  const c = w / 2
-  const { bite, hinge } = SKULL
-  ctx.beginPath()
-  ctx.moveTo(c - 214, hinge - 30)
-  ctx.bezierCurveTo(c - 216, hinge + 90, c - 196, 620, c - 158, 668)
-  ctx.bezierCurveTo(c - 110, 724, c - 60, 748, c, 748)
-  ctx.bezierCurveTo(c + 60, 748, c + 110, 724, c + 158, 668)
-  ctx.bezierCurveTo(c + 196, 620, c + 216, hinge + 90, c + 214, hinge - 30)
-  ctx.lineTo(c + 172, hinge)
-  ctx.bezierCurveTo(c + 166, 540, c + 152, 590, c + 138, 606)
-  ctx.quadraticCurveTo(c, 634, c - 138, 606)
-  ctx.bezierCurveTo(c - 152, 590, c - 166, 540, c - 172, hinge)
-  ctx.closePath()
-  const bone = ctx.createLinearGradient(0, 580, 0, 750)
-  bone.addColorStop(0, gray(120, 0.95))
-  bone.addColorStop(0.75, gray(150, 0.95))
-  bone.addColorStop(1, gray(228, 0.95))
-  ctx.fillStyle = bone
-  ctx.fill()
-  ctx.lineWidth = 8
-  ctx.strokeStyle = gray(232, 0.8)
-  ctx.stroke()
-  drawTeeth(ctx, c, bite + 6, -1)
 }
 
 /** 片側の肋骨の通り道。i は上からの番号、t は背骨から脇を回って前へ来るまで（0〜1） */
@@ -394,17 +235,98 @@ function paintChest(ctx: Ctx, w: number, h: number, random: Random): void {
   }
 }
 
-/** 胸の中から伸びて、肋骨に指を掛けた片手。 */
+/** 心臓の形。握られて、指の当たる所がくびれている。大きさは FILM の画素 */
+function traceHeart(ctx: Ctx): void {
+  ctx.beginPath()
+  ctx.moveTo(520, 470)
+  ctx.bezierCurveTo(450, 500, 418, 570, 420, 640)
+  ctx.quadraticCurveTo(448, 690, 418, 742)
+  ctx.bezierCurveTo(424, 850, 540, 930, 640, 940)
+  ctx.bezierCurveTo(740, 944, 800, 890, 796, 812)
+  ctx.quadraticCurveTo(752, 760, 772, 700)
+  ctx.bezierCurveTo(756, 600, 700, 500, 628, 470)
+  ctx.quadraticCurveTo(575, 448, 520, 470)
+  ctx.closePath()
+}
+
+/** 握られた心臓と、上へ抜ける血管 */
+function paintHeart(ctx: Ctx): void {
+  ctx.lineCap = 'round'
+  const curve = ([from, bend, to]: readonly [Point, Point, Point]): void => {
+    ctx.beginPath()
+    ctx.moveTo(from[0], from[1])
+    ctx.quadraticCurveTo(bend[0], bend[1], to[0], to[1])
+    ctx.stroke()
+  }
+  for (const [path, wide] of [[[[566, 490], [548, 400], [600, 330]], 62], [[[618, 486], [650, 420], [724, 400]], 46], [[[508, 500], [488, 420], [484, 330]], 40]] as const) {
+    for (const [extra, level, alpha] of [[8, 232, 0.5], [0, 150, 0.9]] as const) {
+      ctx.strokeStyle = gray(level, alpha)
+      ctx.lineWidth = wide + extra
+      curve(path)
+    }
+  }
+  traceHeart(ctx)
+  const flesh = ctx.createRadialGradient(600, 700, 40, 600, 710, 250)
+  for (const [at, level] of [[0, 78], [0.6, 100], [1, 168]] as const) flesh.addColorStop(at, gray(level, 0.94))
+  ctx.fillStyle = flesh
+  ctx.fill()
+  ctx.strokeStyle = gray(236, 0.75)
+  ctx.lineWidth = 6
+  ctx.stroke()
+  // 表面を走る血管
+  ctx.lineWidth = 5
+  ctx.strokeStyle = gray(222, 0.5)
+  for (const path of [[[560, 480], [600, 660], [704, 880]], [[590, 600], [520, 700], [500, 830]], [[640, 740], [700, 740], [752, 660]]] as const) curve(path)
+}
+
+/** 下から伸びて、心臓を握る手の骨。指は両側から回り込む。 */
+function paintHand(ctx: Ctx, _w: number, h: number): void {
+  // 腕と手首
+  drawBone(ctx, [596, h + 60], [604, 1108], 30, 30, 200)
+  drawBone(ctx, [684, h + 60], [676, 1110], 26, 28, 200)
+  for (let i = 0; i < 8; i++) {
+    ctx.beginPath()
+    ctx.ellipse(588 + (i % 4) * 34, i < 4 ? 1082 : 1052, 19, 16, i, 0, Math.PI * 2)
+    ctx.fillStyle = gray(140, 0.95)
+    ctx.fill()
+    ctx.lineWidth = 4
+    ctx.strokeStyle = gray(236, 0.9)
+    ctx.stroke()
+  }
+  // 掌の骨と指。小指から人差し指までが左と正面から、親指が右から回り込む
+  const fingers: readonly (readonly Point[])[] = [
+    [[592, 1034], [474, 930], [392, 850], [386, 764], [438, 706]],
+    [[616, 1032], [532, 898], [452, 776], [456, 668], [520, 620]],
+    [[642, 1032], [608, 886], [570, 738], [574, 618], [622, 556]],
+    [[668, 1034], [686, 890], [694, 750], [680, 636], [640, 580]],
+    [[690, 1050], [800, 950], [848, 836], [772, 742]],
+  ]
+  for (const joints of fingers) {
+    for (let k = 0; k + 1 < joints.length; k++) {
+      const [[x0, y0], [x1, y1]] = [joints[k], joints[k + 1]]
+      // 節の間は、軟骨の分だけ空く
+      const gap = 7 / Math.hypot(x1 - x0, y1 - y0)
+      drawBone(ctx, [x0 + (x1 - x0) * gap, y0 + (y1 - y0) * gap], [x1 - (x1 - x0) * gap, y1 - (y1 - y0) * gap], 17 - k * 2.2, 16 - k * 2.6, 218 + k * 8)
+    }
+  }
+}
+
+/** ANM-81: 手の骨と、握られた心臓 */
 function paintGrip(ctx: Ctx, w: number, h: number): void {
-  const wrist = [w / 2 + 214, 900] as const
-  drawBone(ctx, [w / 2 + 160, h + 60], [wrist[0] - 20, wrist[1]], 40, 32, 190)
-  drawBone(ctx, [w / 2 + 232, h + 60], [wrist[0] + 28, wrist[1]], 32, 34, 190)
-  drawHand(ctx, wrist, -Math.PI / 2 - 0.12, 262, -1, 0.75, 1.15)
+  paintHeart(ctx)
+  paintHand(ctx, w, h)
+}
+
+/** 指を開いて、下から伸びてくる手の骨 */
+function paintOpenHand(ctx: Ctx, _w: number, h: number): void {
+  drawBone(ctx, [600, h + 60], [606, 1116], 30, 30, 200)
+  drawBone(ctx, [684, h + 60], [674, 1116], 26, 28, 200)
+  drawHand(ctx, [640, 1104], -Math.PI / 2, 330, 1, 0.35, 1.25)
 }
 
 export interface ChestFilm {
   material: MeshBasicNodeMaterial
-  /** gripped なら、肋骨の裏から、もう1つの手の骨が掛かっている */
+  /** gripped なら、手の骨が、心臓を握っている */
   set(gripped: boolean): void
 }
 
@@ -417,7 +339,7 @@ export function createChestFilm(lit: number): ChestFilm {
   // ほかの骨と同じ淡さで、重ねて写す
   const held = texture(grip, at)
   const base = texture(chest, at).rgb
-  const seen = mix(base, base.mul(0.6).add(held.rgb.mul(0.6)), held.a.mul(shown))
+  const seen = mix(base, base.mul(0.35).add(held.rgb.mul(0.72)), held.a.mul(shown))
   const material = new MeshBasicNodeMaterial()
   material.colorNode = seen.mul(vec3(0.82, 0.95, 1)).add(vec3(0.004, 0.007, 0.01)).mul(lit)
   return {
@@ -428,132 +350,52 @@ export function createChestFilm(lit: number): ChestFilm {
   }
 }
 
-type Point = readonly [number, number]
-interface Stance {
-  /** 頭の傾きと、肩からのずれ */
-  tilt: number
-  head: Point
-  /** 肘・手首の位置（肩からの px）と、手の向き。右腕・左腕の順 */
-  arms: readonly { elbow: Point; wrist: Point; heading: number; size: number }[]
-  /** 膝・足首の、腰からの位置 */
-  legs: readonly { knee: Point; ankle: Point }[]
-  jaw: number
-}
-
-/** 壁の中に立つ骨の、3つの姿。横を向いて立つ・こちらを向く・壁の内側へ両手を付く */
-const STANCES: readonly Stance[] = [
-  { tilt: -0.34, head: [-16, 0], arms: [{ elbow: [-34, 150], wrist: [-26, 290], heading: 1.6, size: 60 }, { elbow: [34, 152], wrist: [44, 290], heading: 1.5, size: 60 }], legs: [{ knee: [-34, 214], ankle: [-40, 420] }, { knee: [34, 214], ankle: [38, 420] }], jaw: 0 },
-  { tilt: 0.3, head: [12, 2], arms: [{ elbow: [-52, 140], wrist: [-76, 270], heading: 1.9, size: 62 }, { elbow: [60, 122], wrist: [84, 6], heading: -1.4, size: 78 }], legs: [{ knee: [-40, 214], ankle: [-52, 420] }, { knee: [34, 214], ankle: [46, 420] }], jaw: 0.35 },
-  { tilt: 0.04, head: [0, 14], arms: [{ elbow: [-70, 88], wrist: [-78, -52], heading: -1.72, size: 104 }, { elbow: [70, 84], wrist: [82, -66], heading: -1.42, size: 108 }], legs: [{ knee: [-38, 214], ankle: [-44, 420] }, { knee: [38, 214], ankle: [42, 420] }], jaw: 1 },
-]
-/** 骨の絵の、1つの姿の幅と高さ（px）と、実寸の高さ（m） */
-const FIGURE = { width: 512, height: 1024, tall: 2.1 } as const
-
-function paintStances(ctx: Ctx): void {
-  const [cranium, jaw] = [paintCranium, paintJaw].map((paint) => {
-    const canvas = document.createElement('canvas')
-    canvas.width = SKULL.width
-    canvas.height = SKULL.height
-    const own = canvas.getContext('2d')
-    if (!own) throw new Error('Canvas 2D が使えません')
-    paint(own, SKULL.width, SKULL.height, () => 0.5)
-    return canvas
-  })
-  for (const [i, { tilt, head, arms, legs, jaw: open }] of STANCES.entries()) {
-    ctx.save()
-    ctx.translate(FIGURE.width * (i + 0.5), 0)
-    const [shoulderY, hipY] = [268, 560]
-    // 背骨と骨盤
-    for (let k = 0; k < 20; k++) {
-      const y = 226 + k * 17.5
-      ctx.fillStyle = gray(150, 0.9)
-      ctx.strokeStyle = gray(226, 0.7)
-      ctx.lineWidth = 2
-      ctx.beginPath()
-      ctx.roundRect(-9 - k * 0.35, y, 18 + k * 0.7, 13, 4)
-      ctx.fill()
-      ctx.stroke()
-      drawBone(ctx, [-16 - k * 0.3, y + 7], [16 + k * 0.3, y + 7], 2.2, 2.2, 190)
-    }
-    for (const s of [-1, 1]) {
-      ctx.beginPath()
-      ctx.moveTo(s * 10, hipY - 8)
-      ctx.bezierCurveTo(s * 30, hipY - 44, s * 78, hipY - 56, s * 80, hipY - 18)
-      ctx.bezierCurveTo(s * 80, hipY + 16, s * 56, hipY + 22, s * 52, hipY + 50)
-      ctx.quadraticCurveTo(s * 34, hipY + 78, s * 12, hipY + 56)
-      ctx.quadraticCurveTo(s * 34, hipY + 26, s * 10, hipY - 8)
-      ctx.fillStyle = gray(140, 0.85)
-      ctx.fill()
-      ctx.strokeStyle = gray(232, 0.85)
-      ctx.lineWidth = 4
-      ctx.stroke()
-      // 肋骨
-      for (let k = 0; k < 11; k++) {
-        const [y, wide] = [264 + k * 17, 40 + 36 * Math.min(k / 5, 1) ** 0.6 - Math.max(k - 7, 0) * 5]
-        ctx.lineWidth = 6
-        ctx.strokeStyle = gray(206, 0.8)
-        ctx.beginPath()
-        ctx.moveTo(s * 9, y)
-        ctx.bezierCurveTo(s * wide * 0.8, y - 14, s * wide * 1.16, y + 12, s * wide, y + 30)
-        if (k < 8) ctx.quadraticCurveTo(s * wide * 0.7, y + 46, s * 8, y + 34)
-        ctx.stroke()
-      }
-      drawBone(ctx, [s * 8, shoulderY - 8], [s * 82, shoulderY - 14], 5, 6, 214)
-    }
-    for (const [k, { knee, ankle }] of legs.entries()) {
-      const hip: Point = [k ? 58 : -58, hipY + 26]
-      const [kneeAt, ankleAt]: Point[] = [[knee[0] * 1.15, hipY + knee[1]], [ankle[0] * 1.1, hipY + ankle[1]]]
-      drawBone(ctx, hip, kneeAt, 14, 15, 206)
-      drawBone(ctx, kneeAt, ankleAt, 14, 9, 206)
-      drawBone(ctx, [kneeAt[0] + (k ? 12 : -12), kneeAt[1] + 6], [ankleAt[0] + (k ? 11 : -11), ankleAt[1]], 5, 5, 190)
-      for (let toe = 0; toe < 5; toe++) drawBone(ctx, [ankleAt[0] + (toe - 2) * 5, ankleAt[1] + 12], [ankleAt[0] + (toe - 2) * 9 + (k ? 8 : -8), ankleAt[1] + 42], 4, 3, 200)
-    }
-    for (const [k, { elbow, wrist, heading, size }] of arms.entries()) {
-      const s = k ? 1 : -1
-      const shoulder: Point = [s * 84, shoulderY - 6]
-      const [elbowAt, wristAt]: Point[] = [elbow, wrist].map(([x, y]): Point => [shoulder[0] + x, shoulder[1] + y])
-      drawBone(ctx, shoulder, elbowAt, 12, 10, 208)
-      drawBone(ctx, [elbowAt[0] - 4, elbowAt[1]], [wristAt[0] - 6, wristAt[1]], 7, 7, 206)
-      drawBone(ctx, [elbowAt[0] + 5, elbowAt[1]], [wristAt[0] + 6, wristAt[1]], 7, 6, 206)
-      drawHand(ctx, wristAt, heading, size, heading < 0 ? (s > 0 ? -1 : 1) : s > 0 ? 1 : -1, 0.12)
-    }
-    ctx.translate(head[0], 236 + head[1])
-    ctx.rotate(tilt)
-    ctx.scale(0.235, 0.235)
-    ctx.drawImage(jaw, -SKULL.width / 2, -SKULL.height + 40 + open * 74)
-    ctx.drawImage(cranium, -SKULL.width / 2, -SKULL.height + 40)
-    ctx.restore()
-  }
-}
-
-export interface WallBones {
-  /** 壁に重ねる面の大きさ（m） */
-  size: readonly [width: number, height: number]
+export interface OwnFilm {
   material: MeshBasicNodeMaterial
-  /** stance は姿の番号。level は明るさ（0 で消える）、drift は、面の中でのずれ */
-  set(state: { stance: number; level: number; drift: number }): void
+  /**
+   * shot は何枚目の写真か（0: 手はまだない・1: 手が下から入る・2: 心臓の真下・3: 握っている）、level は明るさ、
+   * beat は心臓の膨らみ、squeeze は握る強さ、near は心臓への寄り（どれも 0〜1）
+   */
+  set(state: { shot: number; level: number; beat: number; squeeze: number; near: number }): void
 }
 
-/** ANM-81: 放置した後、自室の壁に透けて見える骨。壁の紙の裏から、青白く光る。 */
-export function createWallBones(): WallBones {
-  const map = createPicture(FIGURE.width * STANCES.length, FIGURE.height, 814, paintStances)
-  const [stance, level] = [uniform(0), uniform(0)]
-  const drift = uniform(new Vector2())
-  const at = uv().add(drift)
-  const column = at.x.clamp(0.004, 0.996).add(stance).div(STANCES.length)
-  const bones = texture(map, vec2(column, at.y))
-  const material = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false })
-  // 骨の周りには、体の厚みが淡く写る
-  const flesh = exp(uv().sub(vec2(0.5, 0.5)).mul(vec2(3.1, 1.9)).length().pow(4).negate())
-  material.colorNode = vec3(0.5, 0.78, 1).mul(bones.rgb.mul(bones.a).mul(1.5).add(flesh.mul(0.035))).mul(level)
-  material.opacityNode = smoothstep(0, 0.02, level).mul(bones.a.mul(0.75).add(flesh.mul(0.45)))
+/** ANM-81 の結末: テレビの画面に映る、自分の胸の写真。1枚ごとに、手の骨が心臓へ近づく。at は、画面の中の位置（左上が原点） */
+export function createOwnFilm(aspect: number): OwnFilm {
+  const [chest, heart, open, closed] = ([[816, paintChest], [817, paintHeart], [818, paintOpenHand], [819, paintHand]] as const).map(([seed, paint]) => createPicture(FILM.width, FILM.height, seed, paint))
+  const [level, beat, squeeze, near, reach, held, here] = [uniform(0), uniform(0), uniform(0), uniform(0), uniform(0), uniform(0), uniform(0)]
+  // 心臓の真ん中（写真の uv）
+  const middle = vec2(0.586, 0.415)
+  const flat = vec2(uv().x.sub(0.5).mul(aspect * (FILM.height / FILM.width)).add(0.5), uv().y)
+  const at = flat.sub(middle).div(near.mul(0.75).add(1)).add(middle)
+  const frame = smoothstep(0, 0.006, at.x).mul(smoothstep(1, 0.994, at.x))
+  const inside = (p: Node<'vec2'>): Node<'float'> => step(0, p.x).mul(step(p.x, 1)).mul(step(0, p.y)).mul(step(p.y, 1))
+  const layer = (map: Texture, p: Node<'vec2'>): Node<'vec4'> => {
+    const seen = texture(map, p)
+    return vec4(seen.rgb, seen.a.mul(inside(p)))
+  }
+  const over = (base: Node<'vec3'>, top: Node<'vec4'>): Node<'vec3'> => mix(base, base.mul(0.35).add(top.rgb.mul(0.72)), top.a)
+  // 握られるたびに、心臓はくびれ、指は中へ食い込む
+  const round = at.sub(middle)
+  const pumped = round.div(beat.mul(0.075).add(1)).div(squeeze.mul(-0.14).add(1))
+  const grasp = round.div(squeeze.mul(-0.09).add(1)).add(middle)
+  let seen: Node<'vec3'> = texture(chest, at).rgb
+  seen = over(seen, layer(heart, pumped.add(middle)))
+  const coming = layer(open, at.add(vec2(0.02, reach)))
+  seen = over(seen, vec4(coming.rgb, coming.a.mul(here)))
+  const grip = layer(closed, grasp)
+  seen = over(seen, vec4(grip.rgb, grip.a.mul(held)))
+  const material = new MeshBasicNodeMaterial({ fog: false })
+  material.colorNode = seen.mul(vec3(0.82, 0.95, 1)).add(vec3(0.004, 0.007, 0.01)).mul(frame).mul(level)
   return {
-    size: [FIGURE.tall * (FIGURE.width / FIGURE.height), FIGURE.tall],
     material,
     set(state) {
-      stance.value = state.stance
       level.value = state.level
-      drift.value.set(state.drift, 0)
+      beat.value = state.beat
+      squeeze.value = state.squeeze
+      near.value = state.near
+      here.value = state.shot === 1 || state.shot === 2 ? 1 : 0
+      reach.value = state.shot === 1 ? 0.3 : 0.05
+      held.value = state.shot >= 3 ? 1 : 0
     },
   }
 }

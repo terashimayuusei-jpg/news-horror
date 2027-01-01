@@ -4,9 +4,11 @@ import { bake } from '../../core/profiler.ts'
 import { ANOMALY_TIMING } from '../broadcastConfig.ts'
 import { addMesh, clamp01, markDynamic, smooth } from '../kit.ts'
 import { createRandom, getNoise } from '../textures.ts'
-import type { PropModel } from './props.ts'
 
-export interface Moon extends PropModel {
+export interface Moon {
+  object: Group
+  /** 月の本体。指摘できる範囲 */
+  target: Group
   /** 異変の間、月が近づいてくる。seconds は現れてからの秒数で、null なら元の大きさ */
   update(seconds: number | null): void
 }
@@ -108,47 +110,10 @@ function createTerrain(size: number): Terrain {
   return { height, albedo }
 }
 
-/**
- * 月の表側の一枚絵。地形の高さから、太陽光の陰影を焼き込む。
- * face では、月の海とクレーターの並びが、そのまま人の顔に見える（ANM-54）。光る瞳や歯は描かない。
- */
-export function createMoonPicture(size: number, face: boolean, terrain: Readonly<Terrain> = createTerrain(size)): Texture {
-  const count = size * size
+/** 月の表側の一枚絵。地形の高さから、太陽光の陰影を焼き込む。 */
+export function createMoonPicture(size: number): Texture {
   const at = toPosition(size)
-  const { coarse, fine } = getNoise(size)
-  const height = terrain.height.slice()
-  const albedo = terrain.albedo.slice()
-  if (face) {
-    for (let n = 0; n < count; n++) {
-      const [px, py] = [at(n % size), -at(Math.floor(n / size))]
-      if (px * px + py * py > 1) continue
-      // 輪郭を岩の割れ方に合わせて崩す
-      const x = px + (coarse[n] - 0.5) * 0.09 + (fine[n] - 0.5) * 0.012
-      const y = py + (coarse[(n + 54321) % count] - 0.5) * 0.09 + (fine[(n + 999) % count] - 0.5) * 0.012
-      const s = x < 0 ? -1 : 1
-      // 目のあたりの、ひとまわり暗い窪み
-      const [ex, ey] = [x - s * 0.33, y - 0.19]
-      const e = Math.hypot((ex + s * ey * 0.35) / 0.2, (ey - s * ex * 0.3) / 0.15)
-      height[n] += 0.016 * Math.exp(-(((e - 1.1) / 0.22) ** 2)) - (e < 1 ? 0.045 * (1 - e * e) : 0)
-      albedo[n] *= 0.34 + 0.66 * smooth(0.45, 1.2, e)
-      // 目へ向かって落ち込む眉の尾根と、こけた頬
-      height[n] += 0.02 * Math.exp(-(((y - 0.31 - Math.abs(x) * 0.3) / 0.045) ** 2)) * smooth(0.66, 0.45, Math.abs(x)) * smooth(0.03, 0.12, Math.abs(x))
-      height[n] -= 0.035 * Math.exp(-(((x - s * 0.56) / 0.12) ** 2) - ((y + 0.12) / 0.17) ** 2)
-      // 鼻は、潰れた2つの穴だけが残る
-      height[n] += 0.02 * Math.exp(-((x / 0.05) ** 2)) * smooth(0.26, 0.1, y) * smooth(-0.14, -0.06, y)
-      const nostril = Math.hypot((x - s * (0.032 - (y + 0.12) * 0.25)) / 0.024, (y + 0.12) / 0.046)
-      if (nostril < 1) {
-        height[n] -= 0.014 * (1 - nostril * nostril)
-        albedo[n] *= 0.45 + 0.55 * nostril ** 2
-      }
-      // 薄く開いた口。海と同じ色の、細い弧
-      const half = 1 - (x / 0.4) ** 2
-      if (half <= 0) continue
-      const v = Math.abs(y + 0.47 - 0.3 * x * x) / (0.052 * half ** 0.7 + 0.002)
-      height[n] -= 0.022 * smooth(1.1, 0.5, v)
-      albedo[n] *= 1 - 0.66 * smooth(1.35, 0.7, v)
-    }
-  }
+  const { height, albedo } = createTerrain(size)
 
   const canvas = document.createElement('canvas')
   canvas.width = size
@@ -189,32 +154,22 @@ export function createMoonPicture(size: number, face: boolean, terrain: Readonly
   return picture
 }
 
-/** 天文台の夜空の月。正面は +Z。ANM-54 では、地形が顔になって近づいてくる。 */
+/** 夜空の月。正面は +Z。ANM-54 では、ただ大きくなっていく。 */
 export function createMoon(radius: number): Moon {
   const object = markDynamic(new Group())
   const target = new Group()
-  const terrain = bake('月', () => createTerrain(1024))
-  const [plain, face] = [false, true].map((grinning) => {
-    const material = new MeshBasicNodeMaterial({ map: bake('月', () => createMoonPicture(1024, grinning, terrain)), fog: false })
-    return addMesh(target, new CircleGeometry(radius, 96), material)
-  })
+  addMesh(target, new CircleGeometry(radius, 96), new MeshBasicNodeMaterial({ map: bake('月', () => createMoonPicture(1024)), fog: false }))
   // 薄い雲と空気に滲む光
   const haze = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending, fog: false })
   const fade = uv().sub(0.5).length().mul(2).oneMinus().max(0)
   haze.colorNode = color(0xc9d2e6).mul(fade.pow(2.6).mul(0.34))
   const halo = addMesh(object, new PlaneGeometry(radius * 5.2, radius * 5.2), haze, [0, 0, -radius * 0.05])
   object.add(target)
-  const show = (corrupted: boolean): void => {
-    plain.visible = !corrupted
-    face.visible = corrupted
-  }
-  show(false)
   return {
     object,
     target,
-    setCorrupted: show,
     update(seconds) {
-      const scale = seconds === null ? 1 : 1 + 0.35 * clamp01(seconds / ANOMALY_TIMING.moonSeconds)
+      const scale = seconds === null ? 1 : 1.25 + 0.95 * clamp01(seconds / ANOMALY_TIMING.moonSeconds)
       target.scale.setScalar(scale)
       halo.scale.setScalar(scale)
     },

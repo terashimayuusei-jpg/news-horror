@@ -241,8 +241,8 @@ export function createRoom(scene: Scene): Room {
   const walker = hash(floorNode(street.x).add(floorNode(lane).mul(57)))
   const torch = smoothstep(0.34, 0.08, fract(street).sub(0.5).length()).mul(step(walker, 0.62)).mul(step(1, lane)).mul(step(lane, 4))
   const walked = mix(night, color(MOOD.processionColor), torch.mul(procession))
-  // 下から上へ舞う花びら
-  const drift = vec2(uv().x.mul(10).add(sin(uv().y.mul(7).add(timeNode.mul(0.7))).mul(0.5)).add(timeNode.mul(0.3)), uv().y.mul(16).add(100).sub(timeNode.mul(0.8).mod(100)))
+  // 上から下へ舞い落ちる花びら
+  const drift = vec2(uv().x.mul(10).add(sin(uv().y.mul(7).add(timeNode.mul(0.7))).mul(0.5)).add(timeNode.mul(0.3)), uv().y.mul(16).add(timeNode.mul(0.8).mod(100)))
   const petal = hash(floorNode(drift.x).add(floorNode(drift.y).mul(131)))
   const blossom = smoothstep(0.3, 0.2, fract(drift).sub(0.5).mul(vec2(1, 1.5)).length()).mul(step(petal, 0.16))
   // 街灯の下に並んで、こちらを見上げる、濡れた人の列。tall は背の高さ、glow は街灯の明るさ
@@ -281,7 +281,7 @@ export function createRoom(scene: Scene): Room {
   // 街並みの影の後ろから昇り、窓を塞ぐほど大きい月
   const moonAt = vec2(MOOD.moonAt[0], moon.mul(MOOD.moonAt[1] + MOOD.moonRadius + 0.1).sub(MOOD.moonRadius + 0.1))
   const disc = uv().sub(moonAt).div(vec2((MOOD.moonRadius * WINDOW.height) / WINDOW.width, MOOD.moonRadius))
-  const surface = texture(bake('月', () => createMoonPicture(512, true)), disc.mul(0.5).add(0.5)).rgb
+  const surface = texture(bake('月', () => createMoonPicture(512)), disc.mul(0.5).add(0.5)).rgb
   const rim = smoothstep(1, 0.985, disc.length())
   const moonGlow = color(MOOD.moonColor).mul(smoothstep(2.2, 0.9, disc.length()).pow(2).mul(0.16))
   const moonlit = strewn.add(moonGlow.mul(open).mul(moon))
@@ -413,7 +413,7 @@ export function createRoom(scene: Scene): Room {
       near.value = since > 0 ? Math.min((since % ESCALATION.flightEvery) / ESCALATION.flightSeconds, 1) : 0
       gale.value = atmosphere.stormRoom === null ? 0 : 0.4 * Math.min(atmosphere.stormRoom, 1) + 0.6 * stormGust(atmosphere.stormRoom).level
       bed.setSwell(atmosphere.bedSwell)
-      belongings.update(atmosphere.wreck, isServed(atmosphere))
+      belongings.update(atmosphere.wreck, isServed(atmosphere), atmosphere.supper !== null)
       const toppled = toppleLevel(atmosphere.wreck) * TOPPLED.lamp
       lampStand.rotation.z = toppled
       lampLight.position.x = LAMP_AT[0] + 0.05 - Math.sin(toppled) * LAMP_AT[1]

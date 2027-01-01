@@ -22,7 +22,6 @@ import {
   ShapeGeometry,
   SphereGeometry,
   SRGBColorSpace,
-  type Texture,
   TorusGeometry,
   TubeGeometry,
   Vector2,
@@ -1147,94 +1146,8 @@ export interface ApproachingModel {
   update(seconds: number | null): void
 }
 
-/** 後ろから見た自室の絵: 左にベッドと電気スタンド、正面にニュースの映るテレビ、右に窓、手前に観ている人の頭（ANM-43） */
-export function createRoomPicture(): Texture {
-  return createPicture(896, 512, 22, (ctx, w, h) => {
-    const halo = (x: number, y: number, r: number, stops: readonly (readonly [number, string])[]): void => {
-      const gradient = ctx.createRadialGradient(x, y, 4, x, y, r)
-      for (const [stop, tone] of stops) gradient.addColorStop(stop, tone)
-      ctx.fillStyle = gradient
-      ctx.fillRect(0, 0, w, h)
-    }
-    const box = (tone: string, x: number, y: number, bw: number, bh: number): void => {
-      ctx.fillStyle = tone
-      ctx.fillRect(x, y, bw, bh)
-    }
-    box('#12141c', 0, 0, w, h)
-    box('#0a0b10', 0, 330, w, h)
-    // 窓とカーテン
-    box('#1a2740', 716, 40, 122, 200)
-    box('#0a0d14', 774, 40, 6, 200)
-    for (const [x, at] of [[726, 150], [748, 120], [800, 165]] as const) box('#26334a', x, at, 18, 240 - at)
-    box('#c79a54', 804, 178, 6, 8)
-    for (let i = 0; i < 5; i++) {
-      box(i % 2 ? '#1d2a4a' : '#141d36', 684 + i * 9, 26, 9, 250)
-      box(i % 2 ? '#1d2a4a' : '#141d36', 834 + i * 9, 26, 9, 250)
-    }
-    halo(132, 176, 270, [[0, 'rgba(255, 196, 120, 0.85)'], [0.25, 'rgba(180, 104, 46, 0.55)'], [1, 'rgba(60, 30, 10, 0)']])
-    halo(w / 2, 180, 400, [[0, 'rgba(120, 160, 228, 0.7)'], [0.5, 'rgba(60, 92, 160, 0.3)'], [1, 'rgba(30, 50, 90, 0)']])
-    // 電気スタンド・ベッド
-    ctx.fillStyle = '#ffdca4'
-    ctx.beginPath()
-    ctx.moveTo(108, 132)
-    ctx.lineTo(156, 132)
-    ctx.lineTo(176, 200)
-    ctx.lineTo(88, 200)
-    ctx.fill()
-    box('#2a1c10', 129, 200, 6, 150)
-    ctx.fillStyle = '#39476a'
-    ctx.beginPath()
-    ctx.moveTo(0, 312)
-    ctx.quadraticCurveTo(110, 286, 214, 322)
-    ctx.lineTo(250, 420)
-    ctx.lineTo(0, 440)
-    ctx.fill()
-    // スピーカーと、ニュースを映すテレビ
-    for (const x of [212, 640]) {
-      box('#07080b', x, 196, 44, 98)
-      ctx.strokeStyle = '#333a48'
-      ctx.lineWidth = 3
-      ctx.beginPath()
-      ctx.arc(x + 22, 256, 15, 0, Math.PI * 2)
-      ctx.stroke()
-    }
-    box('#050608', 262, 62, 372, 226)
-    box('#33507e', 272, 72, 352, 206)
-    box('#1a2746', 272, 72, 352, 112)
-    for (const [i, tall] of [40, 66, 52, 84, 46, 70].entries()) box('#0e1830', 282 + i * 32, 184 - tall, 24, tall)
-    box('#6f86b4', 492, 92, 118, 92)
-    ctx.fillStyle = '#1a1e2c'
-    ctx.beginPath()
-    ctx.arc(551, 126, 15, 0, Math.PI * 2)
-    ctx.ellipse(551, 184, 36, 42, 0, Math.PI, Math.PI * 2)
-    ctx.fill()
-    box('#1c4aa6', 272, 190, 352, 32)
-    box('#c9d2dc', 286, 199, 190, 13)
-    box('#c4cbd4', 272, 222, 352, 40)
-    box('#59616c', 288, 236, 260, 9)
-    box('#a8202a', 272, 262, 54, 16)
-    box('#0b0c10', 190, 290, 520, 18)
-    // 観ている人。髪と肩の輪郭にだけ、テレビの光が回り込む
-    const person = (grow: number): void => {
-      ctx.beginPath()
-      ctx.ellipse(430, 306, 58 + grow, 70 + grow, 0, 0, Math.PI * 2)
-      ctx.fill()
-      ctx.beginPath()
-      ctx.moveTo(250 - grow, h)
-      ctx.bezierCurveTo(258 - grow, 420 - grow, 330, 398 - grow, 396, 384 - grow)
-      ctx.lineTo(464, 384 - grow)
-      ctx.bezierCurveTo(530, 398 - grow, 602 + grow, 420 - grow, 610 + grow, h)
-      ctx.fill()
-    }
-    ctx.fillStyle = '#5f7fb8'
-    person(3.5)
-    ctx.fillStyle = '#030304'
-    person(0)
-  })
-}
-
-/** ビルの壁に付いた街頭ビジョン。正面は +Z、原点は画面の中央。ANM-43 では、テレビを観ている誰かの部屋が映る。 */
-export function createStreetVision(library: SurfaceLibrary): PropModel {
+/** ビルの壁に付いた街頭ビジョン。正面は +Z、原点は画面の中央。ANM-43 では、テレビを観ている誰かの部屋が映る。room は、その部屋の色（kit.ts の glow と同じ明るさで光る） */
+export function createStreetVision(library: SurfaceLibrary, room: Material): PropModel {
   const object = markDynamic(new Group())
   const target = new Group()
   const [width, height] = [14, 8]
@@ -1291,7 +1204,7 @@ export function createStreetVision(library: SurfaceLibrary): PropModel {
   })
   const rim = library.material('paintedMetal', 0x1d2023, 0.4)
   addMesh(target, worldBox(width + 0.8, height + 0.8, 0.6), rim, [0, 0, -0.35])
-  const setCorrupted = addSwappable(target, new PlaneGeometry(width, height), [glow(0xffffff, 1.1, advert), glow(0xffffff, 1.3, createRoomPicture())])
+  const setCorrupted = addSwappable(target, new PlaneGeometry(width, height), [glow(0xffffff, 1.1, advert), room])
   // 表示器の継ぎ目が見える縁と、放熱の溝
   for (const s of [-1, 1]) {
     addMesh(target, worldBox(width + 0.8, 0.24, 0.16), rim, [0, s * (height / 2 + 0.2), 0.02])
@@ -1440,88 +1353,152 @@ export function createGiant(): ApproachingModel {
   }
 }
 
-/** ホームに立つ縦型の表示板。正面は +Z、原点は足元。ANM-46 では「本日 終了」が「次は あなた」になる。 */
-export function createPlatformDisplay(library: SurfaceLibrary): PropModel {
-  const object = new Group()
-  const target = new Group()
-  target.position.y = 1.3
-  const paint = (top: string, bottom: string): MeshStandardNodeMaterial => {
-    const picture = createPicture(512, 608, 24, (ctx, w, h) => {
-      ctx.fillStyle = '#04070c'
-      ctx.fillRect(0, 0, w, h)
-      // 番線の帯は、滲みに埋もれて白く飛ばないよう暗めにする
-      ctx.fillStyle = '#0b2c50'
-      ctx.fillRect(0, 0, w, 84)
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-      ctx.fillStyle = '#7f98ae'
-      ctx.font = `900 66px ${JP_FONT}`
-      ctx.fillText('3番線', w / 2, 46)
-      ctx.fillStyle = '#eda02a'
-      ctx.font = `900 190px ${JP_FONT}`
-      ctx.fillText(top, w / 2, 220, w - 28)
-      ctx.fillText(bottom, w / 2, 456, w - 28)
-    })
-    const screen = glow(0xffffff, 1.25, picture)
-    screen.color.set(0x202020)
-    return screen
+/** 点の集まりで字を出す、電光掲示板の絵を塗る。cell は点の間隔（px）。write には、1点を1px とした下書きを渡す。 */
+function paintLed(ctx: Ctx, w: number, h: number, cell: number, write: (sketch: Ctx, columns: number, rows: number) => void): void {
+  const canvas = document.createElement('canvas')
+  const [columns, rows] = [Math.floor(w / cell), Math.floor(h / cell)]
+  canvas.width = columns
+  canvas.height = rows
+  const sketch = canvas.getContext('2d', { willReadFrequently: true })
+  if (!sketch) throw new Error('電光掲示板の下書きの 2D Canvas を初期化できませんでした')
+  sketch.textBaseline = 'middle'
+  write(sketch, columns, rows)
+  const { data } = sketch.getImageData(0, 0, columns, rows)
+  ctx.fillStyle = '#040506'
+  ctx.fillRect(0, 0, w, h)
+  for (let j = 0; j < rows; j++) {
+    for (let i = 0; i < columns; i++) {
+      const n = (j * columns + i) * 4
+      const lit = data[n + 3] > 110
+      ctx.fillStyle = lit ? `rgb(${data[n]}, ${data[n + 1]}, ${data[n + 2]})` : '#0d1012'
+      ctx.beginPath()
+      ctx.arc((i + 0.5) * cell, (j + 0.5) * cell, cell * (lit ? 0.47 : 0.34), 0, Math.PI * 2)
+      ctx.fill()
+    }
   }
+}
+
+/** ホームに立つ縦型の表示板。終電の後なので、いつも「本日終了」。正面は +Z、原点は足元。 */
+export function createPlatformDisplay(library: SurfaceLibrary): Group {
+  const object = new Group()
+  const screen = glow(0xffffff, 1.25, createPicture(512, 608, 24, (ctx, w, h) => {
+    ctx.fillStyle = '#04070c'
+    ctx.fillRect(0, 0, w, h)
+    // 番線の帯は、滲みに埋もれて白く飛ばないよう暗めにする
+    ctx.fillStyle = '#0b2c50'
+    ctx.fillRect(0, 0, w, 84)
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = '#7f98ae'
+    ctx.font = `900 66px ${JP_FONT}`
+    ctx.fillText('3番線', w / 2, 46)
+    ctx.fillStyle = '#eda02a'
+    ctx.font = `900 190px ${JP_FONT}`
+    ctx.fillText('本日', w / 2, 220, w - 28)
+    ctx.fillText('終了', w / 2, 456, w - 28)
+  }))
+  screen.color.set(0x202020)
   const frame = library.material('paintedMetal', 0x23282a, 0.5)
   // 縁の厚い筐体と、画面の上の庇・放熱の溝
-  addMesh(target, roundedBox([1.16, 1.4, 0.14], 0.03), frame, [0, 0, -0.01])
+  addMesh(object, roundedBox([1.16, 1.4, 0.14], 0.03), frame, [0, 1.3, -0.01])
   for (const s of [-1, 1]) {
-    addMesh(target, worldBox(0.04, 1.38, 0.04), frame, [s * 0.56, 0, 0.08])
-    addMesh(target, worldBox(1.16, 0.045, s > 0 ? 0.1 : 0.04), frame, [0, s * 0.6775, s > 0 ? 0.11 : 0.08])
+    addMesh(object, worldBox(0.04, 1.38, 0.04), frame, [s * 0.56, 1.3, 0.08])
+    addMesh(object, worldBox(1.16, 0.045, s > 0 ? 0.1 : 0.04), frame, [0, 1.3 + s * 0.6775, s > 0 ? 0.11 : 0.08])
   }
-  const setCorrupted = addSwappable(target, new PlaneGeometry(1.08, 1.3), [paint('本日', '終了'), paint('次は', 'あなた')], [0, 0, 0.085])
-  mergeStatic(target)
+  addMesh(object, new PlaneGeometry(1.08, 1.3), screen, [0, 1.3, 0.085])
   const steel = library.material('paintedMetal', 0x8d979b, 0.6)
   addMesh(object, roundedBox([0.4, 0.6, 0.1], 0.02), frame, [0, 0.33, 0])
   addMesh(object, worldBox(0.3, 0.4, 0.012), frame, [0, 0.33, 0.051])
   addMesh(object, roundedBox([1, 0.05, 0.5], 0.015), frame, [0, 0.025, 0])
   for (const x of [-0.42, 0.42]) for (const z of [-0.17, 0.17]) addMesh(object, new CylinderGeometry(0.022, 0.022, 0.02, 8), steel, [x, 0.055, z])
   mergeStatic(object)
+  return markDynamic(object)
+}
+
+/** ホームの屋根から下がる、行先の案内板。正面は +Z、原点は板の中央。ANM-46 では、行先が「あなた」になる。 */
+export function createDestinationSign(library: SurfaceLibrary): PropModel {
+  const object = new Group()
+  const target = new Group()
+  const paint = (place: string, english: string): MeshStandardNodeMaterial => {
+    const lit = glow(0xffffff, 0.3, createPicture(1024, 276, 65, (ctx, w, h) => {
+      ctx.fillStyle = '#d6d8d3'
+      ctx.fillRect(0, 0, w, h)
+      ctx.fillStyle = '#23508c'
+      ctx.fillRect(0, h * 0.86, w, h * 0.14)
+      ctx.beginPath()
+      ctx.roundRect(36, 34, 250, 170, 20)
+      ctx.fill()
+      ctx.textBaseline = 'middle'
+      ctx.textAlign = 'center'
+      ctx.fillStyle = '#eef0ec'
+      ctx.font = `900 92px ${JP_FONT}`
+      ctx.fillText('3番線', 161, 124, 226)
+      ctx.fillStyle = '#04070b'
+      ctx.textAlign = 'left'
+      ctx.font = `900 118px ${JP_FONT}`
+      ctx.fillText(`${place} 方面`, 322, 98, 672)
+      ctx.font = `600 42px ${JP_FONT}`
+      ctx.fillText(`for ${english}`, 330, 194)
+    }))
+    lit.color.setHex(0x2c2c2c)
+    lit.roughness = 1
+    return lit
+  }
+  const dark = library.material('paintedMetal', 0x2c3236, 0.4)
+  addMesh(target, roundedBox([2.1, 0.62, 0.14], 0.02), dark)
+  const setCorrupted = addSwappable(target, new PlaneGeometry(2, 0.54), [paint('霧ヶ浜', 'Kirigahama'), paint('あなた', 'You')], [0, 0, 0.0755])
+  mergeStatic(target)
+  const steel = library.material('paintedMetal', 0x8d979b, 0.6)
+  for (const x of [-0.8, 0.8]) addMesh(object, new CylinderGeometry(0.018, 0.018, 0.5, 8), steel, [x, 0.54, 0])
+  mergeStatic(object)
   object.add(target)
   return { object: markDynamic(object), target, setCorrupted }
 }
 
-/** 橋の欄干に付いた河川情報の表示板。正面は +Z、原点は中央。ANM-49 では水位が「天井」になる。 */
-export function createRiverBoard(library: SurfaceLibrary): PropModel {
+export interface RiverBoard extends PropModel {
+  /** ANM-51: 板ごと、上下を逆さにする */
+  setFlipped(flipped: boolean): void
+}
+
+/** 橋の欄干に付いた、水位の電光掲示板。正面は +Z、原点は中央。ANM-49 では「水位 100m」になり、ANM-51 では上下が逆さになる。 */
+export function createRiverBoard(library: SurfaceLibrary): RiverBoard {
   const object = new Group()
   const target = new Group()
-  const [width, height] = [1.7, 1.5]
+  const [width, height] = [2.16, 0.6]
   const paint = (level: string): MeshStandardNodeMaterial => {
-    const picture = createPicture(544, 480, 27, (ctx, w, h) => {
-      ctx.fillStyle = '#05070a'
-      ctx.fillRect(0, 0, w, h)
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-      // 白い字は滲んで潰れるため、緑の字より暗く、細くする
-      ctx.fillStyle = '#8b979e'
-      ctx.font = `800 176px ${JP_FONT}`
-      ctx.fillText('水位', w / 2, h * 0.27)
-      ctx.fillStyle = '#233038'
-      ctx.fillRect(28, h * 0.505, w - 56, 6)
-      ctx.fillStyle = '#4fc479'
-      ctx.font = `900 204px ${JP_FONT}`
-      ctx.fillText(level, w / 2, h * 0.75)
-    })
-    const screen = glow(0xffffff, 1.05, picture)
+    const screen = glow(0xffffff, 1.5, createPicture(864, 240, 27, (ctx, w, h) => {
+      paintLed(ctx, w, h, 8, (sketch, columns, rows) => {
+        sketch.font = `900 21px ${JP_FONT}`
+        sketch.fillStyle = '#3fbf74'
+        sketch.textAlign = 'left'
+        sketch.fillText('水位', 3, rows / 2 + 1)
+        sketch.font = `900 25px ${JP_FONT}`
+        sketch.fillStyle = '#e88a24'
+        sketch.textAlign = 'right'
+        sketch.fillText(level, columns - 3, rows / 2 + 1, 52)
+      })
+    }))
     screen.color.set(0x101010)
     screen.roughness = 1
     return screen
   }
   const casing = library.material('paintedMetal', 0x2b3230, 0.5)
   addMesh(target, roundedBox([width + 0.14, height + 0.14, 0.14], 0.03), casing, [0, 0, -0.08])
-  for (const s of [-1, 1]) addMesh(target, worldBox(0.05, height + 0.1, 0.05), casing, [s * (width / 2 + 0.045), 0, 0.01])
-  // 雨除けの庇と、欄干へ留める金具
-  addMesh(object, worldBox(width + 0.2, 0.03, 0.26), casing, [0, height / 2 + 0.075, 0.03], [0.12, 0, 0])
-  for (const x of [-0.55, 0.55]) addMesh(object, worldBox(0.07, height + 0.3, 0.05), library.material('paintedMetal', 0x8d979b, 0.6), [x, -0.1, -0.18])
-  const setCorrupted = addSwappable(target, new PlaneGeometry(width, height), [paint('平常'), paint('天井')])
+  // 雨除けの庇。板が逆さになると、これも下に来る
+  addMesh(target, worldBox(width + 0.2, 0.03, 0.24), casing, [0, height / 2 + 0.075, 0.03], [0.12, 0, 0])
+  for (const x of [-0.75, 0.75]) addMesh(object, worldBox(0.07, height + 0.34, 0.05), library.material('paintedMetal', 0x8d979b, 0.6), [x, -0.1, -0.18])
+  const setCorrupted = addSwappable(target, new PlaneGeometry(width, height), [paint('0m'), paint('100m')])
   mergeStatic(target)
   mergeStatic(object)
   object.add(target)
-  return { object: markDynamic(object), target, setCorrupted }
+  return {
+    object: markDynamic(object),
+    target,
+    setCorrupted,
+    setFlipped(flipped) {
+      target.rotation.z = flipped ? Math.PI : 0
+    },
+  }
 }
 
 /** ANM-50: 川の中から、胸の高さまで静かに立ち上がる濡れた人の列。原点は水面。 */
@@ -1605,28 +1582,8 @@ function createPlainShade(): ShadeModel {
   }
 }
 
-/** ANM-51 の映像と結末で共有する、逆さの影。light は、目の前に映すときに顔を照らす灯。 */
+/** ANM-71 の結末で、髪の奥から現れる、逆さの影。light は、目の前に映すときに顔を照らす灯。 */
 export const createShade = (light?: PointLight): ShadeModel => createLoadedShade(light) ?? createPlainShade()
-
-/** ANM-51: 橋の裏に足をつけ、逆さに立つ黒い影。髪だけが水面へ垂れる。原点は足の裏。 */
-export function createHangingShade(): ApproachingModel {
-  const object = markDynamic(new Group())
-  const target = new Group()
-  const shade = createShade()
-  shade.object.scale.setScalar(1.07)
-  target.add(shade.object)
-  object.add(target)
-  return {
-    object,
-    target,
-    update(seconds) {
-      object.visible = seconds !== null
-      if (seconds === null) return
-      target.position.y = 2 * (1 - smooth(0, ANOMALY_TIMING.hangSeconds, seconds))
-      shade.hang(seconds)
-    },
-  }
-}
 
 // ---- 異変の起きない、現場を埋める小物 ----
 

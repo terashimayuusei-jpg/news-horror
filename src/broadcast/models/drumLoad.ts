@@ -33,7 +33,7 @@ const CLOTHS = [
   { tone: 0xaeada4, r: 0.072 },
 ] as const
 /** 水に浸かって、血の気の抜けた肌 */
-const SODDEN: Dye = { tint: 0xb4c0b8, gain: 2 }
+export const SODDEN: Dye = { tint: 0xb4c0b8, gain: 2 }
 /** 頭の中心の、首の切れ目からの高さ */
 const HEAD_CENTER = 0.21
 
@@ -66,7 +66,7 @@ function createWad(r: number, seed: number): SphereGeometry {
 }
 
 /** 頭に貼り付いて、肩の下まで垂れる濡れた髪。顔の片側にも、何本か掛かる。 */
-function createWetHair(): Mesh {
+export function createWetHair(): Mesh {
   const relief = createRelief(837)
   const strands = Array.from({ length: 74 }, (_, i) => {
     const a = i * 2.39996

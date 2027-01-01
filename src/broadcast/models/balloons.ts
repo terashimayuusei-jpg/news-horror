@@ -1,6 +1,6 @@
 import { type BufferGeometry, ConeGeometry, CylinderGeometry, Group, MeshStandardNodeMaterial, NoColorSpace, SphereGeometry, type Texture } from 'three/webgpu'
 import { castFigure, type RaisedHand } from './castShadow.ts'
-import { float, materialEmissive, mix, normalView, positionLocal, smoothstep, texture, uniform, vec2 } from 'three/tsl'
+import { float, materialEmissive, mix, normalView, positionLocal, smoothstep, texture, uniform, uv, vec2 } from 'three/tsl'
 import { pipe, roundedBox, turned } from '../../scene/shapes.ts'
 import { addMesh, glow, markDynamic, mergeStatic, sampleRings, smooth, type SurfaceLibrary, type Vec3, worldBox } from '../kit.ts'
 import { createPicture, createRandom, type Ctx } from '../textures.ts'
@@ -77,37 +77,128 @@ function paintCloth(ctx: Ctx, w: number, h: number, tones: readonly string[], ba
 /** 口の弧の半径と、正面から端までの角度（ラジアン） */
 const SMILE = { radius: 178, half: Math.PI * 0.34 } as const
 
-/** 顔。corrupted でも、目も頬も笑い方も同じ。口の線だけがわずかに開き、本物の人の歯がのぞく（ANM-53） */
-function paintFace(ctx: Ctx, w: number, h: number, corrupted: boolean): void {
+/** 開ききった口の、上の線から下までの深さ */
+const GAPE = 132
+/** 目の位置（X・Y）と、縦横の半径 */
+const EYE = { x: 122, y: -96, rx: 36, ry: 62 } as const
+
+/** 絵の上の点を、顔の中の位置へ移す。布は横に約46m、縦に約21m（輪郭に沿った長さ）あるので、絵の縦横を実寸に合わせる */
+const facePlane = (w: number, h: number) => ({ x: w / 2, y: h * 0.41, sx: w / 2048, sy: (h / 1024) * 1.08 })
+
+/** 顔。opened は、目と口が開ききった姿。開いた所のほかは、どちらも同じ（ANM-53） */
+function paintFace(ctx: Ctx, w: number, h: number, opened: boolean): void {
   ctx.save()
-  ctx.translate(w / 2, h * 0.41)
-  // 布は横に約46m、縦に約21m（輪郭に沿った長さ）あるので、絵の縦横を実寸に合わせる
-  ctx.scale(w / 2048, (h / 1024) * 1.08)
+  const { x, y, sx, sy } = facePlane(w, h)
+  ctx.translate(x, y)
+  ctx.scale(sx, sy)
   const ink = '#120904'
-  ctx.fillStyle = ink
-  const oval = (x: number, y: number, rx: number, ry: number): void => {
+  const oval = (cx: number, cy: number, rx: number, ry: number): void => {
     ctx.beginPath()
-    ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2)
+    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2)
     ctx.fill()
   }
-  for (const s of [-1, 1]) oval(s * 122, -96, 36, 62)
+  for (const s of [-1, 1]) {
+    ctx.fillStyle = ink
+    oval(s * EYE.x, EYE.y, EYE.rx, EYE.ry)
+    if (opened) paintEyeball(ctx, s)
+  }
   ctx.fillStyle = 'rgba(214, 92, 40, 0.55)'
   for (const s of [-1, 1]) oval(s * 238, 44, 52, 36)
-  if (corrupted) paintTeeth(ctx)
+  if (opened) paintTeeth(ctx)
   ctx.strokeStyle = ink
   ctx.lineCap = 'round'
-  ctx.lineWidth = corrupted ? 20 : 34
+  ctx.lineWidth = 34
   ctx.beginPath()
   ctx.arc(0, 0, SMILE.radius, Math.PI / 2 - SMILE.half, Math.PI / 2 + SMILE.half)
   ctx.stroke()
   ctx.restore()
 }
 
-/** 笑った口の隙間に並ぶ、人の上の歯。歯ぐきの影から生え、中央の2本がいちばん大きく、奥へ行くほど狭く暗い。 */
+/** 縦に長い目の形に収まった、人の眼球。瞳は、下の会場を見下ろす */
+function paintEyeball(ctx: Ctx, side: number): void {
+  const random = createRandom(531 + side)
+  const { x, y, rx, ry } = EYE
+  ctx.save()
+  ctx.beginPath()
+  ctx.ellipse(side * x, y, rx - 4, ry - 4, 0, 0, Math.PI * 2)
+  ctx.clip()
+  ctx.translate(side * x, y)
+  const white = ctx.createRadialGradient(0, 4, 8, 0, 4, ry)
+  white.addColorStop(0, '#c4b9a2')
+  white.addColorStop(0.55, '#a8977f')
+  white.addColorStop(1, '#4a2c20')
+  ctx.fillStyle = white
+  ctx.fillRect(-rx, -ry, rx * 2, ry * 2)
+  // 縁から瞳へ伸びる血管
+  ctx.strokeStyle = 'rgba(138, 32, 24, 0.5)'
+  for (let i = 0; i < 26; i++) {
+    const a = random() * Math.PI * 2
+    ctx.lineWidth = 0.7 + random() * 1.3
+    ctx.beginPath()
+    let [px, py] = [Math.cos(a) * rx, Math.sin(a) * ry]
+    ctx.moveTo(px, py)
+    for (let k = 0; k < 4; k++) {
+      px = px * 0.84 + (random() - 0.5) * 9
+      py = py * 0.84 + (random() - 0.5) * 9
+      ctx.lineTo(px, py)
+    }
+    ctx.stroke()
+  }
+  const iris = ctx.createRadialGradient(0, 10, 9, 0, 10, 25)
+  iris.addColorStop(0, '#6a4a26')
+  iris.addColorStop(0.7, '#3c2612')
+  iris.addColorStop(1, '#140b06')
+  ctx.fillStyle = iris
+  ctx.beginPath()
+  ctx.arc(0, 10, 25, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = '#050302'
+  ctx.beginPath()
+  ctx.arc(0, 10, 11, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = 'rgba(236, 232, 220, 0.85)'
+  ctx.beginPath()
+  ctx.ellipse(-8, 0, 4.5, 6, 0.3, 0, Math.PI * 2)
+  ctx.fill()
+  // 上の縁が落とす影
+  const lid = ctx.createLinearGradient(0, -ry, 0, -ry * 0.3)
+  lid.addColorStop(0, 'rgba(10, 4, 2, 0.95)')
+  lid.addColorStop(1, 'rgba(10, 4, 2, 0)')
+  ctx.fillStyle = lid
+  ctx.fillRect(-rx, -ry, rx * 2, ry)
+  ctx.restore()
+}
+
+/** 目と口の中の、開いていく順番の絵。暗い所ほど先に開き、白い所は開かない。 */
+function createOpeningPicture(): Texture {
+  const picture = createPicture(1024, 512, 354, (ctx, w, h) => {
+    const image = ctx.createImageData(w, h)
+    const { x: cx, y: cy, sx, sy } = facePlane(w, h)
+    const reach = SMILE.radius * SMILE.half
+    for (let j = 0; j < h; j++) {
+      for (let i = 0; i < w; i++) {
+        const [x, y] = [(i + 0.5 - cx) / sx, (j + 0.5 - cy) / sy]
+        let order = 1
+        const [u, v] = [(Math.abs(x) - EYE.x) / EYE.rx, (y - EYE.y) / EYE.ry]
+        if (Math.abs(u) < 1) order = Math.min(1, Math.abs(v) / Math.sqrt(1 - u * u))
+        const along = Math.atan2(x, y) * SMILE.radius
+        const deep = Math.hypot(x, y) - SMILE.radius
+        // 上の唇の線に隠れる所までは、初めから開いていることにする
+        if (Math.abs(along) < reach && deep > -14) order = Math.min(1, Math.max(deep, 0) / (GAPE * Math.sqrt(1 - (along / reach) ** 2)))
+        image.data.set([order * 255, order * 255, order * 255, 255], (j * w + i) * 4)
+      }
+    }
+    ctx.putImageData(image, 0, 0)
+  })
+  picture.colorSpace = NoColorSpace
+  return picture
+}
+
+/** 開いた口の中に並ぶ、人の上の歯。歯ぐきの影から生え、中央の2本がいちばん大きく、奥へ行くほど狭く暗い。下には舌が見える。 */
 function paintTeeth(ctx: Ctx): void {
   const random = createRandom(53)
   const { radius, half } = SMILE
-  const gap = 58
+  const gap = GAPE
   // 弧に沿った位置（s は正面から測った長さ、d は弧から下への深さ）を、口の中の点へ移す
   const at = (s: number, d: number): [number, number] => {
     const a = s / radius
@@ -124,9 +215,22 @@ function paintTeeth(ctx: Ctx): void {
     ctx.lineTo(...at(s, open(s)))
   }
   ctx.closePath()
-  ctx.fillStyle = '#1a0806'
+  ctx.fillStyle = '#120403'
   ctx.fill()
   ctx.clip()
+  // 喉の暗がりの手前に、濡れた舌と、下の唇の裏
+  const tongue = ctx.createRadialGradient(0, radius + gap * 1.02, 10, 0, radius + gap * 1.02, 120)
+  tongue.addColorStop(0, '#7c302a')
+  tongue.addColorStop(0.55, '#4a1814')
+  tongue.addColorStop(1, 'rgba(18, 4, 3, 0)')
+  ctx.fillStyle = tongue
+  ctx.fillRect(-reach, radius, reach * 2, gap * 1.4)
+  ctx.strokeStyle = 'rgba(30, 6, 4, 0.8)'
+  ctx.lineWidth = 4
+  ctx.beginPath()
+  ctx.moveTo(0, radius + gap * 0.62)
+  ctx.lineTo(0, radius + gap)
+  ctx.stroke()
   // 中央の門歯から奥歯まで。幅と長さは、人の歯の比
   const widths = [38, 30, 33, 29, 28, 30, 28]
   const lengths = [41, 35, 40, 34, 32, 29, 26]
@@ -197,6 +301,8 @@ export interface HotAirBalloon {
   object: Group
   target: Group
   setCorrupted(corrupted: boolean): void
+  /** ANM-53: 異変の顔の、目と口の開き（0〜1）。決めなければ、開ききった姿 */
+  setOpening(level: number): void
   /** バーナーの炎の強さ（0〜1）。袋も、内側から照らされる */
   setFlame(level: number): void
   /** ANM-100: 炎で布に透ける、中の人影の数（端数は、現れかけの濃さ）。haunted で作った気球だけ */
@@ -268,6 +374,21 @@ export function createHotAirBalloon(library: SurfaceLibrary, { tones, band, smil
     }))
   const shape = createEnvelope(detail)
   const skins = smile ? [paint(false), paint(true)] : [paint(false)]
+  const opening = uniform(1)
+  if (smile) {
+    // 閉じた顔の上に、開いた所だけを重ねる。縁には、暗い線が残る
+    const [calm, opened] = skins
+    const order = texture(createOpeningPicture(), uv()).r
+    const edge = opening.mul(0.97)
+    const shown = smoothstep(edge.add(0.015), edge.sub(0.015), order)
+    const rim = smoothstep(edge.sub(0.16), edge.sub(0.03), order)
+    const [closed, open] = [calm, opened].map(({ map }) => texture(map as Texture, uv()).rgb)
+    const face = mix(closed, open.mul(rim.mul(0.85).oneMinus()), shown)
+    opened.emissiveMap = null
+    opened.map = null
+    opened.colorNode = face.mul(0.25)
+    opened.emissiveNode = materialEmissive.mul(face).mul(mix(0.26, 1.02, smoothstep(0.04, 0.95, normalView.z)))
+  }
   // 中の人影は、布を透かした光を遮る。立つ所は、袋の太くなる手前の高さ
   const [crowd, burning] = [uniform(0), uniform(0)]
   if (haunted) {
@@ -334,6 +455,9 @@ export function createHotAirBalloon(library: SurfaceLibrary, { tones, band, smil
     setCorrupted(corrupted) {
       envelopes[0].visible = !(corrupted && smile)
       if (smile) envelopes[1].visible = corrupted
+    },
+    setOpening(level) {
+      opening.value = level
     },
     setFlame(level) {
       for (const [i, flame] of flames.entries()) flame.scale.set(0.5 + level * 0.6, Math.max(level, 0.02) * (1 + 0.12 * Math.sin(level * 60 + i)), 0.5 + level * 0.6)

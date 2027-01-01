@@ -15,7 +15,6 @@ import {
   type SpotLight,
   type Scene,
   type Texture,
-  type WebGPURenderer,
 } from 'three/webgpu'
 import { QUALITY } from '../broadcast/broadcastConfig.ts'
 import { addSky, baseScene, place } from '../broadcast/fieldKit.ts'
@@ -42,7 +41,6 @@ import { createSkyline } from './townSkyline.ts'
 import { CALM, createTownDress, type TownMood } from './townMood.ts'
 import { type Pane, STILL, type TraceCue, type TraceHost, type TraceStop, type Unrest } from './traceKit.ts'
 import { createWayAmbush } from './wayAmbush.ts'
-import { createOwnBack } from './ownBack.ts'
 import { createWayTraces, type WayTraces } from './wayTraces.ts'
 import { createPoolPicture, createStreetWorks, LAMP_HEIGHT, type Pole } from './townStreet.ts'
 
@@ -129,8 +127,6 @@ export interface WayHome {
   buildTraces(traces: Traces, ambush: AmbushId | null): Promise<readonly TraceStop[]>
   /** そこには、跡の人が立っているか */
   blocks: WayTraces['blocks']
-  /** 道端のテレビに映る、自分の後ろ姿を写す。映るときだけ働く */
-  shoot(renderer: WebGPURenderer): void
   /** 自室のドアの前に着いたか */
   isHome(walker: Pick<Walker, 'x' | 'z'>): boolean
   footing(walker: Pick<Walker, 'x' | 'z'>): Footing
@@ -561,9 +557,8 @@ export function createWayHome(library: SurfaceLibrary, environment: Texture, soa
   ]
   const mood: TownMood = { ...CALM }
   const dress = createTownDress(scene, [land, ...Object.values(town)], skyline.object, sky, ambient, apartment.setScreenLight)
-  const mine = createOwnBack(library, scene)
   const unrest: Unrest = { ...STILL }
-  const host: TraceHost = { library, scene, town, monitor: mine.monitor, machine, unrest, post, nobori, mirror, mood, tour: stops, soaked: soakedKit, humanPhoto, ...built }
+  const host: TraceHost = { library, scene, town, machine, unrest, post, nobori, mirror, mood, tour: stops, soaked: soakedKit, humanPhoto, ...built }
   const traced = createWayTraces(host)
   const lurking = createWayAmbush(host, camera)
   /** 真昼の太陽。街灯の灯の1つを、遠くへ移して使う */
@@ -599,7 +594,6 @@ export function createWayHome(library: SurfaceLibrary, environment: Texture, soa
       return [...traced.build(traces), ...(await lurking.build(ambush))]
     },
     blocks: traced.blocks,
-    shoot: (renderer) => mine.shoot(renderer, bag),
     update(time, deltaSeconds, walker, turning, { traces, ambush, struck }) {
       const { distance, pace } = walker
       // 着いたら、ドアの正面へ寄る
@@ -637,7 +631,6 @@ export function createWayHome(library: SurfaceLibrary, environment: Texture, soa
       const stage = ambush && ambush in traces ? Math.min(traces[ambush as keyof Traces] ?? 1, 2) : 1
       const caught = lurking.walk(ambush, view, stage, struck !== null, restarted) && ambush ? AMBUSH_ENDINGS[ambush] : null
       if (restarted) dress.wear(mood)
-      mine.follow(walker, level)
       if (laid.moved) for (const { light } of slots) light.shadow.needsUpdate = true
       if (mood.noon) daylight(slots[0].light, x, z)
       else if (slots[0].light.decay === 0) {
@@ -706,7 +699,6 @@ export function createWayHome(library: SurfaceLibrary, environment: Texture, soa
       camera.updateProjectionMatrix()
     },
     dispose() {
-      mine.dispose()
       disposeSceneResources(scene)
     },
   }

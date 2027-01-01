@@ -1,7 +1,7 @@
 import { Group, type Object3D } from 'three/webgpu'
 import { TIMELINE } from '../anomaly/escalation.ts'
 import { clamp01, markDynamic, mergeStatic, smooth, type Vec3 } from '../broadcast/kit.ts'
-import { type BelongingId, createBelongings } from './furniture.ts'
+import { type BelongingId, createBelongings, FRESH_MEAL } from './furniture.ts'
 import type { RoomSurfaces } from './roomSurfaces.ts'
 
 /** 物が飛び散る道筋。位置は m、向きはラジアン */
@@ -76,8 +76,8 @@ function placeThrown(object: Object3D, home: Vec3, { hover, tilt, via, rest, pos
 }
 
 /** 机の周りの物。普段は1つにまとめて描き、ポルターガイスト（ANM-65）の後だけ、1つずつ動かす物に差し替える。 */
-/** served は、弁当がもう机の上にあるか */
-export function createScattering(surfaces: RoomSurfaces): { object: Group; update(wreck: number | null, served: boolean): void } {
+/** served は、弁当がもう机の上にあるか。fresh は、まだ食べ始めていないか */
+export function createScattering(surfaces: RoomSurfaces): { object: Group; update(wreck: number | null, served: boolean, fresh: boolean): void } {
   const object = markDynamic(new Group())
   const tidy = new Group()
   // 弁当は、帰ってきて置くまで机にない
@@ -85,6 +85,7 @@ export function createScattering(surfaces: RoomSurfaces): { object: Group; updat
   tidy.add(...Object.values(others))
   mergeStatic(tidy)
   tidy.add(bento)
+  const freshMeal = bento.getObjectByName(FRESH_MEAL)
   const thrown = new Group()
   thrown.visible = false
   const items = Object.entries(createBelongings(surfaces)).map(([id, item], order) => {
@@ -92,6 +93,7 @@ export function createScattering(surfaces: RoomSurfaces): { object: Group; updat
     return { item, home: [x, y, z] as const, path: THROWS[id as BelongingId], order }
   })
   thrown.add(...items.map(({ item }) => item))
+  thrown.getObjectByName(FRESH_MEAL)?.removeFromParent()
   // TV の前を飛んでも、クリックを遮らない
   thrown.traverse((part) => {
     part.raycast = () => {}
@@ -100,9 +102,10 @@ export function createScattering(surfaces: RoomSurfaces): { object: Group; updat
   object.add(tidy, thrown)
   return {
     object,
-    update(wreck, served) {
+    update(wreck, served, fresh) {
       tidy.visible = wreck === null
       bento.visible = served
+      if (freshMeal) freshMeal.visible = fresh
       thrown.visible = wreck !== null
       if (wreck !== null) for (const { item, home, path, order } of items) placeThrown(item, home, path, order, wreck)
     },

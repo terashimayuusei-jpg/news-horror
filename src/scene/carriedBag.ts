@@ -45,7 +45,7 @@ export function createCarriedBag(): CarriedBag {
   // 口から見える、弁当の蓋とおかず
   const matte = brush(0.7)
   matte(meal, roundedBox([0.215, 0.05, 0.15], 0.012), 0x121314, [0, 0.085, 0])
-  addMesh(meal, new PlaneGeometry(0.2, 0.136).rotateX(-Math.PI / 2), new MeshStandardMaterial({ map: createBentoPicture(true), roughness: 0.25 }), [0, 0.112, 0])
+  addMesh(meal, new PlaneGeometry(0.2, 0.136).rotateX(-Math.PI / 2), new MeshStandardMaterial({ map: createBentoPicture('sealed'), roughness: 0.25 }), [0, 0.112, 0])
 
   // 手袋の手と、コートの袖。指は持ち手を握り込み、袖は体のほうへ伸びる
   const wool = (_x: number, y: number): Color => new Color(0x3b3f49).multiplyScalar(0.86 + 0.28 * Math.abs(Math.sin(y * 520)))

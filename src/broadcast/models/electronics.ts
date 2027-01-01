@@ -2,7 +2,7 @@ import { CylinderGeometry, Group, type Material, MeshStandardNodeMaterial, Plane
 import { roundedBox } from '../../scene/shapes.ts'
 import { addMesh, glow, markDynamic, type SurfaceLibrary, type Vec3, worldBox } from '../kit.ts'
 import { createPicture, type Ctx } from '../textures.ts'
-import { brush, createRoomPicture, type PropModel } from './props.ts'
+import { brush, type PropModel } from './props.ts'
 
 const JP_FONT = '"Noto Sans JP", "BIZ UDPGothic", "Yu Gothic", sans-serif'
 
@@ -58,9 +58,7 @@ function createDemoPicture(kind: number): Texture {
 }
 
 /** 画面に、普段の絵か、テレビを観ている誰かの部屋（ANM-43）を映す。 */
-function createScreens(parent: Group, target: Group): { add(size: readonly [number, number], at: Vec3, normal: Material): void; setCorrupted(corrupted: boolean): void } {
-  const room = glow(0xffffff, 1.15, createRoomPicture())
-  room.color.set(0x181818)
+function createScreens(parent: Group, target: Group, room: Material): { add(size: readonly [number, number], at: Vec3, normal: Material): void; setCorrupted(corrupted: boolean): void } {
   const pairs: { set(corrupted: boolean): void }[] = []
   parent.add(target)
   return {
@@ -80,10 +78,10 @@ function createScreens(parent: Group, target: Group): { add(size: readonly [numb
 }
 
 /** 家電量販店の、テレビの並んだ売り場。正面は +Z、原点は壁ぎわの床。幅は約6m */
-export function createTvCorner(library: SurfaceLibrary): PropModel {
+export function createTvCorner(library: SurfaceLibrary, room: Material): PropModel {
   const object = new Group()
   const target = new Group()
-  const screens = createScreens(object, target)
+  const screens = createScreens(object, target, room)
   const [matte, gloss, steel] = [brush(0.8), brush(0.3), brush(0.35, 0.6)]
   addMesh(object, worldBox(7, 3.2, 0.1, 2.4), library.material('interior', 0x9c9ea4), [0, 1.6, -0.05])
   matte(object, worldBox(7, 0.36, 0.06), 0x8c1a1c, [0, 2.86, 0.04])
@@ -141,10 +139,10 @@ export function createTvCorner(library: SurfaceLibrary): PropModel {
 }
 
 /** 調査会社の壁の画面。普段は調査のグラフを映す。正面は +Z、原点は画面の中央 */
-export function createSurveyScreen(library: SurfaceLibrary): PropModel {
+export function createSurveyScreen(library: SurfaceLibrary, room: Material): PropModel {
   const object = new Group()
   const target = new Group()
-  const screens = createScreens(object, target)
+  const screens = createScreens(object, target, room)
   const chart = createPicture(1024, 576, 386, (ctx, w, h) => {
     ctx.fillStyle = '#0e1a30'
     ctx.fillRect(0, 0, w, h)

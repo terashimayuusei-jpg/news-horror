@@ -429,7 +429,8 @@ export function createCanLabel(): Texture {
 
 /** 食べかけの弁当を、真上から見た絵。 */
 /** full は、まだ手を付けていない弁当を、街灯の映り込む透明な蓋ごしに見た絵にする */
-export function createBentoPicture(full = false): Texture {
+export function createBentoPicture(state: 'sealed' | 'fresh' | 'eaten'): Texture {
+  const full = state !== 'eaten'
   return createPicture(512, 358, 68, (ctx, w, h, random) => {
     fill(ctx, w, '#17120f')
     const dot = (x: number, y: number, rx: number, ry: number, style: string, turn = 0): void => {
@@ -438,14 +439,14 @@ export function createBentoPicture(full = false): Texture {
       ctx.ellipse(x, y, rx, ry, turn, 0, Math.PI * 2)
       ctx.fill()
     }
-    // ご飯。左上から食べ進めてある
+    // ご飯。eaten は、左上から半分ほど食べてある
     ctx.save()
     ctx.beginPath()
     ctx.roundRect(22, 22, 250, h - 44, 18)
     ctx.clip()
     for (let i = 0; i < 3600; i++) {
       const [x, y] = [22 + random() * 250, 22 + random() * (h - 44)]
-      const eaten = Math.hypot((x - 30) / 130, (y - 30) / 118) < 0.86 + random() * 0.2
+      const eaten = Math.hypot((x - 30) / 182, (y - 30) / 168) < 0.86 + random() * 0.2
       if (eaten && !full) continue
       const v = 188 + random() * 52
       dot(x, y, 5.4, 2.5, `rgb(${v}, ${v * 0.985}, ${v * 0.93})`, random() * 3)
@@ -458,6 +459,11 @@ export function createBentoPicture(full = false): Texture {
     ctx.fillRect(280, 14, 8, h - 28)
     // 唐揚げ
     for (const [x, y, r] of [[340, 78, 38], [424, 96, 42], [368, 142, 32]] as const) {
+      // 1つは食べ終えて、衣のかけらだけが残る
+      if (!full && x === 340) {
+        for (let i = 0; i < 16; i++) dot(x + (random() - 0.5) * 60, y + (random() - 0.5) * 44, 1.5 + random() * 2.5, 1 + random() * 2, '#8a5426', random() * 3)
+        continue
+      }
       for (let i = 0; i < 90; i++) {
         const [angle, radius] = [random() * Math.PI * 2, Math.sqrt(random()) * r]
         const v = 0.55 + random() * 0.6
@@ -465,11 +471,11 @@ export function createBentoPicture(full = false): Texture {
       }
     }
     // ポテトサラダと、レタス・漬物
-    for (let i = 0; i < 150; i++) dot(334 + (random() - 0.5) * 74, 258 + (random() - 0.5) * 74, 6 + random() * 6, 5 + random() * 4, `rgb(${198 + random() * 30}, ${186 + random() * 24}, ${132 + random() * 30})`)
+    for (let i = 0; i < (full ? 150 : 84); i++) dot((full ? 334 : 346) + (random() - 0.5) * (full ? 74 : 46), 258 + (random() - 0.5) * 74, 6 + random() * 6, 5 + random() * 4, `rgb(${198 + random() * 30}, ${186 + random() * 24}, ${132 + random() * 30})`)
     for (let i = 0; i < 9; i++) dot(334 + (random() - 0.5) * 60, 258 + (random() - 0.5) * 60, 5, 3, random() < 0.5 ? '#b5562c' : '#5d8a3a', random() * 3)
     for (let i = 0; i < 60; i++) dot(442 + (random() - 0.5) * 66, 190 + (random() - 0.5) * 36, 12, 5, `rgb(${50 + random() * 40}, ${88 + random() * 44}, 34)`, random() * 3)
     for (let i = 0; i < 26; i++) dot(440 + (random() - 0.5) * 60, 278 + (random() - 0.5) * 54, 14, 6, `rgb(${196 + random() * 30}, ${158 + random() * 20}, 34)`, random() * 3)
-    if (!full) return
+    if (state !== 'sealed') return
     const sheen = ctx.createLinearGradient(0, 0, w, h)
     sheen.addColorStop(0.3, 'rgba(210, 220, 230, 0)')
     sheen.addColorStop(0.42, 'rgba(210, 220, 230, 0.32)')

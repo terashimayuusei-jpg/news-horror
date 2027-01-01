@@ -168,18 +168,23 @@ export const ANOMALY_TIMING = {
   /** ANM-42: 看板を抜け出した作業員の足跡が、付き始める時刻と、1歩ごとの間隔 */
   bootsFrom: 2.2,
   bootSeconds: 1.05,
-  /** ANM-01: ゾンビが、道の奥から歩み寄ってくる時間 */
-  zombieApproachSeconds: 52,
+  /** ANM-01: 怪物が灯荘の廊下を歩く速さ（m/秒）と、次の1体が来るまでの秒数 */
+  zombiePace: 1.35,
+  zombieEvery: 10,
   anchorDelay: 2,
   anchorSeconds: 9,
   /** 首が伸びる長さ（m） */
   anchorNeckStretch: 0.17,
+  /** その後も伸び続ける速さ（m/秒）と、伸びきる長さ（m） */
+  anchorGrow: 0.0042,
+  anchorGrowMax: 0.2,
   /** ANM-02: 閃光が走る時刻と、キノコ雲が立ち上るまで */
   blastDelay: 2.2,
   blastFlashSeconds: 1.6,
   cloudSeconds: 32,
-  /** ANM-03: 地表へ達する時刻。放送中には落ちきらず、近づき続ける */
-  meteorSeconds: 72,
+  /** ANM-03: 1つの隕石が空を横切る秒数と、次の1つまでの間 */
+  meteorFall: 2.1,
+  meteorPeriod: 9,
   /** ANM-04: レンズの隅に手形が滲む時刻と、滴が垂れきるまで */
   handprintAt: 0,
   handprintDripSeconds: 20,
@@ -195,8 +200,8 @@ export const ANOMALY_TIMING = {
   jizoBreath: 3.4,
   /** ANM-05: 自室の窓へ寄りきるまで */
   ownRoomZoomSeconds: 18,
-  /** ANM-06: 赤い水が、上がりきるまでの秒数 */
-  riverSeconds: 34,
+  /** ANM-06: 水が赤くなり、上がりきるまでの秒数。見ている間は変わったと気づかない遅さにする */
+  riverSeconds: 66,
   /** ANM-07: 群衆が止まる時刻と、1人が振り向く時間 */
   crowdFreeze: 3.2,
   crowdTurnDelay: 6,
@@ -209,10 +214,12 @@ export const ANOMALY_TIMING = {
   trainSeconds: 11,
   /** ANM-50: 川の中の人が胸まで立ち上がる時間 */
   wadersSeconds: 5,
-  /** ANM-51: 影が橋の裏から降りてくる時間 */
-  hangSeconds: 3,
-  /** ANM-54: 顔になった月が近づき続ける時間 */
-  moonSeconds: 44,
+  /** ANM-53: 気球の目と口が、開ききるまでの秒数 */
+  grinSeconds: 46,
+  /** ANM-54: 月が大きくなり続ける時間 */
+  moonSeconds: 64,
+  /** ANM-74: 空の鳥が、すべて一点に集まりきるまで */
+  flockSeconds: 38,
   /** ANM-10: 人影が壁際に立つ時刻と、真後ろで肩に手を置く時刻。直前に照明が落ちる */
   ghostAppear: 2.4,
   ghostTouch: 5,
@@ -255,9 +262,9 @@ export const EFFECT_LIMIT = 84
  * 書いていない異変は、0秒目からもう異変と分かる。その後の動きは、ANOMALY_TIMING のとおりに進む
  */
 export const HEAD_START: Partial<Record<TvEffect, number>> = {
-  zombie: 9,
+  zombie: 2.3,
   mushroomCloud: 12,
-  meteor: 22,
+  meteor: 0.35,
   handprints: 1.4,
   frozenCrowd: 3.3,
   distortedAnchor: 6,
@@ -269,14 +276,14 @@ export const HEAD_START: Partial<Record<TvEffect, number>> = {
   reverseClock: 2,
   mirrorStranger: 3,
   emptySwing: 5,
-  staringMourner: 2.4,
   burningCrack: 3.2,
   emptySign: 3.4,
   ghostTrain: 4.5,
-  edgeHands: 2.5,
+  edgeHands: 2,
   waders: 4,
-  hangingShade: 3,
-  moonFace: 4,
+  grinningBalloon: 4,
+  redRiver: 12,
+  growingMoon: 4,
   thisRoomRow: 1.6,
   notHumanShare: 1.6,
   zeroForecast: 1.6,
@@ -287,9 +294,9 @@ export const HEAD_START: Partial<Record<TvEffect, number>> = {
   shelfFace: 3.4,
   drainHair: 4,
   mannequin: 1,
-  flockFace: 2.8,
+  flockBall: 4,
   slotArms: 1.8,
-  pulseChart: 2.4,
+  pulseChart: 4.7,
   skyEye: 2,
   fingerSkewers: 3,
   fogWriting: 1.6,

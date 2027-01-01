@@ -639,33 +639,6 @@ export function createPlatform(library: SurfaceLibrary, length: number, sidings 
     for (const s of [-1, 1]) addMesh(platform, worldBox(0.05, 0.07, 0.04), steel, [-1.6, 3.08, k - 2.4 + s * 0.65])
   }
   addMesh(platform, worldBox(0.06, 0.05, length), steel, [-1.6, 3.15, z])
-  // 吊り下げの案内板
-  const guide = createPicture(1024, 276, 65, (ctx, w, h) => {
-    ctx.fillStyle = '#d6d8d3'
-    ctx.fillRect(0, 0, w, h)
-    ctx.fillStyle = '#23508c'
-    ctx.fillRect(0, h * 0.86, w, h * 0.14)
-    ctx.beginPath()
-    ctx.roundRect(36, 34, 250, 170, 20)
-    ctx.fill()
-    ctx.textBaseline = 'middle'
-    ctx.textAlign = 'center'
-    ctx.fillStyle = '#eef0ec'
-    ctx.font = `900 92px ${JP_FONT}`
-    ctx.fillText('3番線', 161, 124, 226)
-    ctx.fillStyle = '#1a2430'
-    ctx.textAlign = 'left'
-    ctx.font = `900 112px ${JP_FONT}`
-    ctx.fillText('霧ヶ浜 方面', 326, 100, 660)
-    ctx.font = `600 40px ${JP_FONT}`
-    ctx.fillText('for Kirigahama', 332, 192)
-  })
-  const lit = glow(0xffffff, 0.2, guide)
-  lit.color.setHex(0x2c2c2c)
-  lit.roughness = 1
-  addMesh(platform, roundedBox([2.1, 0.62, 0.14], 0.02), dark, [-1.9, 2.66, -3.4])
-  addMesh(platform, new PlaneGeometry(2, 0.54), lit, [-1.9, 2.66, -3.325])
-  for (const x of [-2.7, -1.1]) addMesh(platform, new CylinderGeometry(0.018, 0.018, 0.3, 8), steel, [x, 3.05, -3.4])
   return platform
 }
 

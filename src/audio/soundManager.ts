@@ -1,5 +1,5 @@
 import { type HauntId, isYardEvent, type WorldOmen, type YardEvent } from '../anomaly/anomalies.ts'
-import { type Atmosphere, cardAt, cardCount, clawStrokes, crackPeek, type Ending, ESCALATION, eyeballCount, footprintCount, gnawCount, hasOmen, intercomCall, needleDrop, shadowCount, stormGust, TIMELINE, wadersNear, xrayFlash, yardBeat, reflectionTurn } from '../anomaly/escalation.ts'
+import { type Atmosphere, cardAt, cardCount, clawStrokes, crackPeek, type Ending, ESCALATION, eyeballCount, footprintCount, gnawCount, GRIP_BEATS, hasOmen, intercomCall, loopDepth, NECK_BEATS, needleDrop, shadowCount, stormGust, TIMELINE, wadersNear, yardBeat, reflectionTurn } from '../anomaly/escalation.ts'
 import { ANCHOR_MOTION, ANOMALY_TIMING, EFFECT_LIMIT, HEAD_START } from '../broadcast/broadcastConfig.ts'
 import { smooth } from '../broadcast/kit.ts'
 import { clingSeconds } from '../broadcast/models/forestSearch.ts'
@@ -94,7 +94,6 @@ export const SOUND = {
   fingertip: 0.2,
   wetGlass: 0.05,
   /** 壁が透ける唸りと、スピーカーの中の水音 */
-  xrayHum: 0.16,
   drumWater: 0.3,
   /** その後も鳴るインターホンと、カーテンの裏の衣擦れ */
   doorChime: 0.13,
@@ -574,17 +573,59 @@ function playDoorIntruder(graph: Graph): void {
   tone({ from: 90, to: 28, seconds: 0.8, gain: 1, delay: blackout })
 }
 
-function playTvShadow(graph: Graph): void {
+/** 骨が1つずつ外れて鳴り、脈の間が空いていく。終わりは、耳鳴りだけが残る */
+function playLongNeck(graph: Graph): void {
   const { tone, burst } = graph
-  const { lost, rise, reach, blackout } = TIMELINE.tvShadow
-  tone({ type: 'sawtooth', from: 420, to: 32, seconds: 1.6, gain: 0.25, delay: lost, lowpass: 1500 })
-  click(graph, rise + 0.6, 0.8)
-  tone({ type: 'sawtooth', from: 34, to: 49, seconds: blackout - rise, attack: 3, gain: 0.45, delay: rise, lowpass: 240 })
-  for (const pan of [-0.8, 0.8]) {
-    burst({ filter: 'bandpass', from: 1500 + pan * 400, to: 700, q: 6, attack: 2, seconds: blackout - rise - 0.4, gain: 0.5, delay: rise + 0.4, pan })
+  const { cracks, look, seen, faint, blackout } = TIMELINE.longNeck
+  for (const at of NECK_BEATS) heartbeat(graph, 0.5 + 0.35 * smooth(cracks[0], faint, at), at)
+  for (const [i, at] of cracks.entries()) {
+    const pan = i % 2 ? 0.25 : -0.25
+    for (let k = 0; k < 3 + (i % 2); k++) boneClick(graph, { gain: 0.95 - k * 0.15, pitch: 330 + random01(i * 5 + k) * 260, delay: at + k * 0.045, pan })
+    tone({ from: 118, to: 52, attack: 0.002, seconds: 0.16, gain: 0.8, delay: at, pan })
+    // 皮と筋が、引き伸ばされる
+    burst({ filter: 'bandpass', from: 420 + i * 40, to: 980 + i * 60, q: 5, attack: 0.1, seconds: 0.3, gain: 0.5, delay: at + 0.03, pan })
   }
-  tone({ type: 'sawtooth', from: 130, to: 780, seconds: blackout - reach, attack: 1, gain: 0.22, delay: reach, lowpass: 2600 })
-  tone({ from: 80, to: 25, seconds: 1, gain: 1, delay: blackout })
+  burst({ filter: 'bandpass', from: 700, to: 1900, q: 1.4, attack: 0.6, seconds: 0.75, gain: 0.55, delay: look })
+  for (const from of [311, 330, 466]) tone({ type: 'sawtooth', from, to: from * 1.05, attack: 0.02, seconds: 1.3, gain: 0.1, delay: seen - 0.35, lowpass: 2200 })
+  tone({ from: 70, to: 30, attack: 0.002, seconds: 1.2, gain: 1, delay: seen - 0.35 })
+  // 細い管を通る息が、次第に届かなくなる
+  for (let i = 0; i < 5; i++) burst({ filter: 'bandpass', from: 2300 - i * 180, to: 1500 - i * 160, q: 6, attack: 0.3, seconds: 0.62, gain: 0.5 - i * 0.08, delay: seen + 0.3 + i * 0.78 })
+  for (const from of [3150, 3190]) tone({ from, attack: blackout - faint, hold: blackout - faint + 0.3, seconds: blackout - faint + 1.2, gain: 0.07, delay: faint })
+  tone({ from: 46, to: 24, attack: 0.4, seconds: 1.6, gain: 0.9, delay: blackout - 0.5 })
+}
+
+/** 画面へ引き込まれ、1重外へ出るたびに、世界がテレビの音になって痩せていく */
+function playTvLoop(graph: Graph): void {
+  const { tone, burst } = graph
+  const { onset, lean, inside, off, blackout } = TIMELINE.tvLoop
+  /** 映像が切り替わる、砂嵐の一瞬 */
+  const cutIn = (delay: number, gain: number): void => {
+    burst({ filter: 'highpass', from: 1900, attack: 0.001, seconds: 0.16, gain, delay })
+    tone({ type: 'square', from: 124, to: 88, attack: 0.001, seconds: 0.07, gain: gain * 0.5, delay, lowpass: 900 })
+    click(graph, delay, gain * 1.2)
+  }
+  cutIn(onset, 0.6)
+  for (let at = onset + 0.4, beat = 0.95; at < off; at += beat, beat = Math.max(beat * 0.93, 0.5)) heartbeat(graph, 0.5, at)
+  // 走査線の高い唸りと、引き寄せられる風
+  for (const from of [5230, 5262]) tone({ from, attack: inside - lean, hold: off - lean, seconds: off - lean + 0.05, gain: 0.05, delay: lean })
+  burst({ filter: 'bandpass', from: 180, to: 2400, q: 0.8, attack: inside - lean - 0.05, seconds: inside - lean + 0.1, gain: 1, delay: lean })
+  tone({ type: 'sawtooth', from: 41, to: 118, attack: inside - lean, seconds: inside - lean + 0.1, gain: 0.5, delay: lean, lowpass: 420 })
+  tone({ from: 120, to: 26, attack: 0.001, seconds: 1, gain: 1.4, delay: inside })
+  cutIn(inside, 1.3)
+  // 出るたびに、高くなる
+  for (let t = inside, passed = 0; t < off; t += 0.02) {
+    if (loopDepth(t) < passed + 1) continue
+    passed += 1
+    cutIn(t, 0.75 + passed * 0.06)
+    tone({ type: 'triangle', from: 82 * 1.19 ** passed, to: 82 * 1.19 ** (passed + 1), attack: 0.01, seconds: 0.5, gain: 0.45, delay: t })
+  }
+  tone({ type: 'sawtooth', from: 55, to: 440, attack: off - inside - 0.1, seconds: off - inside, gain: 0.3, delay: inside, lowpass: 1900 })
+  // 外の誰かが、電源を切る
+  click(graph, off, 1.6)
+  tone({ from: 5230, to: 160, attack: 0.001, seconds: 0.34, gain: 0.22, delay: off })
+  tone({ from: 74, to: 24, attack: 0.002, seconds: 0.9, gain: 1, delay: off })
+  // 静まった後に、立ち上がる足音が、遠くで1つ
+  hardStep(graph, { gain: 0.3, pitch: 190, delay: blackout + 0.55, pan: 0.2 })
 }
 
 function playErosionEnd(graph: Graph): void {
@@ -1236,18 +1277,11 @@ const RELAY_CUES: Partial<Record<TvEffect, readonly RelayCue[]>> = {
       tone({ bus: 'tv', type: 'sawtooth', from: 190, to: 172, attack: 1, seconds: 7, gain: 0.25, lowpass: 600 })
     }),
   ],
-  // 落ちるほど低く、大きくなる唸り
-  meteor: [
-    {
-      at: startOf('meteor'),
-      play({ tone, burst }) {
-        const seconds = ANOMALY_TIMING.meteorSeconds - startOf('meteor')
-        burst({ bus: 'tv', filter: 'bandpass', from: 700, to: 260, q: 0.6, attack: seconds * 0.96, seconds, gain: 1 })
-        tone({ bus: 'tv', from: 1500, to: 240, attack: seconds * 0.8, seconds, gain: 0.12 })
-        tone({ bus: 'tv', type: 'sawtooth', from: 176, to: 214, attack: seconds * 0.95, seconds, gain: 0.22, lowpass: 500 })
-      },
-    },
-  ],
+  // 落ちる間は、音がしない。光ってからずいぶん遅れて、遠くの轟きだけが届く
+  meteor: every(ANOMALY_TIMING.meteorFall + 2.2, EFFECT_LIMIT, ANOMALY_TIMING.meteorPeriod, ({ tone, burst }) => {
+    burst({ bus: 'tv', filter: 'lowpass', from: 520, to: 150, attack: 0.25, seconds: 4.5, gain: 0.6 })
+    tone({ bus: 'tv', type: 'sawtooth', from: 120, to: 78, attack: 0.3, seconds: 3.4, gain: 0.2, lowpass: 320 })
+  }),
   // 撮影者の足音と息。自室の TV の音まで拾ってハウリングする
   ownRoom: [
     ...every(1, 6, 0.85, ({ tone, burst }, i) => {
@@ -1389,23 +1423,27 @@ function playYard(graph: Graph, event: YardEvent, index: number): void {
       laugh(graph, { gain: gain * 1.1, pitch: 92, delay: 1.5, pan, lowpass: 900 })
       if (first) dread(1.1)
       break
-    case 'flock':
-      for (let i = 0; i < (first ? 26 : 6); i++) burst({ filter: 'bandpass', from: 1500 + random01(index + i) * 1700, q: 1.4, attack: 0.004, seconds: 0.05, gain: gain * 0.4, delay: random01(index + i * 3) * 1.8, pan: 0.2 + random01(i) * 0.7 })
-      for (let i = 0; i < (first ? 5 : 2); i++) {
-        const [at, pitch] = [0.5 + i * 0.42 + random01(index * 3 + i) * 0.2, 610 + random01(index + i * 7) * 170]
-        tone({ type: 'sawtooth', from: pitch, to: pitch * 0.74, attack: 0.02, seconds: 0.24, gain: gain * 0.3, delay: at, pan, lowpass: 2100 })
-        burst({ filter: 'bandpass', from: pitch * 2.4, to: pitch * 1.8, q: 2.4, attack: 0.02, seconds: 0.24, gain: gain * 0.6, delay: at, pan })
+    case 'meatRain': {
+      // 重く湿った物が、道に叩きつけられる。8つ目は、この窓に当たる
+      const slap = index === 8
+      const near = SOUND.yard * (slap ? 3.2 : index < 10 ? 1.5 : 0.8)
+      const at = 0.2 + random01(index * 7) * 0.7
+      tone({ from: 118 - random01(index) * 30, to: 34, attack: 0.001, seconds: 0.24, gain: near * 1.5, pan: at })
+      burst({ filter: 'lowpass', from: 1300, to: 190, attack: 0.001, seconds: 0.17, gain: near * 1.4, pan: at })
+      burst({ filter: 'bandpass', from: 620, to: 1500, q: 3.2, attack: 0.012, seconds: 0.2, gain: near * 0.7, delay: 0.05, pan: at })
+      for (let i = 0; i < 4; i++) burst({ filter: 'bandpass', from: 1700 + random01(index + i) * 1500, q: 5, attack: 0.001, seconds: 0.03, gain: near * 0.3, delay: 0.12 + random01(index * 3 + i) * 0.3, pan: at })
+      if (slap) {
+        // ガラスが鳴り、滑り落ちる音が続く
+        for (const from of [310, 742, 1180]) tone({ from, attack: 0.001, seconds: 0.5, gain: near * 0.25, pan })
+        burst({ filter: 'bandpass', from: 1100, to: 420, q: 6, attack: 0.3, seconds: 2.2, gain: near * 0.35, delay: 0.2, pan })
       }
+      if (first) dread(0)
       break
+    }
     case 'charred':
       // 焼けた事務所で、電話が鳴る。鳴り終わる前に、誰かが取る
       for (const at of first ? [0.4, 1.5, 2.6] : [0, 1.4]) for (const from of [1180, 1420]) for (let k = 0; k < 9; k++) tone({ type: 'triangle', from, attack: 0.003, seconds: 0.05, gain: gain * 0.13, delay: at + k * 0.06, pan, lowpass: 1900 })
       hardStep(graph, { gain: gain * 0.4, pitch: 240, delay: first ? 3.35 : 2.2, pan })
-      break
-    case 'ownRoom':
-      // 自分の部屋と同じスイッチの音がして、同じ部屋がもう1つ点く
-      click(graph, first ? 0.05 : 0, gain * 0.9)
-      dread(0.1)
       break
     case 'misshapen':
       for (let i = 0; i < 12; i++) burst({ filter: 'bandpass', from: 1900 + random01(index + i) * 1500, q: 4, attack: 0.001, seconds: 0.03, gain: gain * 0.5, delay: 0.5 + i * 0.2, pan: 0.3 + random01(i * 3) * 0.6 })
@@ -1680,17 +1718,6 @@ function playHaunt(graph: Graph, haunt: HauntId): void {
     tone({ from: 118, to: 46, attack: 0.001, seconds: 0.5, gain: 1.1, delay: slam, pan: 0.4 })
     burst({ filter: 'lowpass', from: 1800, to: 260, attack: 0.001, seconds: 0.22, gain: 1.1, delay: slam, pan })
     for (const from of [523, 554, 831]) tone({ type: 'sawtooth', from, to: from * 1.05, attack: 0.01, seconds: 0.8, gain: 0.1, delay: slam, lowpass: 2400 })
-  } else if (haunt === 'xrayWall') {
-    const { hum, flashes } = TIMELINE.xrayWall
-    const pan = -0.7
-    tone({ type: 'sawtooth', from: 50, to: 58, attack: 0.5, seconds: flashes[2] - hum + 0.8, gain: 0.4, delay: hum, pan, lowpass: 420 })
-    for (const [i, at] of flashes.entries()) {
-      xrayBuzz(graph, { gain: 0.2 + i * 0.08, pitch: 100, delay: at, pan })
-      if (i > 0) for (let k = 0; k < 4 + i * 2; k++) boneClick(graph, { gain: 0.4 + i * 0.12, pitch: 620 + random01(i * 9 + k) * 420, delay: at - 0.42 + k * 0.055, pan })
-    }
-    const last = flashes[flashes.length - 1]
-    tone({ from: 82, to: 30, attack: 0.002, seconds: 1.1, gain: 1, delay: last })
-    for (const from of [622, 659, 988]) tone({ type: 'sawtooth', from, to: from * 1.05, attack: 0.008, seconds: 0.95, gain: 0.11, delay: last, lowpass: 2400 })
   } else if (haunt === 'speakerDrum') {
     const { gurgle, fill, stop, stare } = TIMELINE.speakerDrum
     const pan = 0.5
@@ -2029,31 +2056,35 @@ function playLastTrain(graph: Graph): void {
   for (let i = 0; i < 9; i++) burst({ filter: 'bandpass', from: 1500 + random01(i * 3) * 2200, q: 5, attack: 0.001, seconds: 0.04, gain: 0.3 * (1 - i / 10), delay: blackout + 0.35 + i * 0.13 + random01(i) * 0.08, pan: random01(i * 7) * 1.6 - 0.8 })
 }
 
-function playCeilingShade(graph: Graph): void {
+/** 地鳴りと、裏返る感覚。家が地面から剥がれた後は、風の音だけになる */
+function playSkyFall(graph: Graph): void {
   const { tone, burst } = graph
-  const { steps, near, flicker, flip, flipped, blackout } = TIMELINE.ceilingShade
-  // 頭の上を、裸足で歩く音。板が軋む
-  // 姿が見えてからは、歩く足に合わせて鳴る（1歩 0.45 秒）
-  const seen = near.slice(0, -1).flatMap((at) => [at, at + 0.45, at + 0.9])
-  for (const [i, delay] of [...steps, ...seen].entries()) {
-    tone({ from: 132, to: 66, attack: 0.003, seconds: 0.18, gain: 0.75, delay, pan: i % 2 ? 0.12 : -0.12 })
-    burst({ filter: 'lowpass', from: 850, to: 260, attack: 0.004, seconds: 0.13, gain: 0.5, delay })
-    if (i % 2) tone({ type: 'sawtooth', from: 210, to: 262, attack: 0.08, seconds: 0.26, gain: 0.05, delay: delay + 0.1, lowpass: 1500 })
+  const { rumble, float, flip, land, tear, out, town, blackout } = TIMELINE.skyFall
+  tone({ type: 'sawtooth', from: 31, to: 52, attack: 1.4, seconds: out - rumble, gain: 0.5, delay: rumble, lowpass: 190 })
+  burst({ filter: 'lowpass', from: 120, to: 420, attack: flip - rumble, seconds: flip - rumble + 0.3, gain: 0.7, delay: rumble })
+  // 机の上の物が触れ合う
+  for (let i = 0; i < 14; i++) tone({ type: 'triangle', from: 1500 + random01(i) * 2600, attack: 0.001, seconds: 0.07, gain: 0.1, delay: float + i * 0.11 + random01(i * 3) * 0.06, pan: random01(i * 7) * 1.2 - 0.3 })
+  const turn = land - flip
+  for (const [from, to] of [[330, 82], [82, 330], [349, 87]] as const) tone({ type: 'sawtooth', from, to, attack: turn * 0.5, seconds: turn + 0.2, gain: 0.2, delay: flip, lowpass: 1500 })
+  burst({ filter: 'bandpass', from: 1700, to: 260, q: 0.8, attack: turn * 0.7, seconds: turn + 0.1, gain: 0.7, delay: flip })
+  // 天井へ、自分と、部屋の物が落ちる
+  tone({ from: 104, to: 30, attack: 0.001, seconds: 0.9, gain: 1.3, delay: land })
+  burst({ filter: 'lowpass', from: 2600, to: 240, attack: 0.001, seconds: 0.35, gain: 1, delay: land })
+  for (let i = 0; i < 9; i++) knockDoor(graph, 0.5 - i * 0.03, land + 0.05 + random01(i * 3) * 0.75)
+  // 柱が折れ、土台が裂ける
+  for (let i = 0; i < 16; i++) {
+    const delay = tear + (out - tear) * (i / 16) ** 0.8
+    burst({ filter: 'bandpass', from: 380 + random01(i) * 1500, to: 200, q: 2.4, attack: 0.001, seconds: 0.16, gain: 0.5 + i * 0.04, delay, pan: random01(i * 5) * 1.8 - 0.9 })
+    if (i % 4 === 0) creakDoor(graph, { gain: 0.5, pitch: 70 + random01(i) * 60, delay, pan: random01(i * 9) * 1.6 - 0.8 }, 0.5)
   }
-  for (const [i, at] of near.entries()) {
-    click(graph, at - flicker, 0.7)
-    click(graph, at, 0.5)
-    tone({ from: 66 - i * 6, to: 29, seconds: 1.2, gain: 0.7 + i * 0.15, delay: at })
-    // 髪から水が滴る
-    dripOnFloor(graph, 0.4, i, at + 0.55)
-  }
-  // 耳元で吸う息の後、上下の感覚が裏返る
-  const last = near[near.length - 1]
-  burst({ filter: 'bandpass', from: 480, to: 1300, q: 2, attack: 0.6, seconds: 0.8, gain: 0.5, delay: last + 0.05 })
-  const turn = flipped - flip
-  for (const [from, to] of [[330, 82], [82, 330], [349, 87]] as const) tone({ type: 'sawtooth', from, to, attack: turn * 0.5, seconds: turn + 0.5, gain: 0.2, delay: flip, lowpass: 1500 })
-  burst({ filter: 'bandpass', from: 1600, to: 240, q: 0.8, attack: turn * 0.7, seconds: turn + 0.3, gain: 0.6, delay: flip })
-  tone({ from: 86, to: 26, seconds: 1, gain: 1, delay: blackout - 0.05 })
+  burst({ filter: 'lowpass', from: 300, to: 3200, attack: out - tear, seconds: out - tear + 0.2, gain: 1.1, delay: tear })
+  tone({ from: 84, to: 20, attack: 0.001, seconds: 1.8, gain: 1.3, delay: out })
+  // 耳元で鳴る風。速さが増すほど、高く強くなる
+  const falling = blackout - out + 0.9
+  for (const pan of [-0.8, 0.8]) burst({ filter: 'bandpass', from: 380 + pan * 60, to: 1500 + pan * 160, q: 0.7, attack: falling * 0.55, seconds: falling, gain: 1, delay: out + 0.1, pan })
+  burst({ filter: 'lowpass', from: 190, to: 520, attack: 0.5, seconds: falling, gain: 0.9, delay: out + 0.1 })
+  // 遠ざかる町の、途切れ途切れの警報
+  for (let i = 0; i < 4; i++) tone({ type: 'triangle', from: 620 - i * 70, to: 540 - i * 75, attack: 0.1, seconds: 0.5, gain: 0.1 * (1 - i * 0.2), delay: town - 0.6 + i * 0.75, lowpass: 1200 })
 }
 
 function playRoomFire(graph: Graph): void {
@@ -2106,7 +2137,7 @@ function playSealedFace(graph: Graph): void {
 
 function playDrainHair(graph: Graph): void {
   const { tone, burst } = graph
-  const { drips, drop, hung, look, wrap, lift, blackout } = TIMELINE.drainHair
+  const { drips, drop, hung, look, wrap, lift, face, blackout } = TIMELINE.drainHair
   for (const [i, delay] of drips.entries()) dripOnFloor(graph, 0.75, i * 3, delay)
   // 濡れた束が、いくつも滑り落ちてくる
   for (let i = 0; i < 9; i++) {
@@ -2115,7 +2146,7 @@ function playDrainHair(graph: Graph): void {
   }
   // 見上げると、息が吸い込まれる
   burst({ filter: 'bandpass', from: 900, to: 2100, q: 1.2, attack: 0.5, seconds: 0.62, gain: 0.5, delay: look })
-  for (const from of [98, 104]) tone({ type: 'sawtooth', from, to: from * 1.5, attack: lift - look, seconds: blackout - look, gain: 0.2, delay: look, lowpass: 520 })
+  for (const from of [98, 104]) tone({ type: 'sawtooth', from, to: from * 1.5, attack: lift - look, seconds: face - 0.4 - look, gain: 0.2, delay: look, lowpass: 520 })
   // 首に巻きつき、締まるたびに軋む
   for (const [i, delay] of [wrap, wrap + 0.5, lift, lift + 0.85, lift + 1.45].entries()) {
     burst({ filter: 'bandpass', from: 1500, to: 520, q: 1.4, attack: 0.03, seconds: 0.36, gain: 0.7, delay, pan: i % 2 === 0 ? -0.5 : 0.5 })
@@ -2123,7 +2154,43 @@ function playDrainHair(graph: Graph): void {
   }
   // 漏れる息が、短く途切れていく
   for (const [i, delay] of [lift + 0.1, lift + 0.7, lift + 1.25].entries()) burst({ filter: 'bandpass', from: 1250, to: 760, q: 3.4, attack: 0.04, seconds: 0.34 - i * 0.06, gain: 0.5 - i * 0.1, delay })
-  for (let at = look, gap = 0.72; at < blackout + 0.8; at += gap, gap = at < lift ? Math.max(gap * 0.9, 0.42) : gap * 1.22) heartbeat(graph, 0.7, at)
+  for (let at = look, gap = 0.72; at < face - 0.3; at += gap, gap = at < lift ? Math.max(gap * 0.9, 0.42) : gap * 1.22) heartbeat(graph, 0.7, at)
+  // 一度静まってから、髪が割れて、目の前で叫ばれる
+  burst({ filter: 'bandpass', from: 2400, to: 700, q: 0.7, attack: 0.001, seconds: 0.2, gain: 1.3, delay: face })
+  tone({ from: 120, to: 26, attack: 0.001, seconds: 1.1, gain: 1.5, delay: face })
+  const scream = blackout - face + 0.12
+  for (const [from, to] of [[690, 1240], [733, 1310], [1040, 1830], [346, 620]] as const) tone({ type: 'sawtooth', from, to, attack: 0.03, seconds: scream, gain: 0.3, delay: face, lowpass: 4200 })
+  for (const pan of [-0.5, 0.5]) burst({ filter: 'bandpass', from: 1500 + pan * 300, to: 3300 + pan * 400, q: 1.6, attack: 0.02, seconds: scream, gain: 0.9, delay: face, pan })
+}
+
+/** 写真が1枚ずつ撮られ、掴まれた心臓の脈が飛ぶ。握り潰されて、止まる */
+function playHeartGrip(graph: Graph): void {
+  const { tone, burst } = graph
+  const { shots, squeezes, look, burst: torn, stop, blackout } = TIMELINE.heartGrip
+  for (const at of GRIP_BEATS) heartbeat(graph, 0.75 + 0.3 * smooth(shots[0], squeezes[0], at), at)
+  for (const [i, delay] of shots.entries()) {
+    xrayBuzz(graph, { gain: 0.24 + i * 0.06, pitch: 100, delay, pan: 0 })
+    // 手の骨が、肋骨の間を上がってくる
+    if (i > 0) for (let k = 0; k < 5; k++) boneClick(graph, { gain: 0.4 + i * 0.1, pitch: 560 + random01(i * 7 + k) * 420, delay: delay - 0.36 + k * 0.06 })
+  }
+  for (const [i, delay] of squeezes.entries()) {
+    const gain = 0.85 + i * 0.1
+    // 濡れた肉が締まり、息が詰まる
+    tone({ from: 92, to: 34, attack: 0.002, seconds: 0.5, gain: gain * 1.2, delay })
+    burst({ filter: 'lowpass', from: 1300, to: 180, attack: 0.02, seconds: 0.34, gain, delay })
+    burst({ filter: 'bandpass', from: 560, to: 1250, q: 5, attack: 0.1, seconds: 0.26, gain: gain * 0.7, delay: delay + 0.02 })
+    burst({ filter: 'bandpass', from: 1500, to: 760, q: 2.6, attack: 0.02, seconds: 0.24, gain: 0.55, delay: delay + 0.05 })
+    for (const from of [207, 219]) tone({ type: 'sawtooth', from, to: from * 1.5, attack: 0.05, seconds: 0.45, gain: 0.13, delay, lowpass: 1400 })
+  }
+  burst({ filter: 'bandpass', from: 700, to: 1700, q: 1.4, attack: 0.5, seconds: 0.62, gain: 0.5, delay: look })
+  // 布と皮が破れ、指が1本ずつ出てくる
+  for (const [i, lag] of [0, 0.07, 0.1, 0.16, 0.24].entries()) {
+    burst({ filter: 'bandpass', from: 900 + i * 120, to: 2600, q: 1.8, attack: 0.01, seconds: 0.13, gain: 0.9, delay: torn + lag })
+    boneClick(graph, { gain: 0.8, pitch: 480 + i * 70, delay: torn + lag + 0.09 })
+  }
+  for (const from of [622, 659, 988]) tone({ type: 'sawtooth', from, to: from * 1.06, attack: 0.008, seconds: 0.9, gain: 0.11, delay: torn, lowpass: 2600 })
+  for (const from of [2950, 2990]) tone({ from, attack: 0.2, hold: blackout - stop, seconds: blackout - stop + 1, gain: 0.08, delay: stop })
+  tone({ from: 50, to: 22, attack: 0.01, seconds: 1.6, gain: 1.1, delay: stop })
 }
 
 function playMannequins(graph: Graph): void {
@@ -2644,16 +2711,18 @@ const ENDING_SOUNDS: Readonly<Record<Ending, (graph: Graph) => void>> = {
   windowIntruder: playWindowIntruder,
   windowPeeper: playWindowPeeper,
   doorIntruder: playDoorIntruder,
-  tvShadow: playTvShadow,
+  longNeck: playLongNeck,
+  tvLoop: playTvLoop,
   windowFace: playWindowFace,
   doorKnocker: playDoorKnocker,
   wallEyes: playWallEyes,
   signWorker: playSignWorker,
   lastTrain: playLastTrain,
-  ceilingShade: playCeilingShade,
+  skyFall: playSkyFall,
   roomFire: playRoomFire,
   sealedFace: playSealedFace,
   drainHair: playDrainHair,
+  heartGrip: playHeartGrip,
   mannequins: playMannequins,
   flatline: playFlatline,
   skyEye: playSkyEye,
@@ -2719,7 +2788,6 @@ export function createSoundManager(): SoundManager {
   let lastReflection = 0
   let nextChew = 0
   let lastCall = -1
-  let lastFlash = -1
   let nextSqueak = 0
   let lastStep = -1
   let lastEye = -1
@@ -3115,13 +3183,6 @@ export function createSoundManager(): SoundManager {
       }
       lastCall = index
     }
-    const glowing = haunts.find(({ outcome }) => outcome.haunt === 'xrayWall')
-    if (glowing) {
-      // 初めの3回は playHaunt が鳴らす。その後は、haunting.ts の壁が透けるたびに鳴る
-      const { index } = xrayFlash(glowing.age)
-      if (lastFlash >= 0 && index > lastFlash && index >= TIMELINE.xrayWall.flashes.length) xrayBuzz(g, { gain: SOUND.xrayHum, pitch: 100, pan: -0.7 })
-      lastFlash = index
-    }
     const rolling = haunts.find(({ outcome }) => outcome.haunt === 'eyeballs')
     if (rolling) {
       // haunting.ts で目玉が1つ増えるたびに鳴る
@@ -3193,7 +3254,6 @@ export function createSoundManager(): SoundManager {
           lastReflection = 0
           nextChew = 0
           lastCall = -1
-          lastFlash = -1
           nextSqueak = 0
           lastStep = -1
           lastEye = -1
