@@ -1,4 +1,4 @@
-import { type Atmosphere, type Ending, TIMELINE } from '../anomaly/escalation.ts'
+import { AMBUSH_ENDINGS, type Atmosphere, type Ending, TIMELINE } from '../anomaly/escalation.ts'
 import { ANOMALIES } from '../anomaly/anomalies.ts'
 import { COMMENTARIES } from '../broadcast/commentary.ts'
 import { CAMERA_INDEXES } from '../broadcast/kit.ts'
@@ -342,6 +342,7 @@ export function createDebugPanel(
       ['すべて記録', () => encyclopedia.debugFill()],
       ['空にする', () => encyclopedia.debugClear()],
     ]),
+    row('帰り道の死', ANOMALIES.filter(({ id }) => id in AMBUSH_ENDINGS).map(({ id, name }) => [`${id} ${name}`, () => game.debugWake(id)] as const)),
     row('日', DAY_NAMES.map((name, day) => [name, () => game.debugDay(day)] as const)),
     row('進行', [
       ['家に着く', () => game.debugGoHome()],

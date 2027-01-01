@@ -282,6 +282,8 @@ export interface Game {
   debugMiss(id: string): void
   /** DEV 専用: 指定した日（0 から）の最初へ移る。被害と見逃した記録は今のまま持ち込むので、放置してから翌日へ移ると、帰り道の跡を見られる。 */
   debugDay(day: number): void
+  /** DEV 専用: 指定した異変だけを見逃した、翌日の帰り道から始める。ほかの被害と記録は消す。 */
+  debugWake(id: string): void
   /** DEV 専用: 帰り道を飛ばして、自室のドアを開ける所から始める。 */
   debugGoHome(): void
   /** DEV 専用: 弁当を置き終えて、椅子に座る所から始める。 */
@@ -983,6 +985,9 @@ export function createGame({ onEvent, onFound, log, isReady }: GameOptions): Gam
     },
     debugDay(day) {
       startDay(day, { ...NEW_GAME, damage: copyDamage(state.damage), misses: state.misses })
+    },
+    debugWake(id) {
+      startDay(1, { ...NEW_GAME, misses: [{ id, day: 0 }] })
     },
     debugGoHome() {
       if (state.phase !== 'walking' && state.phase !== 'daybreak') startDay(state.day, state.checkpoint, state.phase === 'title' ? state.program : undefined)

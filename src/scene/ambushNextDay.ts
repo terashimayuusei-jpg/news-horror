@@ -171,7 +171,8 @@ export function createGiantAmbush({ scene, unrest }: TraceHost): Ambush {
     },
     strike(t, camera, eye) {
       const { up, land } = TIMELINE.roadGiant
-      shadow.visible = false
+      // 見上げるまでは残す。準備でも、ここで影を写しておく
+      shadow.visible = t < 0.2
       turnHead(camera, eye, { yaw: eye.yaw, pitch: 1.28 }, smooth(0.04, up, t), 0.05)
       object.visible = true
       const [x, , z] = ahead(eye, eye.yaw, 0.5)
