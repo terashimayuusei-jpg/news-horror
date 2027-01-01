@@ -143,7 +143,8 @@ import { createCrab, createFishingBoat, createMarketStall } from './models/yearM
 import { createCapybaraYard } from './models/zoo.ts'
 import { createGrowingHerd } from './models/capybaraHerd.ts'
 import { createFacade, createPicture, createRandom } from './textures.ts'
-import { clockSeconds, speechLevel } from './tvCanvas.ts'
+import { speechLevel } from './speech.ts'
+import { clockSeconds } from './tvCanvas.ts'
 
 const JP_FONT = '"Noto Sans JP", "BIZ UDPGothic", "Yu Gothic", sans-serif'
 
@@ -173,7 +174,7 @@ interface Interview {
   person: Object3D
   held: Group
   mic: Group
-  /** onAir は、いまそのカメラが映っているか。取材を受けている間だけ、声に合わせて話す */
+  /** onAir は、いまそのカメラが映っているか。本人の声が流れている間だけ、口を動かす */
   update(time: number, onAir: boolean): void
 }
 
@@ -197,7 +198,7 @@ function addInterview(scene: Scene, library: SurfaceLibrary, id: IntervieweeId, 
     held,
     mic,
     update(time, onAir) {
-      const talk = onAir ? speechLevel(time) : 0
+      const talk = onAir ? speechLevel(time, 'guest') : 0
       mic.visible = onAir
       model?.setPose({
         breath: Math.sin(time * 1.5),

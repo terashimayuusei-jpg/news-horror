@@ -20,11 +20,12 @@ import { createBroadcastProgram } from './broadcast/program.ts'
 import { DETAIL_LAYER, loadCharacters } from './broadcast/models/characters.ts'
 import { receivedBytes } from './broadcast/models/loadModel.ts'
 import { loadZombieFactory } from './broadcast/models/zombie.ts'
+import { APOLOGY, CORRUPTED_LINE, FORECAST_LINE, INTERLUDE_LINES, readerOf, SPEECH, type Speech, speechOf } from './broadcast/speech.ts'
 import type { BroadcastFrame, CanvasPoint, Signal } from './broadcast/tvCanvas.ts'
 import { FINALE, FINALE_TARGET } from './broadcast/interruptions.ts'
 import { assertOwnPictures, LIGHT_NEWS, NEWS, type NewsContent } from './broadcast/newsFeed.ts'
 import type { BenchmarkGroup, GameView } from './core/benchmark.ts'
-import { createGame, currentCut, footageSeconds, GAME, isScripted, type Slot } from './core/gameState.ts'
+import { correctedSeconds, createGame, currentCut, footageSeconds, GAME, isScripted, sentenceSeconds, type Slot } from './core/gameState.ts'
 import { createEncyclopedia, ENCYCLOPEDIA } from './core/encyclopedia.ts'
 import { isTurned, PHONE, viewSize } from './core/device.ts'
 import { createInput, VIEW } from './core/input.ts'
@@ -61,6 +62,33 @@ const STANDING = { standing: { apart: 1, raised: 1 }, fov: ESCALATION.standingFo
 /** 番組の状態ごとに、画面が部屋を照らす強さ。 */
 const SCREEN_LIGHT: Record<Signal, number> = { standby: 0.45, on: 1, ended: 0.45, lost: 0.6, off: 0, blue: 1.25 }
 
+/** いま流れている読み上げ。異変の文は、字幕に出ているとおりに読む。結果を見せる間と青い画面の間は、黙る。 */
+function speechIn(game: GameView): Speech | null {
+  const { state } = game
+  if (state.phase !== 'airing' && state.phase !== 'checking' && state.phase !== 'resolved') return null
+  const slot = game.current()
+  if (!isScripted(slot)) {
+    const { text, at } = INTERLUDE_LINES[slot.kind]
+    return speechOf('anchor', text, state.slotSeconds - at)
+  }
+  const { content, pageSeconds, anomalies } = slot
+  const page = game.page()
+  const host = slot.kind === 'commentary' ? 'commentator' : 'anchor'
+  const anomaly = game.activeAnomaly()
+  // 本文の異変を指摘されたら、正しい文は読み直さず、詫びるだけにする
+  const solved = state.solvedCount > 0 ? anomalies[state.solvedCount - 1] : null
+  if (solved?.target === 'body' && Math.floor(state.solvedAt / pageSeconds) === page) return speechOf(host, APOLOGY, correctedSeconds(state) - SPEECH.apologyLead)
+  const seconds = sentenceSeconds(state, page, pageSeconds) - SPEECH.lead
+  const sentence = content.body[page] ?? FORECAST_LINE
+  if (anomaly?.sentence && page < content.body.length) return speechOf(host, anomaly.sentence, seconds)
+  const speech = speechOf(readerOf(content, page, sentence), sentence, seconds)
+  const broken = anomaly?.patch?.corruptedTail
+  if (!speech || !broken || page >= content.body.length) return speech
+  // 字幕の崩れている所まで来たら、声も替わる
+  const turn = speech.clip.seconds * (1 - [...broken].length / [...sentence].length)
+  return seconds < turn ? speech : speechOf(host, CORRUPTED_LINE, seconds - turn)
+}
+
 function toBroadcastFrame(game: GameView, { signal, interference, interrupt }: Atmosphere, viewer: CanvasPoint): BroadcastFrame {
   const { phase, phaseSeconds, slotSeconds, broadcastSeconds, damage, pending } = game.state
   const slot = game.current()
@@ -81,6 +109,7 @@ function toBroadcastFrame(game: GameView, { signal, interference, interrupt }: A
     ticker: createTicker(damage),
     recovery: phase === 'resolved' ? Math.min(phaseSeconds / GAME.resolvedSeconds, 1) : null,
     signal,
+    speech: signal === 'on' ? speechIn(game) : null,
     interference,
     interrupt,
     lookalike: hasOmen(damage, 'double'),

@@ -16,10 +16,13 @@
 | `public/models/alien.glb` | 宇宙人（骨・まばたき・アニメーション付き） | 自作（形・質感・動きのすべてをコードで生成。外部素材は使っていない） | なし | なし |
 | `public/models/giant.glb` | 巨人。岩の体だけで、飾りはない（骨・アニメーション付き） | 自作（形・質感・動きのすべてをコードで生成。外部素材は使っていない） | なし | なし |
 | `public/models/beast.glb` | 長い首と、片腕だけ巨大な獣（骨・アニメーション付き） | 自作（形・質感・動きのすべてをコードで生成。外部素材は使っていない） | なし | なし |
+| `public/audio/voices/*.mp3` | 番組の読み上げ・取材相手・部屋で聞く声（合成音声） | VOICEVOX Nemo（音声合成エンジン 0.26.0。原稿は自作） | https://github.com/VOICEVOX/voicevox_nemo_engine | VOICEVOX Nemo の利用規約。「VOICEVOX Nemo」と表記すれば商用可（ゲームのクレジットの画面に表記）。公序良俗に著しく反する利用と、機械学習への利用は不可 |
 
 `zombie.glb` の作者・配布元・ライセンスは、ファイルに埋め込まれた情報の転記。素材単体の再配布を避けるため、このリポジトリには含めていない（無い場合はコードで作った仮モデルで動く）。
 
 `newscaster.glb`・`turning_man.glb`・`pale_figure.glb`・`door_intruder.glb`・`sign_worker.glb`・`hanging_shade.glb`・`tv_crawler.glb`・`ghost.glb` は、上の CC0 素材を加工して作ったもの。顔立ち・姿勢・肌の細部・髪・眉・まつ毛・目・生地の模様はコードで生成した。`turning_man.glb` のコートの裾とアニメーション、`pale_figure.glb` の頭・着物・アニメーション、`door_intruder.glb` の雨合羽・鍵・アニメーション、`sign_worker.glb` の作業着・反射ベスト・ヘルメット・ヘッドランプ・覆面・軍手・靴底・アニメーション、`hanging_shade.glb` の巻き布・布切れ・アニメーション、`tv_crawler.glb` の伸びた首と腕・破れたスーツの加工・アニメーション、`ghost.glb` の装束・注連縄・枝角・髪・持ち物・アニメーションも自作。いずれも実在の人物をもとにしていない。`newscaster.glb`・`turning_man.glb`・`door_intruder.glb` は、埋め込みのテクスチャを、画面に映る大きさに合わせて縮めてある（形状・骨・動きは元のまま）。
+
+`three`（MIT License）の著作権表示は、ビルドすると `dist/licenses.md` に入る。配布物から除かない。
 
 ## 追加したいキャラクター
 

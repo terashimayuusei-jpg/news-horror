@@ -314,6 +314,16 @@ const heldSince = ({ holds }: Readonly<GameState>, from: number): number => hold
 /** いま流れている枠の始まりからの、映像の秒数。枠の進行と違い、「確認中」の間も進む */
 export const footageSeconds = (state: Readonly<GameState>): number => state.slotSeconds + heldSince(state, 0)
 
+/** いまの文が画面に出てからの、映像の秒数 */
+export const sentenceSeconds = (state: Readonly<GameState>, page: number, pageSeconds: number): number => {
+  const from = page * pageSeconds
+  return state.slotSeconds - from + heldSince(state, from)
+}
+
+/** 直前に正しく指摘してからの、映像の秒数。その指摘の「確認中」は含まない */
+export const correctedSeconds = ({ slotSeconds, solvedAt, holds }: Readonly<GameState>): number =>
+  slotSeconds - solvedAt + holds.reduce((sum, { at, seconds }) => sum + (at > solvedAt ? seconds : 0), 0)
+
 /** いま放送に出ているカット。経過秒には「確認中」の間も入るので、カメラも、その中の動きも止まらない */
 export function currentCut(state: Readonly<GameState>, { content, presented, pageSeconds }: Pick<NewsSlot, 'content' | 'presented' | 'pageSeconds'>): Cut {
   const cut = cutAt(content, state.slotSeconds, presented, pageSeconds)

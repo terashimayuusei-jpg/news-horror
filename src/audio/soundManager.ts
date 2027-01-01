@@ -1,13 +1,15 @@
 import { type HauntId, isYardEvent, type WorldOmen, type YardEvent } from '../anomaly/anomalies.ts'
 import { type Atmosphere, cardAt, cardCount, clawStrokes, crackPeek, type Ending, ESCALATION, eyeballCount, footprintCount, gnawCount, GRIP_BEATS, hasOmen, intercomCall, loopDepth, NECK_BEATS, needleDrop, shadowCount, stormGust, TIMELINE, wadersNear, yardBeat, reflectionTurn } from '../anomaly/escalation.ts'
-import { ANCHOR_MOTION, ANOMALY_TIMING, EFFECT_LIMIT, HEAD_START } from '../broadcast/broadcastConfig.ts'
+import { ANOMALY_TIMING, EFFECT_LIMIT, HEAD_START } from '../broadcast/broadcastConfig.ts'
 import { smooth } from '../broadcast/kit.ts'
 import { clingSeconds } from '../broadcast/models/forestSearch.ts'
 import { pulseBeats } from '../broadcast/models/pulse.ts'
 import type { SceneId } from '../broadcast/newsFeed.ts'
 import { cardLevel, type InterludeKind } from '../broadcast/titleCards.ts'
-import { audioMeter, type BroadcastFrame, intrusionLevel, isVoiceReplaced, KNOCK_TIMES, speechLevel, type TvEffect, whisperLevel } from '../broadcast/tvCanvas.ts'
-import type { GameEvent, GameState } from '../core/gameState.ts'
+import { type Clip, clipOf, clipsOf, LOUDSPEAKER_LINE, NEIGHBOR_LINE, tuneSpeech } from '../broadcast/speech.ts'
+import { audioMeter, type BroadcastFrame, intrusionLevel, isVoiceReplaced, KNOCK_TIMES, type TvEffect, whisperLevel } from '../broadcast/tvCanvas.ts'
+import { createVoicePlayer } from './voicePlayer.ts'
+import type { GameEvent, GameState, Slot } from '../core/gameState.ts'
 import type { TraceCue } from '../scene/traceKit.ts'
 import type { Footing } from '../scene/wayHome.ts'
 
@@ -27,9 +29,9 @@ export const SOUND = {
   loudspeaker: 0.5,
   windowRain: 0.055,
   mirrored: 0.55,
-  /** キャスターの声と、音声異変の歪み */
-  voice: 0.32,
-  distortion: 0.2,
+  /** 読み上げの声と、音声異変の歪み */
+  voice: 0.7,
+  distortion: 0.24,
   drone: 0.09,
   /** 中継現場の環境音と、映像の異変に付く現場の音 */
   fieldAmbience: 0.05,
@@ -59,8 +61,6 @@ export const SOUND = {
   riverSiren: 2.2,
   /** ANM-12: 遅れて重なる、もう1人の声（voice に対する倍率） */
   twinVoice: 0.8,
-  /** 解説者の声の高さ（キャスターに対する比率） */
-  commentatorPitch: 0.8,
   /** ANM-11 の後に TV へ残るノイズ */
   interference: 0.03,
   /** ANM-18 の後、窓の外から聞こえ続ける大勢の声 */
@@ -316,29 +316,25 @@ function createGraph(context: AudioContext) {
   const tv = gain(1, filter('highpass', 170, 0.5, filter('lowpass', 5200, 0.5, ambience)))
 
   const voice = gain(0, tv)
-  const formants = [1, 0.55, 0.28].map((level, i) => filter('bandpass', VOWELS[0][i], 8 - i, gain(level * 3, voice)))
-  const throat = context.createOscillator()
-  throat.type = 'sawtooth'
-  throat.frequency.value = 118
-  for (const formant of formants) throat.connect(formant)
-  throat.start()
+  const speaker = gain(1, voice)
+  const voices = createVoicePlayer(context, speaker)
   // もう1人のキャスターの声は、同じ声を遅らせて作る
   const twinVoice = gain(0, tv)
   const lag = context.createDelay(1)
   lag.delayTime.value = ANOMALY_TIMING.twinLag
   voice.connect(lag)
   lag.connect(twinVoice)
-  const breath = gain(0, tv)
-  loop(white, filter('highpass', 3200, 0.5, breath))
 
-  // 音声異変: 変調した鋸波を歪ませた逆再生風の声と、金属的な唸り
+  // 音声異変: 逆再生して歪ませた読み上げと、変調した鋸波と、金属的な唸り
   const distortion = gain(0, tv)
   const shaper = context.createWaveShaper()
   const curve = new Float32Array(1024)
   for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(((i / (curve.length - 1)) * 2 - 1) * 9)
   shaper.curve = curve
   shaper.connect(filter('bandpass', 900, 0.6, distortion))
-  const ring = gain(0, shaper)
+  const warped = gain(0, shaper)
+  speaker.connect(warped)
+  const ring = gain(0, gain(0.35, shaper))
   const reversed = oscillator('sawtooth', 74, ring)
   loop(white, filter('bandpass', 1700, 3, gain(0.5, ring)))
   oscillator('sine', 313, ring.gain)
@@ -447,7 +443,7 @@ function createGraph(context: AudioContext) {
   }
 
   return {
-    context, ambience, echo, room, fridge, night, wind, windTone, tv, alarm, alarmTones, whisperTv, whisperEar, whisperFormants, earSide, voice, formants, throat, breath, twinVoice, crowd, distortion, reversed, drone, field, fieldTone, snow, hum, siren, rain, sirenTone,
+    context, ambience, echo, room, fridge, night, wind, windTone, tv, alarm, alarmTones, whisperTv, whisperEar, whisperFormants, earSide, voice, voices, warped, effects, twinVoice, crowd, distortion, reversed, drone, field, fieldTone, snow, hum, siren, rain, sirenTone,
     tone, burst, stopEffects,
   }
 }
@@ -1314,31 +1310,27 @@ const RELAY_CUES: Partial<Record<TvEffect, readonly RelayCue[]>> = {
   }),
 }
 
-interface SpeechOptions {
-  gain: number
-  pitch: number
-  delay?: number
-  pan?: number
-  /** 1音の長さ（秒） */
-  pace: number
-  lowpass: number
-}
-
-/** 母音だけの声。words は VOWELS の番号で、null は間。 */
-function speak({ tone, burst }: Graph, words: readonly (number | null)[], { gain, pitch, delay = 0, pan = 0, pace, lowpass }: SpeechOptions): void {
-  for (const [i, word] of words.entries()) {
-    if (word === null) continue
-    const at = delay + i * pace
-    const bend = pitch * (1.06 - (0.16 * i) / words.length)
-    tone({ type: 'sawtooth', from: bend, to: bend * 0.97, attack: 0.03, seconds: pace * 1.05, gain: gain * 0.22, delay: at, pan, lowpass })
-    for (const [k, from] of VOWELS[word].entries()) if (from < lowpass * 1.6) burst({ filter: 'bandpass', from, q: 9, attack: 0.03, seconds: pace, gain: gain * (0.9 - k * 0.25), delay: at, pan })
-  }
+/** 読み上げの声を、部屋の外から一度だけ聞かせる。band は、残す高さ（Hz）。 */
+function say({ context, effects, voices }: Graph, text: string, { gain, delay = 0, pan, band: [low, high] }: { gain: number; delay?: number; pan: number; band: readonly [number, number] }): void {
+  const clip: Clip | null = clipOf('room', text)
+  if (!clip) return
+  const cut = new BiquadFilterNode(context, { type: 'highpass', frequency: low, Q: 0.5 })
+  const tail = [
+    cut,
+    new BiquadFilterNode(context, { type: 'lowpass', frequency: high, Q: 0.7 }),
+    new GainNode(context, { gain }),
+    new StereoPannerNode(context, { pan }),
+  ]
+  for (const [i, node] of tail.entries()) node.connect(tail[i + 1] ?? effects)
+  voices.playOnce(clip, cut, delay, () => {
+    for (const node of tail) node.disconnect()
+  })
 }
 
 /** 壁の向こうの声が、こちらの名前を尋ねる（ANM-14）。「お名前は」。 */
 function askName(graph: Graph, gain: number, index: number): void {
   const pan = -0.8
-  speak(graph, [4, null, 0, 0, 3, 0], { gain, pitch: 128 - (index % 3) * 9, pan, pace: 0.2, lowpass: 760 })
+  say(graph, NEIGHBOR_LINE, { gain: gain * 1.6, pan, band: [90, 820] })
   // 答えないでいると、壁を小さく叩く
   if (index > 0) for (const delay of [2.1, 2.45]) graph.tone({ from: 120, to: 62, attack: 0.002, seconds: 0.13, gain: gain * 1.1, delay, pan })
 }
@@ -1350,7 +1342,7 @@ function announceAddress(graph: Graph, gain: number, chimed: boolean): void {
   // 遠くの家並みに当たって、遅れて2度返ってくる
   for (const [echo, level] of [[0, 1], [0.34, 0.45], [0.71, 0.22]] as const) {
     if (chimed) for (const [i, from] of [523, 392].entries()) graph.tone({ type: 'triangle', from, attack: 0.01, seconds: 0.8, gain: gain * 0.4 * level, delay: echo + i * 0.36, pan: 0.6, lowpass: 1500 })
-    speak(graph, [1, 1, 0, 1, null, 0, 4, 4, 3, null, 0, 1], { gain: gain * level, pitch: 176, delay: start + echo, pan: 0.6 - echo * 0.5, pace: 0.19, lowpass: 1500 })
+    say(graph, LOUDSPEAKER_LINE, { gain: gain * level * 1.8, delay: start + echo, pan: 0.6 - echo * 0.5, band: [420, 1700] })
   }
 }
 
@@ -2797,6 +2789,8 @@ export function createSoundManager(): SoundManager {
   let cueSeconds = 0
   /** ANM-96: 前のフレームでの、貼りついた神が映ってからの秒数 */
   let clingBefore = 0
+  /** 読み上げを読み込んだ枠 */
+  let voiced: readonly Slot[] = []
   /** 緊急速報の知らせを鳴らし終えたか */
   let alerted = false
 
@@ -2868,6 +2862,15 @@ export function createSoundManager(): SoundManager {
     glide(g, g.field.gain, presence * SOUND.fieldAmbience, 0.05)
   }
 
+  /** いまの枠と次の枠で流れうる読み上げを、先に読み込んでおく */
+  const prepareVoices = (g: Graph, { program, slotIndex }: Readonly<GameState>): void => {
+    const slots = program.slice(slotIndex, slotIndex + 2)
+    if (slots.length === voiced.length && slots.every((slot, i) => slot === voiced[i])) return
+    voiced = slots
+    const room = [NEIGHBOR_LINE, LOUDSPEAKER_LINE].map((text) => clipOf('room', text)).filter((clip) => clip !== null)
+    g.voices.prepare([...room, ...slots.flatMap(clipsOf)])
+  }
+
   const updateTv = (g: Graph, time: number, atmosphere: Atmosphere, frame: BroadcastFrame): void => {
     const { effects, effectSeconds, interlude } = frame
     const effect = effects.audio ?? null
@@ -2879,26 +2882,16 @@ export function createSoundManager(): SoundManager {
     // タイトルが画面を覆っている間、キャスターは映らず声も入らない
     const carded = interlude !== null && cardLevel(interlude) > 0.5
     const normal = onAir && !carded && !isVoiceReplaced(effect, effectSeconds)
-    const { phraseSeconds, syllableRate } = ANCHOR_MOTION
-    const level = normal ? speechLevel(time) : 0
-    const index = Math.floor(time * syllableRate)
-    const syllable = (time * syllableRate) % 1
-    const vowel = VOWELS[Math.floor(random01(index) * VOWELS.length)]
-    for (const [i, formant] of g.formants.entries()) glide(g, formant.frequency, vowel[i], 0.02)
-    // 文の終わりへ向かって声が下がる
-    const phrase = (time % phraseSeconds) / phraseSeconds
-    // 解説者は、キャスターより低い声で話す
-    const pitch = !frame.interlude && frame.commentary ? SOUND.commentatorPitch : 1
-    glide(g, g.throat.frequency, (134 - phrase * 30 + random01(index * 1.7) * 14) * pitch, 0.03)
-    glide(g, g.voice.gain, level * SOUND.voice)
+    // 別の音に差し替わっている間も、声は裏で進めておく。口の動きとずれないようにするため
+    g.voices.follow(onAir ? frame.speech : null, distorted)
+    glide(g, g.voice.gain, normal ? SOUND.voice : 0)
+    glide(g, g.warped.gain, onAir && distorted ? 1 : 0)
     glide(g, g.twinVoice.gain, normal && effects.anchor === 'twinAnchor' ? SOUND.twinVoice : 0, 0.05)
-    const consonant = syllable < 0.22 && random01(index * 2.3) > 0.45 && speechLevel(time + 0.05) > 0
-    glide(g, g.breath.gain, normal && consonant ? SOUND.voice * 0.08 : 0, 0.008)
 
     // 画面のメーターが振れた瞬間にだけ鳴る。逆再生らしく、膨らんでから断ち切る
     const bars = onAir && distorted ? audioMeter(time, effect, effectSeconds) : []
     const peak = bars.length > 0 ? bars.reduce((sum, bar) => sum + bar, 0) / bars.length : 0
-    const swell = 0.25 + 0.75 * ((time * 3.3) % 1) ** 2
+    const swell = 0.45 + 0.55 * ((time * 3.3) % 1) ** 2
     glide(g, g.distortion.gain, peak * swell * SOUND.distortion, 0.006)
     glide(g, g.reversed.frequency, 52 + random01(Math.floor(time * 3.3)) * 70 + ((time * 3.3) % 1) * 40, 0.02)
     glide(g, g.drone.gain, atmosphere.signal === 'blue' ? SOUND.blueHum : peak > 0 ? SOUND.drone : 0, 0.02)
@@ -3212,8 +3205,11 @@ export function createSoundManager(): SoundManager {
 
   return {
     update(elapsedSeconds, state, atmosphere, frame) {
-      if (!graph || graph.context.state !== 'running') return
+      if (!graph) return
+      prepareVoices(graph, state)
+      if (graph.context.state !== 'running') return
       const time = Math.max(elapsedSeconds, 0)
+      tuneSpeech(frame.speech, time)
       updateRelay(graph, frame, state.phase === 'airing' || state.phase === 'checking' || state.phase === 'resolved')
       updateTv(graph, time, atmosphere, frame)
       updateIntrusion(graph, time, state, frame)

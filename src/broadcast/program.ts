@@ -54,6 +54,7 @@ import { type AnchorModel, type AnchorPose, createAnchorModel } from './models/p
 import type { ZombieFactory } from './models/zombie.ts'
 import type { InsertId, NewsContent, SceneId } from './newsFeed.ts'
 import { createCatPhoto, type HumanPhoto, stageHumanPhoto } from './petPhoto.ts'
+import { tuneSpeech } from './speech.ts'
 import { type CommentarySet, createCommentarySet, createStudio, type Studio, type StudioShot } from './studioScene.ts'
 import { createHandprint } from './textures.ts'
 import { cardLevel } from './titleCards.ts'
@@ -552,6 +553,7 @@ export function createBroadcastProgram(
   const render = (now: number, frame: BroadcastFrame): void => {
     // 初回フレームの経過時間はわずかに負になることがある
     const elapsedSeconds = Math.max(now, 0)
+    tuneSpeech(frame.speech, elapsedSeconds)
     if (frame.interlude) renderInterlude(elapsedSeconds, frame)
     else if (frame.commentary) renderCommentary(elapsedSeconds, frame)
     else renderNews(elapsedSeconds, frame)
@@ -595,7 +597,7 @@ export function createBroadcastProgram(
     recovery: null,
     signal: 'on',
     interference: 0,
-    interrupt: null,
+    speech: null, interrupt: null,
     blueScreen: null,
     pointed: null,
     viewer: { x: 0, y: 0 },

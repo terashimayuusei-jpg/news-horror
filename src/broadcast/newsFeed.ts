@@ -183,6 +183,8 @@ export interface NewsSpeaker {
   camera: CameraIndex
   role: string
   name: string
+  /** 番組の人か。「」のない文も、本人が読む */
+  reporting?: true
 }
 
 /** 原稿のあるパート（ニュースと解説）に共通する内容。書くのは正しい内容だけで、異変は anomalies.ts の patch と effect で重ねる。 */
@@ -1042,7 +1044,7 @@ export const NEWS: readonly NewsContent[] = [
     inserts: ['stormKit'],
     // 停電の備え → 高台のリポーター → 壊れた家 → 昨夜の測候所の窓 → 高台 → 壊れた家
     cuts: ['insert', 0, 1, 2, 0, 1],
-    speaker: { camera: 0, role: '潮見島から リポーター', name: '瀬名 亮' },
+    speaker: { camera: 0, role: '潮見島から リポーター', name: '瀬名 亮', reporting: true },
   },
   {
     id: 'NRM-44',

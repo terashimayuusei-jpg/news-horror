@@ -12,6 +12,7 @@ import { type Encyclopedia, ENCYCLOPEDIA } from '../core/encyclopedia.ts'
 import type { TvClick } from '../core/input.ts'
 import type { HomeStep } from '../scene/homecoming.ts'
 import { createButton, createElement, setText } from './dom.ts'
+import { createCreditsView } from './creditsView.ts'
 import { createEncyclopediaView } from './encyclopediaView.ts'
 
 const HUD = {
@@ -111,6 +112,7 @@ export function createHud(game: Game, isReady: () => boolean, encyclopedia: Ency
   prompt.hidden = true
   document.body.append(edge, blackout, status, message, prompt, screen)
   const encyclopediaView = createEncyclopediaView(encyclopedia, screen)
+  const creditsView = createCreditsView(screen)
 
   const actions = (...buttons: HTMLButtonElement[]): HTMLElement => {
     const row = createElement('div', 'hud-actions')
@@ -166,7 +168,7 @@ export function createHud(game: Game, isReady: () => boolean, encyclopedia: Ency
           createElement('h1', '', TITLE.name),
           createElement('p', '', TITLE.lead),
           list('hud-rules', TITLE.rules),
-          actions(startButton, encyclopediaButton()),
+          actions(startButton, encyclopediaButton(), createButton('クレジット', () => creditsView.open())),
         ]
       case 'daybreak':
         return [createElement('h1', '', DAY_NAMES[state.day]), createElement('p', '', daybreakText())]
@@ -245,6 +247,7 @@ export function createHud(game: Game, isReady: () => boolean, encyclopedia: Ency
       if (phase !== shownPhase) {
         shownPhase = phase
         encyclopediaView.close()
+        creditsView.close()
         screen.replaceChildren(...screenContent(phase))
         screen.dataset.phase = phase
         // 前の画面のボタンにフォーカスが残らないよう、主な操作へ移す
@@ -271,6 +274,7 @@ export function createHud(game: Game, isReady: () => boolean, encyclopedia: Ency
     },
     dispose() {
       encyclopediaView.close()
+      creditsView.close()
       for (const element of [edge, blackout, status, message, prompt, screen]) element.remove()
     },
   }

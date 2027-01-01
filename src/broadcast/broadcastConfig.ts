@@ -105,11 +105,6 @@ export const ANCHOR_MOTION = {
   blinkSeconds: 0.16,
   blinkMinInterval: 2.2,
   blinkMaxInterval: 5.5,
-  /** 1秒あたりの音節数 */
-  syllableRate: 7,
-  /** 話す→息継ぎ の周期と、そのうち息継ぎの長さ */
-  phraseSeconds: 3.4,
-  pauseSeconds: 0.6,
   breathSeconds: 4.2,
   /** 手元の原稿へ目を落とす間隔と、その長さ */
   scriptInterval: 6.8,
@@ -247,9 +242,10 @@ export const ANOMALY_TIMING = {
   /** ANM-28: 警報が声を断ち切る時刻と、音の高さが一巡する秒数 */
   alarmDelay: 1.2,
   alarmCycle: 4.2,
-  /** ANM-29: 囁きが混ざり始める時刻と、一度の長さ */
+  /** ANM-29: 囁きが混ざり始める時刻と、一度の長さ・読み終える声に重なる秒数 */
   whisperDelay: 2.5,
   whisperSeconds: 1.15,
+  whisperOverlap: 0.2,
   /** ANM-30: 歓声が声に取って代わる時刻 */
   cheerDelay: 0.8,
 } as const

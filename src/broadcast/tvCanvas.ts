@@ -1,9 +1,10 @@
-import { ANCHOR_MOTION, ANOMALY_TIMING, EFFECT_LIMIT } from './broadcastConfig.ts'
+import { ANOMALY_TIMING, EFFECT_LIMIT } from './broadcastConfig.ts'
 import type { CommentaryContent } from './commentary.ts'
 import { type CameraIndex, type Cut, FOOTAGE_FRAME, smooth } from './kit.ts'
 import type { BlueScreen, BulletinLines } from './interruptions.ts'
 import type { Forecast, NewsContent, NewsPhoto, NewsSpeaker, VideoCaption } from './newsFeed.ts'
 import type { PetPhotos } from './petPhoto.ts'
+import { pauseSeconds, type Speech, speechLevel } from './speech.ts'
 import { cardLevel, drawInterlude, type Interlude } from './titleCards.ts'
 
 export const TV_CANVAS_SIZE = { width: 1280, height: 720 } as const
@@ -295,6 +296,8 @@ interface FrameBase {
   /** 正解直後のノイズ収束（0→1）。それ以外は null。 */
   recovery: number | null
   signal: Signal
+  /** いま流れている読み上げ。黙っている間は null */
+  speech: Speech | null
   /** 映像に乗るノイズの強さ（0〜1） */
   interference: number
   /** 番組に割り込む一文 */
@@ -376,14 +379,6 @@ function hash(n: number): number {
   return v - Math.floor(v)
 }
 
-/** キャスターの声の大きさ（0〜1）。口の動き・音量メーター・合成音声が同じ値を使う。 */
-export function speechLevel(time: number): number {
-  const { phraseSeconds, pauseSeconds, syllableRate } = ANCHOR_MOTION
-  if (time < 0 || time % phraseSeconds >= phraseSeconds - pauseSeconds) return 0
-  const syllable = time * syllableRate
-  return hash(Math.floor(syllable)) * Math.sin((syllable % 1) * Math.PI) ** 0.6
-}
-
 /** ANM-27 で扉が鳴る時刻（異変が現れてからの秒数）。 */
 export const KNOCK_TIMES: readonly number[] = Array.from({ length: Math.ceil(EFFECT_LIMIT / ANOMALY_TIMING.knockEvery) }, (_, k) => [0, 1, 2].map((i) => ANOMALY_TIMING.knockFrom + k * ANOMALY_TIMING.knockEvery + i * ANOMALY_TIMING.knockGap)).flat()
 
@@ -404,7 +399,7 @@ export function isVoiceReplaced(effect: TvEffect | null, slotSeconds: number): b
 
 /** 音声の異変（ANM-27〜30）が、その時点で声の代わりに、または声に重ねて鳴る強さ（0〜1）。 */
 export function intrusionLevel(effect: TvEffect | null, time: number, slotSeconds: number): number {
-  const { alarmDelay, cheerDelay, whisperDelay, whisperSeconds } = ANOMALY_TIMING
+  const { alarmDelay, cheerDelay, whisperDelay, whisperOverlap } = ANOMALY_TIMING
   switch (effect) {
     case 'doorKnock':
       return Math.max(0, ...KNOCK_TIMES.map((at) => (slotSeconds >= at ? Math.exp((at - slotSeconds) * 9) : 0)))
@@ -414,10 +409,8 @@ export function intrusionLevel(effect: TvEffect | null, time: number, slotSecond
       return smooth(cheerDelay, cheerDelay + 0.5, slotSeconds)
     case 'whisper': {
       if (slotSeconds < whisperDelay) return 0
-      // 声が途切れる息継ぎの間を中心に、前後の声へ少し重ねる
-      const { phraseSeconds, pauseSeconds } = ANCHOR_MOTION
-      const lead = (whisperSeconds - pauseSeconds) / 2
-      return whisperLevel((time + pauseSeconds + lead) % phraseSeconds)
+      // 1文を読み終える声に少し重ねて、次の文までの間に囁く
+      return whisperLevel(pauseSeconds(time) + whisperOverlap)
     }
     default:
       return 0

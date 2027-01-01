@@ -432,6 +432,51 @@ body {
   margin: 0;
 }
 
+/* クレジット。タイトルから開く */
+.credits {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 4vh 6vw;
+  background: rgb(3 4 8);
+  line-height: 1.7;
+}
+
+.credits h1 {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+}
+
+.credits p {
+  margin: 0;
+  font-size: 14px;
+  opacity: 0.7;
+}
+
+.credits dl {
+  display: grid;
+  grid-template-columns: max-content max-content;
+  gap: 6px 28px;
+  margin: 0;
+}
+
+.credits dt {
+  grid-column: 1;
+  opacity: 0.65;
+}
+
+.credits dd {
+  grid-column: 2;
+  margin: 0;
+}
+
 /* スマートフォン。画面の高さが 330〜400px しかないため、文字と間隔を詰める */
 html[data-phone] {
   touch-action: manipulation;

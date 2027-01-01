@@ -33,7 +33,8 @@ import { createDrips } from './models/phenomena.ts'
 import { brush, createBookbinder } from './models/props.ts'
 import { createRelief, roundedBox, sheet as bend, turned } from '../scene/shapes.ts'
 import { createPicture, createRandom } from './textures.ts'
-import { type CanvasPoint, speechLevel, TV_CANVAS_SIZE, type TvEffect } from './tvCanvas.ts'
+import { speechLevel } from './speech.ts'
+import { type CanvasPoint, TV_CANVAS_SIZE, type TvEffect } from './tvCanvas.ts'
 
 export interface StudioState {
   time: number
@@ -314,7 +315,7 @@ function createSpeechMotion(): (time: number) => { blink: number; mouth: number 
     }
     const blink = time >= nextBlink ? Math.sin(((time - nextBlink) / ANCHOR_MOTION.blinkSeconds) * Math.PI) : 0
     // 音節ごとに開き具合を変え、口が目標へ遅れて追いつくようにする
-    mouth += (speechLevel(time) - mouth) * (1 - Math.exp(-delta * 26))
+    mouth += (speechLevel(time, 'host') - mouth) * (1 - Math.exp(-delta * 26))
     return { blink, mouth }
   }
 }

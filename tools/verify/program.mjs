@@ -1,6 +1,7 @@
 // 番組の構成を、ブラウザを使わずに何百回も組んで確かめる（数秒）。使い方:
 //   node tools/verify/program.mjs [回数]
 // 決まりに反するもの（長すぎる文・重複・合わない異変・収まらない映像）があれば「不良」に数え、失敗で終わる。
+import { existsSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 
 // 開発版だけの処理を省き、ブラウザの外でも読み込めるようにする
@@ -18,6 +19,8 @@ const { createGame, GAME, isScripted } = await import('../../src/core/gameState.
 const { ANOMALIES } = await import('../../src/anomaly/anomalies.ts')
 const { assertOwnPictures, LIGHT_NEWS, NEWS } = await import('../../src/broadcast/newsFeed.ts')
 const { cutAt } = await import('../../src/broadcast/kit.ts')
+const { clipOf, SPEECH } = await import('../../src/broadcast/speech.ts')
+const { collectLines } = await import('../voice/lines.mjs')
 
 const RUNS = Number(process.argv[2] ?? 600)
 /** 1日目を実際に進めて、映像の異変が見える秒数を測る回数 */
@@ -59,6 +62,14 @@ for (const news of ALL_NEWS) {
       if (shown < least) fault('差し込み映像が短い', news.id, `${order + 1}種目 ${shown.toFixed(1)}秒`)
     }
   }
+}
+
+// ---- 読み上げ ----
+for (const { reader, text } of await collectLines()) {
+  const clip = clipOf(reader, text)
+  if (!clip) fault('読み上げの音声がない（tools/voice/generate.mjs で作る）', `${reader}|${text}`)
+  else if (!existsSync(new URL(`../../public/audio/voices/${clip.file}.mp3`, import.meta.url))) fault('音声のファイルがない', clip.file, text)
+  else if (SPEECH.lead + clip.seconds > SHORTEST_PAGE - 0.5) fault('読み上げが長い', text, `${clip.seconds.toFixed(1)}秒`)
 }
 
 /** 帰り道も部屋も歩かず、すぐに着いたことにして、放送の初めまで進める */
