@@ -33,6 +33,7 @@ import { addMesh, clamp01, glow, loft, markDynamic, mergeStatic, type Ring, smoo
 import { createRelief, roundedBox, sheet, turned } from '../../scene/shapes.ts'
 import { createPicture, createRandom, type Ctx } from '../textures.ts'
 import { createLoadedShade, type ShadeModel } from './characters.ts'
+import { bakeCitizen } from './citizens.ts'
 import { growFur } from './park.ts'
 import { addRod } from './street.ts'
 
@@ -1501,6 +1502,9 @@ export function createRiverBoard(library: SurfaceLibrary): RiverBoard {
   }
 }
 
+/** 川の中の人が着ている、上着の色 */
+const WADER_COATS = [0x4a5260, 0x5c5046, 0x3c4046, 0x6a5f58, 0x54404a] as const
+
 /** ANM-50: 川の中から、胸の高さまで静かに立ち上がる濡れた人の列。原点は水面。 */
 export function createWaders(library: SurfaceLibrary): ApproachingModel {
   const object = markDynamic(new Group())
@@ -1514,6 +1518,15 @@ export function createWaders(library: SurfaceLibrary): ApproachingModel {
     const figure = markDynamic(new Group())
     figure.position.set(x, 0, z)
     figure.rotation.y = x * -0.05
+    target.add(figure)
+    const rise = { figure, delay: ((i * 3) % 7) * 0.45 }
+    // 冬服のまま濡れた人が、うつむいて立つ。水面から出るのは、胸から上だけ
+    const citizen = bakeCitizen({ person: i * 5, coat: WADER_COATS[i % WADER_COATS.length], wet: true }, { clip: 'Idle', seconds: i * 1.3, bow: 0.5 })
+    if (citizen) {
+      citizen.position.y = -0.62
+      figure.add(markDynamic(citizen))
+      return rise
+    }
     addMesh(figure, loft([ring(0, -0.5, 0, 0.2, 0.15), ring(0, 0.4, 0, 0.21, 0.14), ring(0, 0.72, 0, 0.2, 0.11), ring(0, 0.83, 0, 0.08, 0.07)], 0.4, 0.008), robe)
     for (const s of [-1, 1]) addMesh(figure, loft([ring(s * 0.2, 0.75, 0, 0.06), ring(s * 0.26, 0.4, 0.02, 0.055), ring(s * 0.25, -0.4, 0.05, 0.045)], 0.4, 0.006), robe)
     const head = new Group()
@@ -1530,8 +1543,7 @@ export function createWaders(library: SurfaceLibrary): ApproachingModel {
     }
     figure.add(head)
     mergeStatic(figure)
-    target.add(figure)
-    return { figure, delay: ((i * 3) % 7) * 0.45 }
+    return rise
   })
   object.add(target)
   return {

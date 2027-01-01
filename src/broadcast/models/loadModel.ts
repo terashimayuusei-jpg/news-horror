@@ -42,9 +42,9 @@ async function shrinkTextures(gltf: GLTF, limit: number): Promise<void> {
   for (const image of shrunk.keys()) image.close()
 }
 
-/** public/ の .glb を読み込む。絵は QUALITY.modelTextureSize までに縮める。 */
-export async function loadModel(url: string): Promise<GLTF> {
+/** public/ の .glb を読み込む。絵は QUALITY.modelTextureSize の scale 倍までに縮める。 */
+export async function loadModel(url: string, scale = 1): Promise<GLTF> {
   const gltf = await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}${url}`, ({ loaded }) => received.set(url, loaded))
-  await shrinkTextures(gltf, QUALITY.modelTextureSize)
+  await shrinkTextures(gltf, QUALITY.modelTextureSize * scale)
   return gltf
 }

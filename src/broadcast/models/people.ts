@@ -1,6 +1,7 @@
 import {
   BufferGeometry,
   CapsuleGeometry,
+  Color,
   ConeGeometry,
   CylinderGeometry,
   DoubleSide,
@@ -13,6 +14,7 @@ import {
 import { ANOMALY_TIMING } from '../broadcastConfig.ts'
 import { addMesh, loft, mergeStatic, type Ring, sampleRings, type SurfaceLibrary, type Vec3 } from '../kit.ts'
 import { createLoadedAnchor, createLoadedPaleFigure, createLoadedTurningMan } from './characters.ts'
+import { bakeCitizen, createCitizen } from './citizens.ts'
 import { createHead, type Head } from './head.ts'
 
 const ring = (x: number, y: number, z: number, rx: number, rz = rx): Ring => ({ center: [x, y, z], rx, rz })
@@ -427,6 +429,8 @@ export interface PedestrianOptions {
   umbrella: boolean
   /** 頭部の細かさ。遠くの人は小さくする */
   detail: number
+  /** 一般の人々の外部モデル（citizens.ts）の、何番目の人か。書かなければ、コードで作った形を使う */
+  person?: number
 }
 
 export interface PedestrianModel {
@@ -451,6 +455,8 @@ export const TURNING_PEDESTRIAN: PedestrianOptions = { coat: 0x3b3a40, umbrella:
 export function createPedestrian(library: SurfaceLibrary, options: PedestrianOptions): PedestrianModel {
   const external = options === TURNING_PEDESTRIAN ? createLoadedTurningMan() : null
   if (external) return external
+  const citizen = options.person === undefined ? null : createCitizen({ person: options.person, coat: options.coat })
+  if (citizen) return citizen
   const { coat, umbrella, detail } = options
   // 群衆の1人は小さくしか映らないため、大きく映す人物の半分の細かさで足りる
   const segments = detail > 64 ? 40 : 20
@@ -569,17 +575,26 @@ export function createPedestrian(library: SurfaceLibrary, options: PedestrianOpt
   }
 }
 
+/** 立ち止まっている人。i で、人物と立ち方が変わる */
+export function createBystander(library: SurfaceLibrary, i: number, coat: number): Group {
+  // 男女が混ざり、隣どうしが似ないように選ぶ
+  const citizen = bakeCitizen({ person: i * 5 + Math.floor(i / 6) * 2, coat: new Color(coat).offsetHSL(0, -0.08, -0.05).getHex() }, { clip: 'Idle', seconds: ((i * 3) % 7) * 1.5 })
+  if (citizen) return new Group().add(citizen)
+  const plain = createPedestrian(library, { coat, umbrella: false, detail: 40 })
+  plain.stand()
+  return plain.object
+}
+
 /** 立ち止まっている後ろ姿の人たち。動かさないので、1つにまとめる。turn は体の向き。 */
 export function createBystanders(library: SurfaceLibrary, places: readonly (readonly [x: number, z: number, turn: number, coat: number])[]): Group {
   const crowd = new Group()
-  for (const [x, z, turn, coat] of places) {
-    const person = createPedestrian(library, { coat, umbrella: false, detail: 40 })
-    person.stand()
+  for (const [i, [x, z, turn, coat]] of places.entries()) {
+    const person = createBystander(library, i, coat)
     // 揃って見えないよう、背の高さを少しずつ変える
-    person.object.scale.setScalar(0.94 + Math.abs(Math.sin(x * 7.3 + z * 3.1)) * 0.08)
-    person.object.position.set(x, 0, z)
-    person.object.rotation.y = turn
-    crowd.add(person.object)
+    person.scale.setScalar(0.94 + Math.abs(Math.sin(x * 7.3 + z * 3.1)) * 0.08)
+    person.position.set(x, 0, z)
+    person.rotation.y = turn
+    crowd.add(person)
   }
   mergeStatic(crowd)
   return crowd

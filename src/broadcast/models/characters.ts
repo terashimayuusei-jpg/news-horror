@@ -37,6 +37,7 @@ import { ANOMALY_TIMING } from '../broadcastConfig.ts'
 import { pipe, sheet, turned } from '../../scene/shapes.ts'
 import { addMesh, smooth, type SurfaceLibrary, type Vec3 } from '../kit.ts'
 import { dressStandoffMan, STANDOFF, type StandoffPose } from './balaclava.ts'
+import { loadCitizens } from './citizens.ts'
 import { createDriverCap } from './driverCap.ts'
 import { createHead } from './head.ts'
 import { loadModel } from './loadModel.ts'
@@ -152,7 +153,7 @@ function splitHair(root: Object3D): void {
 /** 人物の外部モデルを読み込む。シーンを作る前に呼ぶ。読めなかった人物は、コードで作った仮モデルのまま続ける。 */
 export async function loadCharacters(): Promise<void> {
   const late: readonly CharacterId[] = LATE
-  await Promise.all((Object.keys(FILES) as CharacterId[]).filter((id) => !late.includes(id)).map(load))
+  await Promise.all([loadCitizens(), ...(Object.keys(FILES) as CharacterId[]).filter((id) => !late.includes(id)).map(load)])
 }
 
 /** 要る日にだけ読む人物。もう読んであれば、何もしない */

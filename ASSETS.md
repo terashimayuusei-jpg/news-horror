@@ -16,13 +16,16 @@
 | `public/models/alien.glb` | 宇宙人（骨・まばたき・アニメーション付き） | 自作（形・質感・動きのすべてをコードで生成。外部素材は使っていない） | なし | なし |
 | `public/models/giant.glb` | 巨人。岩の体だけで、飾りはない（骨・アニメーション付き） | 自作（形・質感・動きのすべてをコードで生成。外部素材は使っていない） | なし | なし |
 | `public/models/beast.glb` | 長い首と、片腕だけ巨大な獣（骨・アニメーション付き） | 自作（形・質感・動きのすべてをコードで生成。外部素材は使っていない） | なし | なし |
+| `public/models/citizens.glb` | 冬服の一般の人々6人（骨・アニメーション付き） | Microsoft（Microsoft Rocketbox Avatar Library） | https://github.com/microsoft/Microsoft-Rocketbox | MIT License（Copyright (c) 2020 Microsoft）。著作権表示と許諾文の同梱が条件。全文は `public/models/citizens.LICENSE.txt` にあり、ビルドすると配布物に入る |
 | `public/audio/voices/*.mp3` | 番組の読み上げ・取材相手・部屋で聞く声（合成音声） | VOICEVOX Nemo（音声合成エンジン 0.26.0。原稿は自作） | https://github.com/VOICEVOX/voicevox_nemo_engine | VOICEVOX Nemo の利用規約。「VOICEVOX Nemo」と表記すれば商用可（ゲームのクレジットの画面に表記）。公序良俗に著しく反する利用と、機械学習への利用は不可 |
 
 `zombie.glb` の作者・配布元・ライセンスは、ファイルに埋め込まれた情報の転記。素材単体の再配布を避けるため、このリポジトリには含めていない（無い場合はコードで作った仮モデルで動く）。
 
 `newscaster.glb`・`turning_man.glb`・`pale_figure.glb`・`door_intruder.glb`・`sign_worker.glb`・`hanging_shade.glb`・`tv_crawler.glb`・`ghost.glb` は、上の CC0 素材を加工して作ったもの。顔立ち・姿勢・肌の細部・髪・眉・まつ毛・目・生地の模様はコードで生成した。`turning_man.glb` のコートの裾とアニメーション、`pale_figure.glb` の頭・着物・アニメーション、`door_intruder.glb` の雨合羽・鍵・アニメーション、`sign_worker.glb` の作業着・反射ベスト・ヘルメット・ヘッドランプ・覆面・軍手・靴底・アニメーション、`hanging_shade.glb` の巻き布・布切れ・アニメーション、`tv_crawler.glb` の伸びた首と腕・破れたスーツの加工・アニメーション、`ghost.glb` の装束・注連縄・枝角・髪・持ち物・アニメーションも自作。いずれも実在の人物をもとにしていない。`newscaster.glb`・`turning_man.glb`・`door_intruder.glb` は、埋め込みのテクスチャを、画面に映る大きさに合わせて縮めてある（形状・骨・動きは元のまま）。
 
-`three`（MIT License）の著作権表示は、ビルドすると `dist/licenses.md` に入る。配布物から除かない。
+`citizens.glb` は、Rocketbox の人物6体（Medical_Male_01・Business_Male_02・Male_Adult_03・Female_Adult_05・Female_Adult_09・Business_Female_03）と、歩き・立ち姿の動き4つを、`tools/models/citizens.mjs` で加工して作ったもの。上着を厚く長くし、襟巻きを足し、絵を1枚にまとめ、服を染められるようにし、面と骨を減らしてある。作り直すには、元の素材を配布元から取り直す（リポジトリには入れていない）。
+
+`three`（MIT License）の著作権表示は、ビルドすると `dist/licenses.md` に、`citizens.glb` の許諾文は `dist/models/citizens.LICENSE.txt` に入る。どちらも配布物から除かない。
 
 ## 追加したいキャラクター
 
@@ -31,7 +34,6 @@
 | 優先 | ファイル名（案） | キャラクター | 使う場面 | 必要な動き・表情 |
 | :--- | :--- | :--- | :--- | :--- |
 | 4 | `arsonist.glb` | 火を点けて立ち去る人物。フード姿で、顔は見えない | ANM-55 の結末。いまは音だけで表している。任意 | `Strike`（マッチを擦る）・`Walk` |
-| 1 | `citizens.glb`（1つにまとめるか、人物ごとに分ける） | 冬服の一般の人々。男女と年齢の違う6人ほど。コート・ダウン・マフラーなど、暗い色の普段着。1人ずつ服の色を変えられること | 商店街の通行人（ANM-07）・防災訓練の参加者・川の人の列（ANM-50。同じ人物を濡らして使う）。遠目に大勢映るため、1人2万ポリゴン以下が目安 | `Idle`・`Walk` |
 | 2 | `mourners.glb` | 追悼式の参列者。黒い礼服の男女3人ほど。1人は顔が大きく映る | 公園の追悼式（ANM-39） | `Mourn`（頭を垂れて立つ）。顔が映る1人は、こちらを見つめる目の動きと、表情 `eyeBlink`・`eyeWide` |
 | 3 | `road_worker.glb` | 作業着・反射ベスト・ヘルメットの作業員。`sign_worker.glb` と服を共有してよい | 高速道路の工事 | `Idle`・`Work`（誘導灯を振る） |
 

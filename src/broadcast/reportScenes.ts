@@ -81,7 +81,7 @@ import { createFalling, createSteel, createStuckNeedles, type NeedleSpot } from 
 import { createDome, createObservingDesk, createReflector, createStarViews, MONITOR_EYE, STAR_MONITOR } from './models/observatory.ts'
 import { createAbandonedRoad, createHillside, createTunnelGate, createTunnelPortal, createTunnelSign, hillLevel } from './models/oldTunnel.ts'
 import { createBridgePost, createNewBridge, createOldBridge } from './models/oldBridge.ts'
-import { createBystanders, createPedestrian, TURNING_PEDESTRIAN } from './models/people.ts'
+import { createBystander, createBystanders, createPedestrian, TURNING_PEDESTRIAN } from './models/people.ts'
 import { createModelTrain, createRailwayLayout, createToyCrossing, createTracks, LAYOUT } from './models/modelRailway.ts'
 import { createMoon } from './models/moon.ts'
 import { createFireball, createLensPrints, createMushroomCloud } from './models/phenomena.ts'
@@ -2994,7 +2994,7 @@ export function createYearMarketScene(library: SurfaceLibrary): FieldScene {
     { x: 1.5, z: -4.9, facing: 3.2, coat: 0x55606a },
     { x: 0.1, z: -7.2, facing: 0.15, coat: 0x6b5a3c },
   ].map((walker, i) => {
-    const person = createPedestrian(library, i === 0 ? TURNING_PEDESTRIAN : { coat: walker.coat, umbrella: false, detail: 40 })
+    const person = createPedestrian(library, i === 0 ? TURNING_PEDESTRIAN : { coat: walker.coat, umbrella: false, detail: 40, person: i * 5 })
     person.object.rotation.y = walker.facing
     crowd.add(person.object)
     return { ...walker, person, pace: 0.95 + ((i * 7) % 5) * 0.08 }
@@ -3664,11 +3664,10 @@ export function createStargazing(library: SurfaceLibrary): FieldScene {
   }
   place(party, createStarPicnic(library), [0, 0, -1.2], 0.2)
   place(party, createSkyCamera(library), [2.5, 0, -2.2], 0.5)
-  for (const [x, z, turn, coat] of [[-0.55, -3.7, 3.4, 0x3a4a5c], [0.1, -3.9, 3.0, 0x6a3c34], [2.9, -4.4, 2.8, 0x4a4c50]] as const) {
-    const person = createPedestrian(library, { coat, umbrella: false, detail: 40 })
-    person.stand()
-    mergeStatic(person.object)
-    place(party, person.object, [x, lookoutLevel(x, z), z], turn)
+  for (const [i, [x, z, turn, coat]] of ([[-0.55, -3.7, 3.4, 0x3a4a5c], [0.1, -3.9, 3.0, 0x6a3c34], [2.9, -4.4, 2.8, 0x4a4c50]] as const).entries()) {
+    const person = createBystander(library, i, coat)
+    mergeStatic(person)
+    place(party, person, [x, lookoutLevel(x, z), z], turn)
   }
   mergeStatic(party)
   scene.add(markDynamic(party))
