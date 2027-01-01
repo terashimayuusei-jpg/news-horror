@@ -3,10 +3,10 @@ import { pulseBeats } from '../broadcast/models/pulse.ts'
 import { TICKER_ITEMS } from '../broadcast/newsFeed.ts'
 import type { Signal, Ticker } from '../broadcast/tvCanvas.ts'
 import type { GameState, Miss } from '../core/gameState.ts'
-import { type ErodeOutcome, type FatalEnding, type HauntId, type Outcome, type StagedEnding, type WorldOmen, type WorldOutcome, isYardEvent, type YardEvent } from './anomalies.ts'
+import { type ErodeOutcome, type FatalEnding, type HauntId, type Outcome, type RoadEnding, type StagedEnding, type WorldOmen, type WorldOutcome, isYardEvent, type YardEvent } from './anomalies.ts'
 
 /** 失敗の種類。fatal 系は異変ごとに決まり、残りは誤指摘と侵食の上限到達。 */
-export type Ending = FatalEnding | 'mistakes' | 'erosion'
+export type Ending = FatalEnding | RoadEnding | 'mistakes' | 'erosion'
 
 /** 演出の時刻（秒）。映像・効果音・字幕がこの値を参照する。 */
 export const TIMELINE = {
@@ -109,8 +109,8 @@ export const TIMELINE = {
   intercom: { ring: 0.15, turn: 0.45, lit: 0.5, steps: [1.35, 1.9, 2.35], open: 2.65, away: 3.6 },
   /** curtain: カーテンが動き出す時刻・そちらを見る間・閉まりきる時刻・裏から押される時刻・口を開ける時刻 */
   curtain: { slide: 0.2, look: 0.4, drawn: 1.25, press: 1.5, open: 2.6, away: 3.6 },
-  /** airCrack: 空中のひびが伸びる時刻・そちらを見る間・破片が抜け始める時刻・穴の奥の目が開く時刻 */
-  airCrack: { cracks: [0.25, 0.95, 1.6], look: 0.5, fall: 2.05, eye: 2.75, away: 3.7 },
+  /** airCrack: 空中のひびが伸びる時刻・そちらを見る間・隙間が開き始める時刻・縁に指が掛かる時刻 */
+  airCrack: { cracks: [0.25, 0.95, 1.6], look: 0.5, part: 2, grip: 2.75, away: 3.9 },
   /** needleCeiling: 屋根の音が変わる時刻・見上げる間・針の先が出始める時刻・長い1本が目の前まで突き抜ける時刻 */
   needleCeiling: { patter: 0.15, look: 0.5, pierce: 0.95, stab: 2.6, away: 3.7 },
   /** clawWall: 右の壁を見る間と、内側から引っかかれる時刻 */
@@ -382,6 +382,22 @@ export const TIMELINE = {
     blackout: 9.2,
     end: 10.7,
   },
+  // 帰り道で来る死。どれも、気づいた時には目の前にいる。短く断ち切る
+  /** mouth は、口が開ききる時刻 */
+  roadBeast: { message: 0, messageEnd: 0, mouth: 0.56, blackout: 0.84, end: 2.9 },
+  /** up は見上げる時刻、land は足の裏が着く時刻 */
+  roadGiant: { message: 0, messageEnd: 0, up: 0.32, land: 1.3, blackout: 1.27, end: 3.4 },
+  /** fall は自販機が倒れる時刻、leap は飛びかかる時刻、claw は爪が届く時刻 */
+  roadBear: { message: 0, messageEnd: 0, fall: 0.3, leap: 0.34, claw: 0.98, blackout: 1.22, end: 2.9 },
+  /** stop は針が目の前で止まる時刻、drive は突き刺さる時刻 */
+  roadNeedle: { message: 0, messageEnd: 0, stop: 0.24, drive: 1, blackout: 1.06, end: 2.8 },
+  /** turn は振り返る時刻、hit は着く時刻 */
+  roadTrain: { message: 0, messageEnd: 0, turn: 0.26, hit: 1.16, blackout: 1.16, end: 3.2 },
+  /** grab は腕が掴む時刻 */
+  roadRift: { message: 0, messageEnd: 0, grab: 0.26, blackout: 1.35, end: 3.1 },
+  roadPost: { message: 0, messageEnd: 0, grab: 0.2, blackout: 1.1, end: 2.9 },
+  /** turn は振り返る時刻、close は顔が届く時刻 */
+  roadMirror: { message: 0, messageEnd: 0, turn: 0.2, close: 0.95, blackout: 1.2, end: 3 },
   abduction: {
     message: 0.7,
     messageEnd: 4.1,
@@ -597,7 +613,7 @@ export const ESCALATION = {
   intercomLit: 5,
   /** curtain が、その後も窓を覆っている割合 */
   curtainRemain: 0.62,
-  /** airCrack を見る向き（ラジアン）と、その後も奥の目が覗く間隔（秒） */
+  /** airCrack を見る向き（ラジアン）と、その後、指が縁を掴み直す間隔（秒） */
   crackView: { yaw: 0.4, pitch: 0.2 },
   crackPeekEvery: 19,
   /** needleCeiling で見上げる角度（ラジアン）と、その後、針が1本ずつ落ちてくる間隔（秒）と本数 */
@@ -826,6 +842,10 @@ export interface Atmosphere {
   facingDoor: number
   /** 帰り道に残っている、見逃した異変の跡 */
   traces: Traces
+  /** 帰り道で待っている、命を奪いに来るもの。1日に1つまで。null は、何も待っていない */
+  ambush: AmbushId | null
+  /** それに捕まってからの秒数。null は、まだ捕まっていない */
+  struck: number | null
   /** 迫ってきた顔で TV が隠れている。この間は、番組を撮らない */
   tvHidden: boolean
   /** 視界の傾き（ラジアン） */
@@ -893,6 +913,35 @@ export function tracesOn(day: number, misses: readonly Miss[]): Traces {
     if (nights > 0 && !crowded && kept.length < TRACE_LIMIT) kept.push([id, nights])
   }
   return Object.fromEntries(kept)
+}
+
+/** 見逃した翌日の帰り道で、死が来る異変。最後の日には流さない（翌日の帰り道がないため）。先に書いたものを優先する */
+export const NEXT_DAY = ['ANM-38', 'ANM-45', 'ANM-91', 'ANM-88'] as const
+/** 帰り道に残る跡のうち、近づき方や見つめ方を誤ると、命を奪われるもの。上の4つが待っていない日に、1つだけが牙を剥く */
+const TRAPS = ['ANM-35', 'ANM-87', 'ANM-47', 'ANM-33'] as const satisfies readonly TraceId[]
+export type AmbushId = (typeof NEXT_DAY)[number] | (typeof TRAPS)[number]
+
+/** 帰り道で待つものと、その結末 */
+export const AMBUSH_ENDINGS: Readonly<Record<AmbushId, RoadEnding>> = {
+  'ANM-38': 'roadBeast',
+  'ANM-45': 'roadGiant',
+  'ANM-91': 'roadBear',
+  'ANM-88': 'roadNeedle',
+  'ANM-47': 'roadTrain',
+  'ANM-87': 'roadRift',
+  'ANM-33': 'roadPost',
+  'ANM-35': 'roadMirror',
+}
+
+/** 指定した日（0 から）の帰り道で待つもの。NEXT_DAY は、見逃した翌日だけ。避ければ、それで終わりになる */
+export function ambushOn(day: number, misses: readonly Miss[], traces: Traces = tracesOn(day, misses)): AmbushId | null {
+  return NEXT_DAY.find((id) => misses.some((miss) => miss.id === id && day - miss.day === 1)) ?? TRAPS.find((id) => traces[id] !== undefined) ?? null
+}
+
+/** 次に歩く帰り道で待つもの。日の決め方は tracesAhead と同じ */
+export function ambushAhead({ phase, day, misses, checkpoint }: Pick<GameState, 'phase' | 'day' | 'misses' | 'checkpoint'>): AmbushId | null {
+  if (phase === 'finished' || phase === 'sleeping') return ambushOn(day + 1, misses)
+  return ambushOn(day, phase === 'gameover' || phase === 'dying' ? checkpoint.misses : misses)
 }
 
 /** 次に歩く帰り道に残る跡。放送が終わったら翌日の、ゲームオーバーならその日の最初の道になる */
@@ -996,6 +1045,8 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
     outside: false,
     facingDoor: 0,
     traces: tracesOn(state.day, state.misses),
+    ambush: null,
+    struck: null,
     entryLight: 0,
     standing: null,
     supper: null,
@@ -1033,6 +1084,8 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
     case 'walking':
       a.signal = 'off'
       a.outside = a.tvHidden = true
+      // 道をもう1度歩かされる間（ANM-19）は、待っていない。避けた後だから
+      if (!state.looped) a.ambush = ambushOn(state.day, state.misses, a.traces)
       break
     case 'home': {
       const { fade, dark } = TIMELINE.home
@@ -1230,10 +1283,10 @@ export function computeAtmosphere(state: Readonly<GameState>, time: number): Atm
         a.view = { yaw: watching * yaw - near * 0.06, pitch: watching * pitch - near * 0.03, freedom: 1 - watching, haste: 1.8 }
         a.eyeOffset = [near * 0.6, near * 0.36, near * -1.15]
       } else if (outcome?.kind === 'player_erode' && outcome.haunt === 'airCrack') {
-        // 何もない所に走るひびへ顔を寄せ、奥の目と目が合って身を引く
-        const { cracks, look, eye, away } = TIMELINE.airCrack
+        // 何もない所に走るひびへ顔を寄せ、縁に指が掛かって身を引く
+        const { cracks, look, grip, away } = TIMELINE.airCrack
         const watching = smooth(look, look + 0.55, t) * (1 - smooth(away, away + 0.7, t))
-        const near = smooth(cracks[1], eye - 0.15, t) * (1 - smooth(eye + 0.2, eye + 0.45, t) * 0.5) * watching
+        const near = smooth(cracks[1], grip - 0.15, t) * (1 - smooth(grip + 0.25, grip + 0.5, t) * 0.5) * watching
         const { yaw, pitch } = ESCALATION.crackView
         a.view = { yaw: watching * yaw, pitch: watching * pitch, freedom: 1 - watching, haste: 2 }
         a.eyeOffset = [near * -0.24, near * 0.2, near * -0.62]
@@ -1362,14 +1415,15 @@ export function floodLevel(t: number): number {
   return low + (high - low) * ((t - from) / (to - from))
 }
 
-/** airCrack の穴の奥で、目が開いている度合い（0〜1）と、何度目か。初めに目が合った後は、間を置いて覗く。 */
-export function crackPeek(age: number): { open: number; index: number } {
-  const { eye, away } = TIMELINE.airCrack
-  const first = away + 1.2
-  if (age < first) return { open: smooth(eye, eye + 0.14, age) * (1 - smooth(first - 0.25, first, age)), index: 0 }
+/** airCrack の縁に、指が掛かっている度合い（0〜1）と、何度目か。初めの後は、いったん奥へ引き、間を置いて掴み直す。 */
+export function crackPeek(age: number): { grip: number; index: number } {
+  const { grip, away } = TIMELINE.airCrack
+  const first = away + 2
+  if (age < first) return { grip: smooth(grip, grip + 0.16, age), index: 0 }
   const index = Math.floor((age - first) / ESCALATION.crackPeekEvery)
   const since = age - first - index * ESCALATION.crackPeekEvery
-  return { open: index === 0 ? 0 : smooth(0, 0.7, since) * (1 - smooth(5.2, 5.5, since)), index }
+  // ゆっくり緩んで暗がりへ戻り、しばらくして、また掛かる
+  return { grip: 1 - smooth(6, 8.5, since) * (1 - smooth(ESCALATION.crackPeekEvery - 0.3, ESCALATION.crackPeekEvery, since)), index }
 }
 
 /** needleCeiling で、これまでに落ちた針の本数と、最後の1本が落ち始めてからの秒数。 */
@@ -1695,11 +1749,26 @@ function applySleep(a: Atmosphere, t: number): void {
   a.blackout = Math.max(drowsy * 0.75, smooth(eyesClosed - 0.9, eyesClosed, t))
 }
 
+const ROAD_IDS = Object.fromEntries(Object.entries(AMBUSH_ENDINGS).map(([id, ending]) => [ending, id])) as Record<RoadEnding, AmbushId>
+
 function applyEnding(a: Atmosphere, ending: Ending, t: number, time: number): void {
   const { blackout } = TIMELINE[ending]
   /** 結末の途中で、目を閉じている度合い */
   let closed = 0
   switch (ending) {
+    case 'roadBeast':
+    case 'roadGiant':
+    case 'roadBear':
+    case 'roadNeedle':
+    case 'roadTrain':
+    case 'roadRift':
+    case 'roadPost':
+    case 'roadMirror':
+      // 帰り道のまま。描くのは scene/wayAmbush.ts
+      a.outside = a.tvHidden = true
+      a.ambush = ROAD_IDS[ending]
+      a.struck = t
+      break
     case 'windowIntruder': {
       const line = TIMELINE.windowIntruder
       a.breakIn = t

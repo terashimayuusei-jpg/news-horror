@@ -1,5 +1,4 @@
 import type { TraceId, Traces } from '../anomaly/escalation.ts'
-import type { Vec3 } from '../broadcast/kit.ts'
 import type { Walker } from '../core/walker.ts'
 import { createDevouredTrace, createWadersTrace } from './traceApproach.ts'
 import {
@@ -8,7 +7,7 @@ import {
 import { CALM } from './townMood.ts'
 import { createBalloonsTrace, createEmptyTrace, createImpactTrace, createInkTrace, createNoonTrace, createOutageTrace, createStormTrace, createTideTrace } from './traceSky.ts'
 import { createChasmTrace, createFissureTrace, createMonitorTrace, createQuakeTrace, createRailTrace, createRiftTrace, createSunkenTrace } from './traceGround.ts'
-import { type Trace, type TraceCue, type TraceHost, type TraceStop, type TraceView, turnBetween } from './traceKit.ts'
+import { type Lamp, STILL, type Trace, type TraceCue, type TraceHost, type TraceStop, type TraceView, turnBetween } from './traceKit.ts'
 import {
   createAjarTrace, createBlackPostTrace, createCatBillTrace, createCondolenceTrace, createDoorsTrace, createExtraStepTrace, createFlagsTrace, createMailTrace, createMirrorTrace, createNoticeTrace, createSwingTrace, createVendingEyesTrace,
   createWantedTrace, createWatchingTrace,
@@ -66,9 +65,9 @@ const IDS = Object.keys(MAKERS) as TraceId[]
 export interface WayTraces {
   /** この跡に要る物を作る。準備で写しておく地点を返す。すべて作ってあれば空 */
   build(traces: Traces): readonly TraceStop[]
-  /** 作ってある跡だけを見せる。moved は、影を描き直すべきか */
-  update(deltaSeconds: number, walker: Pick<Walker, 'x' | 'z' | 'yaw' | 'distance'>, traces: Traces, halfView: number): { restarted: boolean; moved: boolean; cues: readonly TraceCue[] }
-  bulb(x: number): { at: Vec3; intensity: number; tint?: number } | null
+  /** 作ってある跡だけを見せる。moved は、影を描き直すべきか。view と cues は、道で待つもの（wayAmbush.ts）も続けて使う */
+  update(deltaSeconds: number, walker: Pick<Walker, 'x' | 'z' | 'yaw' | 'pitch' | 'distance'>, traces: Traces, halfView: number): { restarted: boolean; readonly moved: boolean; cues: readonly TraceCue[]; view: TraceView }
+  bulb(x: number): Lamp | null
   blocks(x: number, z: number): boolean
 }
 
@@ -93,7 +92,7 @@ export function createWayTraces(host: TraceHost): WayTraces {
       if (stops.length > 0) shown = ''
       return stops
     },
-    update(delta, { x, z, yaw, distance }, traces, halfView) {
+    update(delta, { x, z, yaw, pitch, distance }, traces, halfView) {
       const wanted = IDS.map((id) => stageOf(traces, id)).join('')
       let moved = false
       const restarted = shown !== wanted || distance === 0
@@ -101,6 +100,7 @@ export function createWayTraces(host: TraceHost): WayTraces {
       if (restarted) {
         live = []
         Object.assign(host.mood, CALM)
+        Object.assign(host.unrest, STILL)
         for (const id of IDS) {
           const trace = made.get(id)
           if (!trace) continue
@@ -120,6 +120,7 @@ export function createWayTraces(host: TraceHost): WayTraces {
         x,
         z,
         yaw,
+        pitch,
         distance,
         delta,
         clock,
@@ -132,7 +133,14 @@ export function createWayTraces(host: TraceHost): WayTraces {
         },
       }
       for (const { trace, stage } of live) trace.update?.(view, stage)
-      return { restarted, moved, cues }
+      return {
+        restarted,
+        get moved() {
+          return moved
+        },
+        cues,
+        view,
+      }
     },
     bulb(x) {
       for (const { trace, stage } of live) {

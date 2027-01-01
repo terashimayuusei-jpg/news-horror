@@ -20,7 +20,8 @@ import {
 import { QUALITY } from '../broadcast/broadcastConfig.ts'
 import { addSky, baseScene, place } from '../broadcast/fieldKit.ts'
 import { addCable, addMesh, clamp01, createSpot, disposeSceneResources, markDynamic, mergeStatic, type SurfaceLibrary, type Vec3, worldBox } from '../broadcast/kit.ts'
-import type { Traces } from '../anomaly/escalation.ts'
+import { type AmbushId, AMBUSH_ENDINGS, type Atmosphere, type Traces } from '../anomaly/escalation.ts'
+import type { RoadEnding } from '../anomaly/anomalies.ts'
 import { createConvenienceStore } from '../broadcast/models/convenienceStore.ts'
 import { createLettering } from '../broadcast/models/goods.ts'
 import { type Apartment, createApartment } from '../broadcast/models/infrastructure.ts'
@@ -39,7 +40,8 @@ import { buildRow, createTownKit } from './townKit.ts'
 import { createTownShop, SHOP_ROWS, type ShopLook } from './townShops.ts'
 import { createSkyline } from './townSkyline.ts'
 import { CALM, createTownDress, type TownMood } from './townMood.ts'
-import type { Pane, TraceCue, TraceHost } from './traceKit.ts'
+import { type Pane, STILL, type TraceCue, type TraceHost, type TraceStop, type Unrest } from './traceKit.ts'
+import { createWayAmbush } from './wayAmbush.ts'
 import { createOwnBack } from './ownBack.ts'
 import { createWayTraces, type WayTraces } from './wayTraces.ts'
 import { createPoolPicture, createStreetWorks, LAMP_HEIGHT, type Pole } from './townStreet.ts'
@@ -115,13 +117,16 @@ export const WAY_HOME: WalkPlan & { levelAt(x: number, z: number): number; goal:
 /** 足元の材質。足音を替える */
 export type Footing = 'road' | 'steel' | 'slab' | 'floor'
 
+/** その日の道の様子 */
+export type WayMood = Pick<Atmosphere, 'traces' | 'ambush' | 'struck'>
+
 export interface WayHome {
   scene: Scene
   camera: PerspectiveCamera
-  /** walker の立つ所から見た姿にする。seconds は歩き始めてからの秒数、turning はドアへ向き直る割合（0〜1）。返すのは、跡が立てる音 */
-  update(time: number, deltaSeconds: number, walker: Pick<Walker, 'x' | 'z' | 'yaw' | 'pitch' | 'distance' | 'pace'>, turning: number, traces: Traces): readonly TraceCue[]
-  /** 見逃した異変の跡を作る。返した地点を順に写すと、増えた物がすべて揃う */
-  buildTraces: WayTraces['build']
+  /** walker の立つ所から見た姿にする。turning はドアへ向き直る割合（0〜1）。返すのは、跡が立てる音と、待っていたものに捕まったときの結末 */
+  update(time: number, deltaSeconds: number, walker: Pick<Walker, 'x' | 'z' | 'yaw' | 'pitch' | 'distance' | 'pace'>, turning: number, scene: WayMood): { cues: readonly TraceCue[]; caught: RoadEnding | null }
+  /** 見逃した異変の跡と、道で待つものを作る。返した地点を順に写すと、増えた物がすべて揃う */
+  buildTraces(traces: Traces, ambush: AmbushId | null): Promise<readonly TraceStop[]>
   /** そこには、跡の人が立っているか */
   blocks: WayTraces['blocks']
   /** 道端のテレビに映る、自分の後ろ姿を写す。映るときだけ働く */
@@ -130,7 +135,7 @@ export interface WayHome {
   isHome(walker: Pick<Walker, 'x' | 'z'>): boolean
   footing(walker: Pick<Walker, 'x' | 'z'>): Footing
   /** 準備のために、すべてを一度ずつ描かせる。返した地点を順に写すと、見える物がすべて揃う */
-  readonly stops: readonly { x: number; z: number; yaw: number }[]
+  readonly stops: readonly TraceStop[]
   resize(aspect: number): void
   dispose(): void
 }
@@ -398,7 +403,10 @@ export function createWayHome(library: SurfaceLibrary, environment: Texture, soa
   })
   place(arcade, createBicycle(library, 0x4a5a52), [3.6, 0.12, 12.4], 0.2)
   for (const [x, z, h] of [[-3.8, 10.8, 0.8], [3.8, 11, 0.62], [3.8, 24.4, 0.7], [-3.8, 31, 0.75], [-3.8, 43.8, 0.7]] as const) place(arcade, createPlanter(library, h), [x, 0.12, z])
-  place(town.branch, createVendingMachine(library, 0xa8202a, 21), [17.3, 0.12, branch - 4.15], 0)
+  // 裏に何かが潜むと、揺れて倒れる（ANM-91）
+  const machine = createVendingMachine(library, 0xa8202a, 21)
+  mergeStatic(machine)
+  place(town.branch, markDynamic(machine), [17.3, 0.12, branch - 4.15], 0)
   place(town.branch, createBicycle(library, 0x8a2f2f), [12, 0.12, branch + 3.85], Math.PI / 2 + 0.1)
   for (const [x, z, h] of [[24.2, branch - 3.9, 0.7], [18, branch + 3.9, 0.8]] as const) place(town.branch, createPlanter(library, h), [x, 0.12, z])
   // 放送の住宅街と同じ小物を、同じ並びで置く。異変の跡が、同じ場所に残るようにするため
@@ -554,7 +562,10 @@ export function createWayHome(library: SurfaceLibrary, environment: Texture, soa
   const mood: TownMood = { ...CALM }
   const dress = createTownDress(scene, [land, ...Object.values(town)], skyline.object, sky, ambient, apartment.setScreenLight)
   const mine = createOwnBack(library, scene)
-  const traced = createWayTraces({ library, scene, town, monitor: mine.monitor, post, nobori, mirror, mood, tour: stops, soaked: soakedKit, humanPhoto, ...built })
+  const unrest: Unrest = { ...STILL }
+  const host: TraceHost = { library, scene, town, monitor: mine.monitor, machine, unrest, post, nobori, mirror, mood, tour: stops, soaked: soakedKit, humanPhoto, ...built }
+  const traced = createWayTraces(host)
+  const lurking = createWayAmbush(host, camera)
   /** 真昼の太陽。街灯の灯の1つを、遠くへ移して使う */
   const daylight = (light: SpotLight, x: number, z: number): void => {
     const [px, pz] = [Math.round(x / 6) * 6, Math.round(z / 6) * 6]
@@ -584,10 +595,12 @@ export function createWayHome(library: SurfaceLibrary, environment: Texture, soa
     scene,
     camera,
     stops,
-    buildTraces: traced.build,
+    async buildTraces(traces, ambush) {
+      return [...traced.build(traces), ...(await lurking.build(ambush))]
+    },
     blocks: traced.blocks,
     shoot: (renderer) => mine.shoot(renderer, bag),
-    update(time, deltaSeconds, walker, turning, traces) {
+    update(time, deltaSeconds, walker, turning, { traces, ambush, struck }) {
       const { distance, pace } = walker
       // 着いたら、ドアの正面へ寄る
       const x = MathUtils.lerp(walker.x, WAY_HOME.goal[0], turning)
@@ -619,10 +632,13 @@ export function createWayHome(library: SurfaceLibrary, environment: Texture, soa
         slot.light.intensity = lamps[slot.lamp].intensity * slot.level
       }
       settled = true
-      const { restarted, moved, cues } = traced.update(deltaSeconds, walker, traces, Math.atan(Math.tan(MathUtils.degToRad(ROUTE.fov / 2)) * camera.aspect))
+      const laid = traced.update(deltaSeconds, walker, traces, Math.atan(Math.tan(MathUtils.degToRad(ROUTE.fov / 2)) * camera.aspect))
+      const { restarted, cues, view } = laid
+      const stage = ambush && ambush in traces ? Math.min(traces[ambush as keyof Traces] ?? 1, 2) : 1
+      const caught = lurking.walk(ambush, view, stage, struck !== null, restarted) && ambush ? AMBUSH_ENDINGS[ambush] : null
       if (restarted) dress.wear(mood)
       mine.follow(walker, level)
-      if (moved) for (const { light } of slots) light.shadow.needsUpdate = true
+      if (laid.moved) for (const { light } of slots) light.shadow.needsUpdate = true
       if (mood.noon) daylight(slots[0].light, x, z)
       else if (slots[0].light.decay === 0) {
         // 夜へ戻す
@@ -632,15 +648,18 @@ export function createWayHome(library: SurfaceLibrary, environment: Texture, soa
       }
       // 停電の間も、灯荘の廊下の灯だけは残る
       if (!mood.power) for (const { light, lamp } of slots) if (!lamps[lamp].home) light.intensity = 0
+      // 足音が近づくたびに、街灯が弱まる（ANM-45）
+      const lit = 1 - unrest.dark
+      if (!mood.noon) for (const { light } of slots) light.intensity *= lit
       pools.forEach(({ pool, material, section }, i) => {
         const real = slots.find(({ lamp }) => lamp === i)?.level ?? 0
-        material.opacity = 1 - real
+        material.opacity = (1 - real) * lit
         pool.visible = real < 1 && town[section].visible && !mood.noon && (mood.power || lamps[i].home === true) && !overGap(lamps[i].at)
       })
-      for (const { cone, section } of cones) cone.visible = town[section].visible && !mood.noon && mood.power
-      const bulb = traced.bulb(x)
+      for (const { cone, section } of cones) cone.visible = town[section].visible && !mood.noon && mood.power && lit > 0.5
+      const bulb = unrest.lamp ?? traced.bulb(x)
       window.color.set(bulb ? (bulb.tint ?? 0xffc47e) : shine.color)
-      window.intensity = mood.power ? (bulb?.intensity ?? shine.intensity) : 0
+      window.intensity = unrest.lamp ? unrest.lamp.intensity : mood.power ? (bulb?.intensity ?? shine.intensity) * lit : 0
       if (bulb) window.position.set(...bulb.at)
       else if (x < -15) window.position.set(ROUTE.store.x, 2.45, ROUTE.store.z - 1.2)
       else window.position.set(2.2, 3.9, 0)
@@ -659,8 +678,21 @@ export function createWayHome(library: SurfaceLibrary, environment: Texture, soa
       const [side, ahead] = [0.15, 0.46]
       bag.position.set(x + side * cos - ahead * sin, level + ROUTE.eye - 0.8 + bob * 1.5, z - side * sin - ahead * cos)
       bag.rotation.set(Math.sin(step) * 0.05 * weight + Math.sin(time * 1.3) * 0.01, yaw, Math.cos(step) * 0.04 * weight, 'YXZ')
-      bag.visible = true
-      return cues
+      // 地面の揺れ
+      const quake = unrest.shake
+      if (quake > 0.001) {
+        camera.position.y += Math.sin(time * 61) * 0.035 * quake
+        camera.position.x += Math.sin(time * 47) * 0.02 * quake
+        camera.rotation.z += Math.sin(time * 39) * 0.018 * quake
+      }
+      bag.visible = struck === null
+      if (struck !== null && ambush) {
+        const near = lurking.strike(ambush, struck, { at: [x, level + ROUTE.eye, z], yaw, pitch: walker.pitch }, stage)
+        window.color.set(near.tint ?? shine.color)
+        window.intensity = near.intensity
+        window.position.set(...near.at)
+      }
+      return { cues, caught }
     },
     isHome({ x, z }) {
       return WAY_HOME.levelAt(x, z) > floor - 0.01 && Math.hypot(x - WAY_HOME.goal[0], z - WAY_HOME.goal[1]) < ROUTE.arrive

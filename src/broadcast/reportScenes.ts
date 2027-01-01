@@ -30,7 +30,7 @@ import { lights, uniform } from 'three/tsl'
 import { ANOMALY_TIMING, QUALITY } from './broadcastConfig.ts'
 import { addSky, baseScene, boundsOf, type FieldScene, place, track } from './fieldKit.ts'
 import { addCable, addMesh, CAMERA_INDEXES, type CameraIndex, type CameraSet, createSpot, FieldCamera, FOOTAGE_FRAME, freezeShadows, glow, markDynamic, mergeStatic, smooth, type SurfaceLibrary, type Vec3, worldBox } from './kit.ts'
-import { createAirCrack, crackSpread } from './models/airCrack.ts'
+import { createAirCrack } from './models/airCrack.ts'
 import { STANDOFF, standoffPose, type StandoffShot, standoffShot } from './models/balaclava.ts'
 import { createBakeryFront, createBakeryOven, createBreadShelf } from './models/bakeryShop.ts'
 import { createBear, createBuriedHead, createInterviewee, createStandoffMan, createVisitant, type IntervieweeId, type IntervieweeModel, SHELF_PALLOR } from './models/characters.ts'
@@ -41,7 +41,7 @@ import { createCity } from './models/city.ts'
 import { createChildRoom, createKeepsakes, createRandoseru, createSchoolHat, createShoulderHair } from './models/childRoom.ts'
 import { CLOCK_SHOP, createClockShop } from './models/clockShop.ts'
 import { createChairRow, createGoldScreen, createLectern, createPhotoWall, createPopulationBoard, createStageBackdrop, createStageFlowers } from './models/ceremony.ts'
-import { createConvenienceStore, createCordon, createGlassCrumbs, STORE } from './models/convenienceStore.ts'
+import { createBrokenPane, createConvenienceStore, createCordon, createGlassCrumbs, STORE } from './models/convenienceStore.ts'
 import { createCorridorLamp, createDoorstep, createFlatDoor, createRailing, FLAT_DOOR } from './models/corridor.ts'
 import { createDealerDesk, createExchangeScreens, createOfficeChair, createPriceWall, createTickerRing } from './models/exchange.ts'
 import { createBouquet, createDriverCab } from './models/driverCab.ts'
@@ -55,13 +55,13 @@ import { createCabbageField, createCabbageHead, createGreenhouse, createKeiTruck
 import { createFingers } from './models/fingers.ts'
 import { clingSeconds, createForestShrine, createGrove, createSearcher, createSearchMarks, createTreeRibbon, forestLevel, SHRINE } from './models/forestSearch.ts'
 import { createFishShop } from './models/fishShop.ts'
-import { createFlock, type FlockStage } from './models/flock.ts'
+import { createFlock, FLOCK_FACE, type FlockStage } from './models/flock.ts'
 import { createFogGlass } from './models/fogWriting.ts'
 import { createFoldedMan, FOLDED } from './models/foldedMan.ts'
 import { createBootSole, createFootprints, createSnowSole, walk } from './models/footprints.ts'
 import { BAR, createGrillBar, createSkewerGrill, createSmoke, GRILL } from './models/grillBar.ts'
 import { createFlakes, createLodge, createSnowFence, createSnowField, createSnowGauge, createSnowShovel, createSnowyWood, HIGHLAND, snowLevel } from './models/highland.ts'
-import { CAN, createCanopy, createFuelCans, createKeroseneDispenser, createPetrolPump, createPriceSign, createStationShop, createTankHands } from './models/fuelStation.ts'
+import { CAN, createCanopy, createFuelCans, createKeroseneDispenser, createPetrolPump, createPriceSign, createStationShop, createTankHand } from './models/fuelStation.ts'
 import { createBalloonLight, createBridge, createGantry, createPlatform as createStationPlatform, createRevetment, createRiverWater, createWaterGauge, createWorkTruck, TRACK_GAP } from './models/infrastructure.ts'
 import { createDoorCamera, createIntercom, INTERCOM } from './models/intercom.ts'
 import { createFlyingHouse, createFlyingLeaves, createForecastScreen, createLighthouse, createPalm, createQuay, createSeaSpray, createStormSea, createWeatherOffice, PORT, SCREEN_HEIGHT } from './models/islandPort.ts'
@@ -73,11 +73,11 @@ import { createBookCart, createCeilingPanel, createNightNotice, createPottedPlan
 import { createBareTree, createBrokenBench, createGrassTufts, createMemorial, createParkFence, createStraw } from './models/park.ts'
 import { createDryingRail, createHumidifier, createHygrometer, createKettlePot, createKotatsu, createLivingRoom, createLowShelf, createStove, HUMIDIFIER_TOP, PANES } from './models/livingRoom.ts'
 import { createLiveCrowd, createLiveStage, createSinger, LIVE } from './models/liveHouse.ts'
-import { createBallTray, createClothedTable, createFestiveCurtain, createLotteryDrum, createPrizeBoard, createPrizeShelf, DRUM } from './models/lottery.ts'
+import { createBallTray, createClothedTable, createFestiveCurtain, createLotteryDrum, createPrizeBoard, createPrizeShelf, DRUM, SWAPPED_BALLS } from './models/lottery.ts'
 import { createCatBoard, createCatHome } from './models/lostCat.ts'
 import { createMannequin } from './models/mannequin.ts'
 import { createFalling, createSteel, createStuckNeedles, type NeedleSpot } from './models/needles.ts'
-import { createDome, createObservingDesk, createReflector, createStarViews, STAR_MONITOR } from './models/observatory.ts'
+import { createDome, createObservingDesk, createReflector, createStarViews, MONITOR_EYE, STAR_MONITOR } from './models/observatory.ts'
 import { createAbandonedRoad, createHillside, createTunnelGate, createTunnelPortal, createTunnelSign, hillLevel } from './models/oldTunnel.ts'
 import { createBridgePost, createNewBridge, createOldBridge } from './models/oldBridge.ts'
 import { createBystanders, createPedestrian, TURNING_PEDESTRIAN } from './models/people.ts'
@@ -97,7 +97,6 @@ import {
   createBookbinder,
   createCurveMirror,
   createDuck,
-  createEdgeHands,
   createGiant,
   createHangingShade,
   createLifebuoy,
@@ -125,7 +124,7 @@ import { addHangingTowel, addPeg, createRooftop, createWickerBasket, DRYING } fr
 import { createFacingTower, createSkyDeck, createSunDisc, createViewer, createViewGuide, SKY_DECK } from './models/skyDeck.ts'
 import { createEmptyRoom, createSiegeHouse, createSiegeOfficer, SIEGE } from './models/siegeHouse.ts'
 import { createSkyEye } from './models/skyEye.ts'
-import { createSlotArms } from './models/slotArm.ts'
+import { createEdgeHands, createSlotArms } from './models/slotArm.ts'
 import { createPassFurniture, createPassGround, createPlowBlade, createSnowLumps, createSnowSpray, passCenter, passLevel } from './models/snowPass.ts'
 import { createCoatRack, createHangingBanner, createPlatform, createSaleCard, createSaleWagon } from './models/store.ts'
 import { createRuinedHouse, createStormTown, createTerrace, createWreckMaterials } from './models/stormTown.ts'
@@ -242,7 +241,8 @@ export function createCabbageFarm(library: SurfaceLibrary): FieldScene {
     to: 5,
     step: 0.44,
     harvested: (x, z) => x > -0.95 && x < 2.8 && z > -4.6,
-    spots: [[13, 11]],
+    // 引きとアップに映る1株と、取材の映像で、農家の後ろに見える1株
+    spots: [[13, 11], [22, 29]],
     dense: { x: -1, z: 0.2, near: 1.5, middle: 7.5 },
   })
   scene.add(crop.object)
@@ -273,15 +273,14 @@ export function createCabbageFarm(library: SurfaceLibrary): FieldScene {
   const cabbage = createSingleCabbage(library, 7)
   held.add(cabbage)
 
-  // 異変の間だけ現れる、顔の混じった白菜。畑では手前の1株と、取材では抱えた1株と入れ替わる
+  // 異変の間だけ現れる、顔の混じった白菜。映像ごとに、畑の1株と入れ替わる。農家の抱える1つは、いつも普通の白菜
   const head = createCabbageHead(library)
   const headBounds = new Box3()
-  const [spot] = crop.spots
   scene.add(head.object)
 
   const views: CameraSet = [
     new FieldCamera(44, [-1.6, 1.95, 4.5], [-0.2, 0.72, -3], 0.6),
-    new FieldCamera(32, [-0.42, 0.88, 1.07], [-1.25, 0.32, 0.07], 0.5),
+    new FieldCamera(32, [-0.42, 0.88, 1.07], [-1.56, 0.35, 0.33], 0.5),
     new FieldCamera(36, [0.05, 1.5, 0.62], [0.6, 1.36, -1.5], 0.8),
   ]
   const refreshShadows = createShadowRefresh(scene)
@@ -299,33 +298,22 @@ export function createCabbageFarm(library: SurfaceLibrary): FieldScene {
 
       const buried = effect === 'cabbageHead'
       head.object.visible = buried
-      spot.visible = !buried || interview
-      cabbage.visible = !buried || !interview
+      const spot = crop.spots[interview ? 1 : 0]
+      for (const plant of crop.spots) plant.visible = !buried || plant !== spot
       if (buried) {
-        const { headOpen, headSpeak } = ANOMALY_TIMING
-        const parent = interview ? held : scene
-        if (head.object.parent !== parent) parent.add(head.object)
-        if (interview) {
-          head.object.position.set(0, 0, 0)
-          head.object.rotation.y = -0.1
-        } else {
-          const { x, z } = field.view.camera.position
-          head.object.position.copy(spot.position)
-          head.object.rotation.y = Math.atan2(x - spot.position.x, z - spot.position.z)
-        }
-        // 閉じていた目が開き、カメラを追う。やがて、口も動き出す
-        const open = smooth(headOpen, headOpen + 0.5, effectSeconds)
-        const lids = smooth(0.965, 0.99, Math.sin(effectSeconds * 1.37))
-        const speak = smooth(headSpeak, headSpeak + 1.5, effectSeconds)
+        const { x, z } = field.view.camera.position
+        head.object.position.copy(spot.position)
+        head.object.rotation.y = Math.atan2(x - spot.position.x, z - spot.position.z)
+        // 眠っているように目を閉じている。見比べているうちに、薄く開く
         head.setPose({
-          planted: !interview,
+          planted: true,
           // 引きの画では、手前の株に隠れない高さまで出す
-          lift: interview ? 0 : cut.camera === 1 ? 0.045 : 0.1,
-          tilt: interview ? 0.1 : cut.camera === 1 ? 0.42 : 0.2,
-          blink: Math.max(1 - open * 1.25, lids),
-          gaze: interview ? -0.35 : 0,
-          gazeY: interview ? 0.3 : 0.8,
-          mouth: speak * Math.max(0, Math.sin(time * 5.1) * Math.sin(time * 2.3)) * 0.7,
+          lift: [0.07, 0.012, 0.13][cut.camera],
+          tilt: [0.2, 0.42, 0.1][cut.camera],
+          blink: 1 - 0.55 * smooth(ANOMALY_TIMING.headOpen, ANOMALY_TIMING.headOpen + 6, effectSeconds),
+          gaze: 0,
+          gazeY: 0.8,
+          mouth: 0,
         })
         track(headBounds, head.target)
       }
@@ -344,6 +332,9 @@ const SHELF_GAPS: readonly ShelfGap[] = [
   { shelf: 4, from: 1.95, to: 2.2 },
   { shelf: 2, from: -2.2, to: -1.95 },
 ]
+
+/** ANM-69: 通路に立つ顔の奥行き（m）と、本の陰から出ている幅。顔の中心が、隙間の左端からこれだけ右へ来る */
+const SHELF_LURKER = { depth: -0.42, shown: 0.03 } as const
 
 /** NWS-10・ANM-69: 夜の図書館。閲覧席からの引きの画・書架のアップ・司書への取材をつなぐ。 */
 export function createLibraryHall(library: SurfaceLibrary): FieldScene {
@@ -389,7 +380,6 @@ export function createLibraryHall(library: SurfaceLibrary): FieldScene {
   // 異変の間だけ、抜けた所の奥から顔が覗く
   const [gap] = SHELF_GAPS
   const base = SHELF.first + gap.shelf * SHELF.pitch + SHELF.board / 2
-  const middle = (gap.from + gap.to) / 2
   const face = createBuriedHead(library, SHELF_PALLOR)
   markDynamic(face.object)
   scene.add(face.object)
@@ -397,7 +387,7 @@ export function createLibraryHall(library: SurfaceLibrary): FieldScene {
 
   const views: CameraSet = [
     new FieldCamera(43, [1.7, 1.75, 5.1], [-0.35, 1.08, 0], 0.5),
-    new FieldCamera(30, [0.15, 1.52, 1.62], [-0.5, 1.33, 0], 0.4),
+    new FieldCamera(30, [0.42, 1.52, 1.66], [-0.2, 1.33, 0], 0.4),
     new FieldCamera(36, [0.02, 1.5, 3.05], [0.17, 1.39, 1.1], 0.7),
   ]
   const refreshShadows = createShadowRefresh(scene)
@@ -407,7 +397,7 @@ export function createLibraryHall(library: SurfaceLibrary): FieldScene {
     exposure: 1.05,
     saturation: 0.95,
     props: { shelfFace: faceBounds },
-    update({ time, cut, effectSeconds, effect }) {
+    update({ time, cut, effect }) {
       field.view = views[cut.camera]
       field.view.update(time, cut.seconds)
       // 引きの画は、誰もいない閲覧席を映す
@@ -419,23 +409,14 @@ export function createLibraryHall(library: SurfaceLibrary): FieldScene {
       const peeking = effect === 'shelfFace'
       face.object.visible = peeking
       if (!peeking) return
-      // 暗い通路から棚の裏へ寄り、本の抜けた所の真ん中に収まって、カメラを目で追う
-      const { peekSeconds, peekSpeak } = ANOMALY_TIMING
-      const near = smooth(0, peekSeconds, effectSeconds)
+      // 灯の届かない通路に、片目だけを本の陰から出して立っている。動くのは、カメラを追う目だけ
       const { x: cx, y: cy, z: cz } = field.view.camera.position
-      const z = -0.62 + near * 0.38
-      const x = middle + ((middle - cx) / cz) * -z
-      face.object.position.set(x + 0.06 * (1 - near), base - 0.055, z)
+      const z = SHELF_LURKER.depth
+      const x = gap.from + SHELF_LURKER.shown + ((gap.from - cx) / cz) * -z
+      face.object.position.set(x, base - 0.055, z)
       const side = Math.atan2(cx - x, cz - z)
-      face.object.rotation.set(0.06, side * 0.7, 0.12 + 0.03 * Math.sin(time * 0.6))
-      const lids = smooth(0.965, 0.99, Math.sin(effectSeconds * 0.9))
-      const speak = smooth(peekSpeak, peekSpeak + 1.5, effectSeconds)
-      face.setPose({
-        blink: Math.max(-0.55 * near, lids),
-        gaze: clamp(side * 1.6),
-        gazeY: clamp((cy - base - 0.12) / (cz - z) * 2),
-        mouth: speak * Math.max(0, Math.sin(time * 5.1) * Math.sin(time * 2.3)) * 0.6,
-      })
+      face.object.rotation.set(0.06, side * 0.7, 0.1)
+      face.setPose({ blink: -0.2, gaze: clamp(side * 1.6), gazeY: clamp(((cy - base - 0.12) / (cz - z)) * 2), mouth: 0 })
     },
     dispose() {},
   }
@@ -569,11 +550,11 @@ export function createBackyard(library: SurfaceLibrary): FieldScene {
   foam.position.set(0, 0.075, 0.045)
   plumber.held.add(foam)
 
-  // 異変の間だけ、凍った蛇口から、黒い髪が伸びてくる
+  // 異変の間だけ、凍った水の柱に、黒い髪が貼りついている
   const hair = createDrainHair()
   hair.mesh.position.set(sinkX, 0.03, sinkZ)
   scene.add(hair.mesh)
-  const hairBounds = new Box3(new Vector3(sinkX - 0.16, 0.3, sinkZ + 0.08), new Vector3(sinkX + 0.16, 0.86, sinkZ + 0.42))
+  const hairBounds = new Box3(new Vector3(sinkX - 0.09, 0.3, sinkZ + 0.1), new Vector3(sinkX + 0.09, 0.86, sinkZ + 0.32))
 
   const views: CameraSet = [
     new FieldCamera(41, [2.3, 1.7, 4.4], [-0.75, 1.0, 0.3], 0.6),
@@ -630,7 +611,7 @@ export function createFuelStation(library: SurfaceLibrary): FieldScene {
   const wire = new MeshStandardNodeMaterial({ color: 0x2a2c2f, roughness: 0.7 })
   for (const y of [7.6, 7.9]) addCable(scene, [-13, y, -11.5], [8, y, -11.5], 0.6, 0.014, wire)
 
-  // 満たされるのを待つ容器の列。手前の1つが、異変の起きる容器になる
+  // 満たされるのを待つ容器の列。手前の右寄りの1つが、異変の起きる容器になる
   const { resin, can } = createFuelCans()
   const queue: readonly (readonly [x: number, z: number, turn: number])[] = [[0.75, 0.42, 0.06], [1.17, 0.36, -0.1], [1.6, 0.4, 0.16], [0.52, -0.02, 0.2], [0.98, -0.06, -0.04], [1.42, -0.04, 0.1], [-1.14, 0.3, -0.12], [-1.5, 0.12, 0.3]]
   for (const [x, z, turn] of queue) place(scene, can(), [x, 0.16, z], turn)
@@ -638,15 +619,15 @@ export function createFuelStation(library: SurfaceLibrary): FieldScene {
   const attendant = addInterview(scene, library, 'attendant', [-1.6, 0, 1.6], 0.02, [-1.38, 1.2, 2.06], 0x9a3626)
   // 胸の前に抱えた容器。異変の手も、同じ所に重ねる
   const [heroAnchor, heldAnchor] = [markDynamic(new Group()), markDynamic(new Group())]
-  const [heroX, heroZ, heroTurn] = queue[0]
+  const [heroX, heroZ, heroTurn] = queue[1]
   place(scene, heroAnchor, [heroX, 0.16, heroZ], heroTurn)
   const carried = can()
   carried.position.set(0, -0.2, 0.01)
   heldAnchor.position.copy(carried.position)
   attendant.held.add(carried, heldAnchor)
 
-  const hands = createTankHands(resin)
-  heroAnchor.add(hands.object)
+  const hand = createTankHand(resin)
+  heroAnchor.add(hand.object)
   const handBounds = new Box3()
 
   const views: CameraSet = [
@@ -661,7 +642,7 @@ export function createFuelStation(library: SurfaceLibrary): FieldScene {
     exposure: 0.9,
     saturation: 1,
     props: { tankHands: handBounds },
-    update({ time, cut, effectSeconds, effect }) {
+    update({ time, cut, effect }) {
       field.view = views[cut.camera]
       field.view.update(time, cut.seconds)
       const interview = cut.camera === 2
@@ -670,11 +651,10 @@ export function createFuelStation(library: SurfaceLibrary): FieldScene {
       refreshShadows(interview ? '取材' : '無人')
 
       const pressing = effect === 'tankHands'
-      hands.object.visible = pressing
+      hand.object.visible = pressing
       if (pressing) {
         const anchor = interview ? heldAnchor : heroAnchor
-        if (hands.object.parent !== anchor) anchor.add(hands.object)
-        hands.update(effectSeconds)
+        if (hand.object.parent !== anchor) anchor.add(hand.object)
         track(handBounds, anchor)
         // 手だけでは狭いので、押されている容器ごと指摘できる
         const { x, y, z } = anchor.getWorldPosition(new Vector3())
@@ -741,9 +721,8 @@ export function createSaleFloor(library: SurfaceLibrary): FieldScene {
       field.view.update(time, cut.seconds)
       const moving = effect === 'mannequin'
       const { mannequinStepEvery, mannequinStep } = ANOMALY_TIMING
-      // 止まっている時間のほうが長く、動くのは一瞬だけ
-      const paces = moving ? effectSeconds / mannequinStepEvery + 0.35 : 0
-      const steps = Math.floor(paces) + smooth(0.9, 1, paces % 1)
+      // 映っている間は、決して動かない。次に映ったときに、近くなっている
+      const steps = moving ? 1 + Math.floor(Math.max(effectSeconds - cut.seconds, 0) / mannequinStepEvery) : 0
       const mover = cut.camera === 2 ? SALE_MANNEQUINS.length - 1 : 0
       const { x: cx, z: cz } = field.view.camera.position
       for (const [i, { object, setPose }] of figures.entries()) {
@@ -760,20 +739,14 @@ export function createSaleFloor(library: SurfaceLibrary): FieldScene {
         }
         // ワゴンの奥の1体は、ワゴンの手前で止まり、身を乗り出す
         const walked = Math.min(steps * mannequinStep, mover === 0 ? Math.hypot(cx - x, cz - z) - 0.95 : 0.52)
-        const swing = Math.floor(paces) % 2 === 0 ? 1 : -1
+        const swing = steps % 2 === 0 ? 1 : -1
         const down = mover === 0 ? smooth(0.7, 0.95, walked) : 0
         object.position.set(x + Math.sin(toCamera) * walked, floor * (1 - down), z + Math.cos(toCamera) * walked)
         object.rotation.set(0.02 + Math.min(walked, 1.6) * 0.035, facing + (toCamera - facing) * aware, swing * 0.035 * aware, 'YXZ')
-        const reach = smooth(1, 6, steps)
-        setPose({
-          turn: pose.turn * (1 - aware),
-          tilt: -0.05 * reach,
-          raise: [pose.raise[0] + (1.25 - pose.raise[0]) * reach, pose.raise[1] + (1.38 - pose.raise[1]) * reach],
-          bend: [pose.bend[0] + (0.22 - pose.bend[0]) * reach, pose.bend[1] + (0.12 - pose.bend[1]) * reach],
-        })
+        setPose({ ...pose, turn: pose.turn * (1 - aware) })
       }
       if (moving) track(walkerBounds, figures[mover].object)
-      refreshShadows(moving ? `${mover}/${steps.toFixed(1)}/${cut.camera}` : '正常')
+      refreshShadows(moving ? `${mover}/${steps}/${cut.camera}` : '正常')
     },
     dispose() {},
   }
@@ -838,7 +811,7 @@ export function createWaterside(library: SurfaceLibrary): FieldScene {
     exposure: 1,
     saturation: 1,
     props: { flockFace: flockBounds },
-    update({ time, cut, effectSeconds, effect }) {
+    update({ time, cut, effect }) {
       field.view = views[cut.camera]
       field.view.update(time, cut.seconds)
       water.setFlow(time * 0.25, 0)
@@ -847,15 +820,11 @@ export function createWaterside(library: SurfaceLibrary): FieldScene {
         duck.rotation.set(Math.sin(time * 1.2 + phase) * 0.03, turn + Math.sin(time * 0.3 + phase) * 0.18, 0)
       }
       const stage = FLOCK_STAGES[cut.camera]
-      const { flockSeconds, flockOpen, flockGape } = ANOMALY_TIMING
-      const seen = effect === 'flockFace' ? effectSeconds : 0
-      const gather = smooth(0, flockSeconds, seen)
-      // 口は、息を吸うように開いたまま、わずかに震える
-      const open = smooth(flockOpen, flockGape, seen) * (0.92 + 0.08 * Math.sin(time * 2.1))
-      flock.update(time, stage, { gather, open, lean: 0.07 * Math.sin(time * 0.4) })
+      flock.update(time, stage, effect === 'flockFace')
       const [x, y, z] = stage.at
-      flockBounds.min.set(x - stage.size * 0.85, y - stage.size * 1.25, z)
-      flockBounds.max.set(x + stage.size * 0.85, y + stage.size * 1.05, z)
+      const { at: [fx, fy], size } = FLOCK_FACE
+      flockBounds.min.set(x + (fx - size * 0.85) * stage.size, y + (fy - size * 1.1) * stage.size, z)
+      flockBounds.max.set(x + (fx + size * 0.85) * stage.size, y + (fy + size * 1.1) * stage.size, z)
       refreshShadows('水辺')
     },
     dispose() {},
@@ -865,18 +834,6 @@ export function createWaterside(library: SurfaceLibrary): FieldScene {
 
 /** 抽選器の置き場所と、玉の転がり込む皿の中心（X, Y, Z） */
 const LOTTERY = { drum: [-0.34, 0.8, 0.02], tray: [0.14, 0.8, 0.1] } as const
-/** 出てくる目玉の数と、異変が現れたときに既に出ている数 */
-const [EYES, EYES_BEFORE] = [22, 3]
-
-/** 目玉の落ち着く所。皿が埋まると、縁を越えて机の上へ転がり、手前へ寄ってくる */
-const EYE_RESTS: readonly Vec3[] = Array.from({ length: EYES }, (_, i): Vec3 => {
-  const { ball } = DRUM
-  const [x, y, z] = LOTTERY.tray
-  const [dx, dz] = [((i * 0.618) % 1) - 0.5, ((i * 0.381) % 1) - 0.5]
-  if (i < 9) return [x - 0.15 + (i % 3) * 0.145 + dx * 0.05, y + 0.019 + ball, z - 0.05 + Math.floor(i / 3) * 0.075 + dz * 0.02]
-  return [x - 0.42 + ((i * 5) % 13) * 0.076 + dx * 0.03, y + ball, z + 0.245 + (i % 3) * 0.055 + dz * 0.02]
-})
-
 /** NRM-02・ANM-75: 商店街の福引き会場。会場・抽選器のアップ・商店会長への取材をつなぐ。 */
 export function createLotteryHall(library: SurfaceLibrary): FieldScene {
   const scene = baseScene(0x9aa4ae, 0.012)
@@ -898,9 +855,12 @@ export function createLotteryHall(library: SurfaceLibrary): FieldScene {
 
   const drum = createLotteryDrum(library)
   place(scene, drum.object, LOTTERY.drum)
-  place(scene, createBallTray(library), LOTTERY.tray)
-  const eyes = createEyeballs(EYES)
+  const tray = createBallTray(library)
+  place(scene, tray.object, LOTTERY.tray)
+  // 皿の白い玉のうち2つが、同じ大きさの目玉に替わっている。1つは横を向き、1つだけがカメラを見ている
+  const eyes = createEyeballs(SWAPPED_BALLS.length)
   scene.add(eyes.mesh)
+  const aside = new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), new Vector3(0.62, 0.5, 0.6).normalize())
   const chairman = addInterview(scene, library, 'chairman', [0.72, 0, -0.82], -0.06, [0.86, 1.24, -0.28], 0x2c4a8c)
 
   const views: CameraSet = [
@@ -908,21 +868,15 @@ export function createLotteryHall(library: SurfaceLibrary): FieldScene {
     new FieldCamera(33, [0.42, 1.32, 1.3], [0.02, 0.93, 0.06], 0.4),
     new FieldCamera(47, [0.9, 1.5, 2.1], [0.155, 1.02, -0.4], 0.7),
   ]
-  // 目玉は動き続けるので、影は落とさない
-  eyes.mesh.castShadow = false
   const refreshShadows = createShadowRefresh(scene)
-  const [spin, axis, home] = [new Quaternion(), new Vector3(), new Vector3()]
-  const eyeBounds = new Box3()
-  // アップでは、抽選器まで含めると画面の全体になるので、皿とその周りだけにする
-  const wide = new Box3(new Vector3(LOTTERY.drum[0] - 0.28, LOTTERY.drum[1], -0.2), new Vector3(LOTTERY.tray[0] + 0.32, LOTTERY.drum[1] + 0.68, 0.42))
-  const close = new Box3(new Vector3(LOTTERY.tray[0] - 0.24, LOTTERY.tray[1], LOTTERY.tray[2] - 0.12), new Vector3(LOTTERY.tray[0] + 0.24, LOTTERY.tray[1] + 0.08, 0.36))
+  const eyeBounds = new Box3(new Vector3(LOTTERY.tray[0] - 0.22, LOTTERY.tray[1] + 0.01, LOTTERY.tray[2] - 0.16), new Vector3(LOTTERY.tray[0] + 0.22, LOTTERY.tray[1] + 0.075, LOTTERY.tray[2] - 0.08))
   const field: FieldScene = {
     scene,
     view: views[0],
     exposure: 0.94,
     saturation: 1,
     props: { lotteryEyes: eyeBounds },
-    update({ time, cut, effectSeconds, effect }) {
+    update({ time, cut, effect }) {
       field.view = views[cut.camera]
       field.view.update(time, cut.seconds)
       const interview = cut.camera === 2
@@ -931,37 +885,13 @@ export function createLotteryHall(library: SurfaceLibrary): FieldScene {
       lanterns.sway(time)
       refreshShadows(interview ? '取材' : '無人')
 
-      eyeBounds.copy(cut.camera === 1 ? close : wide)
-      const drawing = effect === 'lotteryEyes'
-      eyes.mesh.visible = drawing
-      if (!drawing) {
-        drum.turn(0)
-        return
-      }
-      const { drawSeconds } = ANOMALY_TIMING
-      const draws = effectSeconds / drawSeconds
-      // 1回まわるごとに、口が下へ来たところで1つ落とす
-      drum.turn((Math.floor(draws) + smooth(0, 0.9, draws % 1)) * Math.PI * 2)
-      const { camera } = field.view
-      const { ball, axis: high, radius } = DRUM
-      const mouth: Vec3 = [LOTTERY.drum[0] + radius * 0.72, LOTTERY.drum[1] + high - radius * 0.62, LOTTERY.drum[2] + 0.03]
-      for (const [i, [x, y, z]] of EYE_RESTS.entries()) {
-        const age = effectSeconds - (i - EYES_BEFORE + 0.45) * drawSeconds
-        if (age < 0) {
-          eyes.set(i, mouth, 0, spin.identity(), home, 0)
-          continue
-        }
-        // 落ちて、転がって、止まる。止まってから、こちらを向く
-        const fall = Math.min(age / 0.24, 1)
-        const roll = 1 - (1 - Math.min(Math.max(age - 0.2, 0) / 1.1, 1)) ** 2.4
-        const land: Vec3 = [LOTTERY.tray[0] - 0.12, LOTTERY.tray[1] + 0.019 + ball, LOTTERY.tray[2]]
-        const over = i < 9 ? 0 : 0.05 * Math.sin(Math.min(roll * 1.25, 1) * Math.PI)
-        const at = [0, 1, 2].map((k) => (fall < 1 ? mouth[k] + (land[k] - mouth[k]) * (k === 1 ? fall ** 2 : fall) : land[k] + ([x, y, z][k] - land[k]) * roll))
-        axis.set(z - land[2], 0, land[0] - x).normalize()
-        spin.setFromAxisAngle(axis, ((1 - roll) * Math.hypot(x - land[0], z - land[2])) / ball + i * 1.7)
-        eyes.set(i, [at[0], at[1] + over, at[2]], ball, spin, camera.position, smooth(1.15, 1.6, age))
-      }
-      eyes.commit(0.5 + 0.5 * Math.sin(effectSeconds * 1.7))
+      const replaced = effect === 'lotteryEyes'
+      tray.swapped.visible = !replaced
+      eyes.mesh.visible = replaced
+      if (!replaced) return
+      const [x, y, z] = LOTTERY.tray
+      for (const [i, [bx, by, bz]] of SWAPPED_BALLS.entries()) eyes.set(i, [x + bx, y + by, z + bz], DRUM.ball, aside, field.view.camera.position, i === 0 ? 0 : 1)
+      eyes.commit(0.45)
     },
     dispose() {},
   }
@@ -1017,8 +947,17 @@ export function createCorridor(library: SurfaceLibrary): FieldScene {
   }
   const resident = addInterview(scene, library, 'resident', [0.3, 0, -1.15], -0.1, [0.46, 1.22, -0.62], 0x7a7468)
 
-  const arms = createSlotArms(FLATS.length)
-  for (const [i, { object }] of arms.entries()) doors[i].object.add(object)
+  const [hand] = createSlotArms(1)
+  const { y: slotY } = FLAT_DOOR.slot
+  hand.setPose({
+    path: [new Vector3(0.03, slotY + 0.004, -1.2), new Vector3(0.03, slotY + 0.004, -0.092)],
+    reach: 1,
+    back: new Vector3(0, 1, 0),
+    // 人さし指から順に、少しずつ違う深さで折れている。親指は出てこない
+    curl: (finger) => [0.5, 0.62, 0.66, 0.8, 0.2][finger],
+    spread: 0.7,
+  })
+  doors[0].object.add(hand.object)
   const armBounds = new Box3()
   const views: CameraSet = [
     new FieldCamera(43, [0.52, 1.52, 2.5], [-0.22, 1.12, -3], 0.6),
@@ -1026,53 +965,30 @@ export function createCorridor(library: SurfaceLibrary): FieldScene {
     new FieldCamera(40, [0.42, 1.52, 0.72], [0.02, 1.4, -1.4], 0.7),
   ]
   const refreshShadows = createShadowRefresh(scene)
-  const [toCamera, back] = [new Vector3(), new Vector3()]
   const field: FieldScene = {
     scene,
     view: views[0],
     exposure: 1,
     saturation: 0.92,
     props: { slotArms: armBounds },
-    update({ time, cut, effectSeconds, effect }) {
+    update({ time, cut, effect }) {
       field.view = views[cut.camera]
       field.view.update(time, cut.seconds)
       const interview = cut.camera === 2
       resident.person.visible = interview
       resident.update(time, interview)
       const reaching = effect === 'slotArms'
-      armBounds.makeEmpty()
-      for (const [i, arm] of arms.entries()) {
-        arm.object.visible = reaching
-        doors[i].lift(0)
-        if (!reaching) continue
-        const { armSeconds, armPoint } = ANOMALY_TIMING
-        const seconds = effectSeconds + 1.1 - i * 0.22
-        const reach = smooth(0, armSeconds, seconds)
-        doors[i].lift(0.75 * smooth(0, 0.5, seconds))
-        // 手探りしていた腕が一斉に止まり、カメラを指さす
-        const point = smooth(armPoint + i * 0.12, armPoint + 0.7 + i * 0.12, effectSeconds)
-        const { y } = FLAT_DOOR.slot
-        toCamera.copy(field.view.camera.position)
-        doors[i].object.worldToLocal(toCamera)
-        const [seed, calm] = [i * 1.9, 1 - point]
-        const aim = toCamera.clone().sub(new Vector3(0, y, 0.16)).normalize()
-        const tip = new Vector3(0.24 * Math.sin(effectSeconds * 0.9 + seed), y + 0.12 + 0.3 * Math.sin(effectSeconds * 0.63 + seed * 1.3), 0.5 + 0.1 * Math.sin(effectSeconds * 1.2 + seed)).multiplyScalar(calm).addScaledVector(new Vector3(0, y, 0.16).addScaledVector(aim, 0.56), point)
-        const elbow = new Vector3(0.1 * Math.sin(effectSeconds * 0.7 + seed + 1), y - 0.13, 0.34).multiplyScalar(calm).addScaledVector(new Vector3(0, y - 0.03, 0.2).addScaledVector(aim, 0.24), point)
-        back.set(0.25 * Math.sin(effectSeconds * 0.8 + seed) * calm, 1, -0.2 * calm)
-        arm.setPose({
-          path: [new Vector3(0, y, -0.12), new Vector3(0, y, 0.05), elbow, tip],
-          reach,
-          back: back.normalize(),
-          curl: (finger) => (0.42 + 0.34 * Math.sin(effectSeconds * 2.3 + finger * 0.8 + seed)) * calm + (finger === 0 ? 0.04 : 1.25) * point,
-          spread: 1.4 - point,
-        })
-        // 住民の後ろでは、手前の1本はカメラの脇になる
-        if (reach > 0.05 && (cut.camera !== 1 || i === 0) && (cut.camera !== 2 || i > 0) && i < 4) {
-          armBounds.expandByPoint(doors[i].object.localToWorld(new Vector3(-0.16, y - 0.14, 0))).expandByPoint(doors[i].object.localToWorld(new Vector3(0.16, y + 0.14, 0))).expandByPoint(doors[i].object.localToWorld(tip.clone()))
-        }
+      const open = cut.camera === 1 ? 0 : 1
+      for (const [i, door] of doors.entries()) door.lift(reaching && i === open ? 0.34 : 0)
+      hand.object.visible = reaching
+      if (reaching) {
+        // 指先だけが、郵便受けの縁に掛かっている。動かない
+        const { object } = doors[open]
+        if (hand.object.parent !== object) object.add(hand.object)
+        const { y, width } = FLAT_DOOR.slot
+        armBounds.setFromPoints([new Vector3(-width / 2, y - 0.1, 0), new Vector3(width / 2, y + 0.08, 0.1)].map((at) => object.localToWorld(at)))
       }
-      // 腕は動き続けるので、異変の間だけ、影を描き直す
-      refreshShadows(reaching ? effectSeconds.toFixed(1) : interview ? '取材' : '無人')
+      refreshShadows(`${interview}/${reaching ? open : ''}`)
     },
     dispose() {},
   }
@@ -1135,7 +1051,7 @@ export function createExchange(library: SurfaceLibrary): FieldScene {
 
 const STAR_DESK: Vec3 = [1.3, 0, -1.75]
 /** 天窓の外に置く空の板の位置と大きさ・その上での目の中心と、目頭から目尻までの半分（m） */
-const STAR_SKY = { at: [0, 6, -14], size: [26, 22], eye: [-2.3, 0.35, 3] } as const
+const STAR_SKY = { at: [0, 6, -14], size: [26, 22], eye: [-2.2, 0.5, 1.35] } as const
 
 /** NRM-04・ANM-78: 天文台の観測ドーム。望遠鏡と開いた天窓・望遠鏡の映像・職員への取材をつなぐ。 */
 export function createStarDome(library: SurfaceLibrary): FieldScene {
@@ -1143,7 +1059,7 @@ export function createStarDome(library: SurfaceLibrary): FieldScene {
   scene.add(new HemisphereLight(0x9aa8c8, 0x6a5450, 1.15))
   place(scene, createDome(library), [0, 0, 0])
   place(scene, createReflector(library, 0.72), [-1.05, 0, -0.5], -0.12)
-  const eye = createSkyEye()
+  const eye = createSkyEye(0.34)
   const { at, size, eye: skyAt } = STAR_SKY
   const views3d = createStarViews(eye, [...skyAt])
   const sky = new Mesh(new PlaneGeometry(...size), views3d.sky)
@@ -1163,8 +1079,9 @@ export function createStarDome(library: SurfaceLibrary): FieldScene {
 
   const [mx, my, mz] = STAR_MONITOR.at.map((value, i) => value + STAR_DESK[i])
   const [mw, mh] = STAR_MONITOR.size
-  const screen = new Box3(new Vector3(mx - mw * 0.4, my - mh * 0.34, mz), new Vector3(mx + mw * 0.4, my + mh * 0.36, mz + 0.01))
-  const slit = new Box3(new Vector3(at[0] + skyAt[0] - 1.75, at[1] + skyAt[1] - 2.1, at[2]), new Vector3(at[0] + skyAt[0] + 1.75, at[1] + skyAt[1] + 2.3, at[2] + 0.1))
+  const [ex, ey] = [mx + (MONITOR_EYE.at[0] - 0.5) * mw, my + (MONITOR_EYE.at[1] - 0.5) * mh]
+  const screen = new Box3(new Vector3(ex - MONITOR_EYE.half * mh, ey - MONITOR_EYE.half * mh * 0.62, mz), new Vector3(ex + MONITOR_EYE.half * mh, ey + MONITOR_EYE.half * mh * 0.72, mz + 0.01))
+  const slit = new Box3(new Vector3(at[0] + skyAt[0] - 1.35, at[1] + skyAt[1] - 0.8, at[2]), new Vector3(at[0] + skyAt[0] + 1.35, at[1] + skyAt[1] + 1, at[2] + 0.1))
   const eyeBounds = new Box3()
   const views: CameraSet = [
     new FieldCamera(52, [1.3, 1.4, 3.3], [0.02, 2.05, -1.5], 0.6),
@@ -1191,28 +1108,23 @@ export function createStarDome(library: SurfaceLibrary): FieldScene {
         eye.set({ open: 0, gaze: [0, 0], pupil: 0.4 })
         return
       }
-      const { open, wide, find } = ANOMALY_TIMING.skyEye
-      // 薄く開いてから見開き、辺りを探す。カメラを見つけると、瞳孔が針の先まで縮む
-      const lids = 0.3 * smooth(open, open + 0.9, effectSeconds) + 0.7 * smooth(wide - 0.5, wide, effectSeconds)
-      const blink = smooth(0.985, 0.998, Math.sin(effectSeconds * 1.21 + 0.7))
-      const found = smooth(find, find + 0.12, effectSeconds)
-      const search = Math.floor(effectSeconds * 0.9)
-      const dart = (k: number, seed: number): number => Math.sin((search + k) * 2.4 + seed)
-      const step = smooth(0, 0.14, (effectSeconds * 0.9) % 1)
-      const look = (seed: number): number => (dart(-1, seed) + (dart(0, seed) - dart(-1, seed)) * step) * (1 - found)
-      eye.set({
-        open: Math.max(lids * (1 - blink) * (1 + 0.12 * found), 0),
-        gaze: [look(0.4), look(2.1) * 0.8 - 0.05 * found],
-        pupil: 0.52 - 0.32 * found + 0.02 * Math.sin(effectSeconds * 7) + 0.05 * Math.sin(effectSeconds * 0.8),
-      })
+      // 初めから開いていて、ほとんど動かない。瞳が少しずつ開き、視線がカメラへ寄る。まれに、ゆっくり閉じる
+      const { seconds, blinkEvery } = ANOMALY_TIMING.skyEye
+      const drift = smooth(0, seconds, effectSeconds)
+      const since = (effectSeconds + blinkEvery * 0.45) % blinkEvery
+      const shut = smooth(0, 0.9, since) * (1 - smooth(1.3, 2.8, since))
+      eye.set({ open: 0.86 * (1 - shut), gaze: [0.2 * (1 - drift) + 0.05, -0.12 * drift], pupil: 0.4 + 0.2 * drift })
     },
     dispose() {},
   }
   return field
 }
 
-/** 1本の串に並ぶ指の数。串は、付け根からこの位置（m）を貫く */
-const SKEWERED = { fingers: 4, pierced: 0.043, groups: 3 } as const
+/**
+ * ANM-79: ねぎの代わりに指の刺さった「ねぎま」。sticks は串の番号、pieces はねぎの刺さる順番（手元が0）。
+ * 串は、付け根から pierced（m）の所を貫く
+ */
+const SKEWERED = { sticks: [3, 9], pieces: [1, 3], pierced: 0.043 } as const
 
 /** NWS-07・ANM-79: 開店前の焼き鳥店。店の中・炭火の串・店主への取材をつなぐ。 */
 export function createSkewerBar(library: SurfaceLibrary): FieldScene {
@@ -1226,16 +1138,14 @@ export function createSkewerBar(library: SurfaceLibrary): FieldScene {
   scene.add(lanterns.object)
   const grill = createSkewerGrill()
   const grillAt: Vec3 = [0, BAR.counter, 0.02]
-  // 串の肉は、何本かずつまとめて、指と入れ替える
+  // 異変で指に替わるねぎだけを、ほかの肉と分けておく
   const { sticks, pitch, y: skewerY } = GRILL
-  const batches = Array.from({ length: SKEWERED.groups }, () => new Group())
+  const leeks = new Group()
   place(scene, grill.object, grillAt)
   grill.object.updateMatrixWorld(true)
-  for (const [i, meat] of grill.meats.entries()) batches[i % batches.length].attach(meat)
-  for (const batch of batches) {
-    mergeStatic(batch)
-    scene.add(markDynamic(batch))
-  }
+  for (const stick of SKEWERED.sticks) for (const leek of SKEWERED.pieces.map((piece) => grill.meats[stick].children[piece])) leeks.attach(leek)
+  mergeStatic(leeks)
+  scene.add(markDynamic(leeks))
   const smoke = createSmoke([1.3, 0.85], 2, 0xb8a894, 0.15)
   place(scene, smoke, [0, BAR.counter + 0.2, -0.04])
   createSpot(scene, 0xffd9a8, 26, [0.7, 2.6, 2.1], [0, 0.9, -0.2], 0.7, 9)
@@ -1245,28 +1155,38 @@ export function createSkewerBar(library: SurfaceLibrary): FieldScene {
   scene.add(embers)
   const master = addInterview(scene, library, 'grillMaster', [0.42, 0, -0.62], -0.1, [0.62, 1.22, 0.02], 0x34383c)
 
-  const fingers = createFingers(sticks * SKEWERED.fingers)
+  // 肉の間に、焼けた指が2本ずつ。動かない
+  const fingers = createFingers(SKEWERED.sticks.length * SKEWERED.pieces.length)
+  const [at, turn] = [new Matrix4(), new Matrix4()]
+  const stickX = (stick: number): number => (stick - (sticks - 1) / 2) * pitch
+  for (const [i, stick] of SKEWERED.sticks.entries()) {
+    for (const [k, piece] of SKEWERED.pieces.entries()) {
+      const side = (i + k) % 2 === 0 ? 1 : -1
+      at.makeTranslation(stickX(stick), BAR.counter + skewerY + 0.002, grillAt[2] - 0.13 + piece * 0.053)
+      at.multiply(turn.makeRotationY(side * (Math.PI / 2 - 0.12 - 0.1 * k))).multiply(turn.makeRotationZ(0.3 - 0.5 * k))
+      at.multiply(turn.makeTranslation(0, 0, -SKEWERED.pierced))
+      fingers.set(i * SKEWERED.pieces.length + k, at, 0.14 + 0.12 * k + 0.05 * i)
+    }
+  }
+  fingers.commit()
   scene.add(fingers.object)
   const fingerBounds = new Box3()
-  const [wide, close] = [[0.66, 0.2], [0.27, 0.15]].map(([x, z]) => new Box3(new Vector3(-x, BAR.counter + 0.12, -z), new Vector3(x, BAR.counter + 0.27, z + 0.02)))
+  // 寄った画に映るのは、手前の1本だけ
+  const [first, last] = SKEWERED.sticks.map((stick) => new Box3(new Vector3(stickX(stick) - 0.055, BAR.counter + 0.15, -0.14), new Vector3(stickX(stick) + 0.055, BAR.counter + 0.22, 0.07)))
+  const both = first.clone().union(last)
   const views: CameraSet = [
     new FieldCamera(43, [0.95, 1.64, 1.95], [-0.1, 1.13, -0.4], 0.6),
     new FieldCamera(34, [0.24, 1.5, 0.72], [0.01, BAR.counter + 0.16, 0.0], 0.4),
     new FieldCamera(48, [0.08, 1.72, 1.7], [0.12, 1.22, -0.5], 0.7),
   ]
-  // 指は動き続けるので、影は落とさない
-  fingers.object.traverse((part) => {
-    part.castShadow = false
-  })
   const refreshShadows = createShadowRefresh(scene)
-  const [at, turn] = [new Matrix4(), new Matrix4()]
   const field: FieldScene = {
     scene,
     view: views[0],
     exposure: 1.02,
     saturation: 0.98,
     props: { fingerSkewers: fingerBounds },
-    update({ time, cut, effectSeconds, effect }) {
+    update({ time, cut, effect }) {
       field.view = views[cut.camera]
       field.view.update(time, cut.seconds)
       const interview = cut.camera === 2
@@ -1274,34 +1194,12 @@ export function createSkewerBar(library: SurfaceLibrary): FieldScene {
       master.update(time, interview)
       lanterns.sway(time)
       embers.intensity = 0.36 + 0.05 * Math.sin(time * 5.3) * Math.sin(time * 3.1)
-      fingerBounds.copy(cut.camera === 1 ? close : wide)
+      fingerBounds.copy(cut.camera === 1 ? first : both)
 
       const changed = effect === 'fingerSkewers'
-      // 目の前では替わらない。いまの映像に切り替わった時までに替わった分だけを見せる
-      const turned = changed ? Math.min(1 + Math.floor(Math.max(effectSeconds - cut.seconds, 0) / ANOMALY_TIMING.fingerEvery), batches.length) : 0
-      for (const [i, batch] of batches.entries()) batch.visible = i >= turned
+      leeks.visible = !changed
       fingers.object.visible = changed
-      refreshShadows(`${interview}/${turned}`)
-      if (!changed) return
-      const { fingerBeckon } = ANOMALY_TIMING
-      // ばらばらに引きつっていた指が、やがて揃って、手招きを始める
-      const together = smooth(fingerBeckon, fingerBeckon + 0.8, effectSeconds)
-      const beckon = 0.04 + 0.85 * (0.5 - 0.5 * Math.cos((effectSeconds - fingerBeckon) * 5.2)) ** 1.4
-      for (let i = 0; i < sticks; i++) {
-        const shown = i % batches.length < turned
-        for (let k = 0; k < SKEWERED.fingers; k++) {
-          const seed = i * 3.7 + k * 1.9
-          const twitch = 0.1 + 0.7 * Math.max(0, Math.sin(effectSeconds * (2.1 + (seed % 1)) + seed)) ** 3 + 0.12 * Math.sin(effectSeconds * 23 + seed * 5) * Math.max(0, Math.sin(effectSeconds * 0.9 + seed)) ** 6
-          const side = k % 2 === 0 ? 1 : -1
-          const size = shown ? 1.12 : 0
-          at.makeTranslation((i - (sticks - 1) / 2) * pitch, BAR.counter + skewerY + 0.004, grillAt[2] - 0.115 + k * 0.066)
-          at.multiply(turn.makeRotationY(side * 0.95 + 0.2 * Math.sin(seed * 2.3)))
-          at.multiply(turn.makeRotationZ(0.35 * Math.sin(seed * 1.7)))
-          at.multiply(turn.makeScale(size, size, size)).multiply(turn.makeTranslation(0, 0, -SKEWERED.pierced))
-          fingers.set(i * SKEWERED.fingers + k, at, twitch * (1 - together) + beckon * together)
-        }
-      }
-      fingers.commit()
+      refreshShadows(`${interview}/${changed}`)
     },
     dispose() {},
   }
@@ -1309,7 +1207,7 @@ export function createSkewerBar(library: SurfaceLibrary): FieldScene {
 }
 
 /** 居間の窓に書かれる字。面の左上からの位置（m） */
-const WARNING = { size: 0.3, lines: ['つぎは', 'そっち'] } as const
+const WARNING = { size: 0.11, lines: ['つぎは', 'そっち'], drop: 0.62 } as const
 
 /** NWS-13・ANM-80: 夜の居間。部屋の全体・加湿器・壁の湿度計をつなぐ。どの画にも、曇った窓が映る。 */
 export function createLivingRoomScene(library: SurfaceLibrary): FieldScene {
@@ -1337,15 +1235,15 @@ export function createLivingRoomScene(library: SurfaceLibrary): FieldScene {
   fire.position.set(stove[0] - 0.1, 0.5, stove[2] + 0.35)
   scene.add(fire)
 
-  // 書き進むのは、右の戸の側。縦に2行
+  // 書き進むのは、右の戸の隅。縦に2行。子供の字ほどの大きさ
   const { size, lines } = WARNING
-  const letters = lines.flatMap((line, column) => [...line].map((char, row) => ({ char, size, at: [width * 0.93 - size - column * 0.43, 0.13 + row * size * 1.08] as const })))
+  const letters = lines.flatMap((line, column) => [...line].map((char, row) => ({ char, size, at: [width * 0.95 - size - column * size * 1.25, WARNING.drop + row * size * 1.08] as const })))
   const glass = createFogGlass([width, height], { letters, palm: null }, [0.2, 0.215, 0.23], 80)
   glass.mesh.position.set(cx, cy, -0.028)
   scene.add(glass.mesh)
 
-  const [right, top] = [cx - width / 2 + width * 0.95, cy + height / 2 - 0.1]
-  const writingBounds = new Box3(new Vector3(right - 0.8, top - 1.02, -0.03), new Vector3(right, top, -0.02))
+  const [right, top] = [cx - width / 2 + width * 0.97, cy + height / 2 - WARNING.drop + 0.03]
+  const writingBounds = new Box3(new Vector3(right - size * 2.7, top - size * 3.6, -0.03), new Vector3(right, top, -0.02))
   const views: CameraSet = [
     new FieldCamera(47, [0.85, 1.55, 3.6], [0.02, 1.08, 0.3], 0.6),
     new FieldCamera(43, [-0.1, 1.3, 1.85], [-0.12, 1.16, 0], 0.4),
@@ -1408,27 +1306,14 @@ export function createClinicScene(library: SurfaceLibrary): FieldScene {
     exposure: 0.98,
     saturation: 0.94,
     props: { chestFilm: filmBounds },
-    update({ time, cut, effectSeconds, effect }) {
+    update({ time, cut, effect }) {
       field.view = views[cut.camera]
       field.view.update(time, cut.seconds)
       const interview = cut.camera === 2
       doctor.person.visible = interview
       doctor.update(time, interview)
       refreshShadows(interview ? '取材' : '無人')
-      if (effect !== 'chestFilm') {
-        film.set({ hands: 0, skull: 0, pull: 0, jaw: 0 })
-        return
-      }
-      const { hands, grab, skull, gape } = ANOMALY_TIMING.chestFilm
-      // 指が肋骨の間から伸び、掴んで、内側から揺さぶる
-      const beat = (effectSeconds * 1.15) % 1
-      const wrench = smooth(0, 0.12, beat) * (1 - smooth(0.2, 0.75, beat))
-      film.set({
-        hands: smooth(hands, grab, effectSeconds),
-        pull: smooth(grab, grab + 0.4, effectSeconds) * (0.25 + 0.75 * wrench) * (Math.floor(effectSeconds * 1.15) % 2 === 0 ? 1 : -0.7),
-        skull: smooth(skull, skull + 2.4, effectSeconds),
-        jaw: smooth(gape, gape + 1.4, effectSeconds) * (0.8 + 0.2 * Math.sin(effectSeconds * 2.3)),
-      })
+      film.set(effect === 'chestFilm')
     },
     dispose() {},
   }
@@ -1507,24 +1392,21 @@ export function createGymnasiumScene(library: SurfaceLibrary): FieldScene {
         seated.setPose(DUMMY_REST)
         return
       }
-      const { breath, eyes, turn, reach } = ANOMALY_TIMING.breathingDummy
-      // 止まっていた胸が動き、目が開き、首がゆっくりとカメラを向く
-      const phase = (effectSeconds - breath) * 2.35
-      const chest = smooth(breath, breath + 0.8, effectSeconds) * (0.5 - 0.5 * Math.cos(phase)) ** 0.8
-      const wake = smooth(eyes, eyes + 0.5, effectSeconds)
-      const lids = smooth(0.985, 0.998, Math.sin(effectSeconds * 1.37 + 0.4))
-      const follow = smooth(turn, turn + 1.5, effectSeconds)
-      const raised = smooth(reach, reach + 2.2, effectSeconds)
-      for (const [dummy, limit, arm] of [[patient, 1.25, 1.5], [seated, 0.9, 1.25]] as const) {
+      const { breath, eyes, turn } = ANOMALY_TIMING.breathingDummy
+      // 胸がかすかに上下し、薄く目が開いて、気づかないほどゆっくりとカメラを向く
+      const phase = (effectSeconds - breath) * 1.5
+      const chest = 0.55 * smooth(breath, breath + 0.8, effectSeconds) * (0.5 - 0.5 * Math.cos(phase)) ** 0.8
+      const wake = smooth(eyes, eyes + 6, effectSeconds)
+      const follow = smooth(turn, turn + 26, effectSeconds)
+      for (const [dummy, limit] of [[patient, 1.25], [seated, 0.9]] as const) {
         const [side, nod] = facing(dummy, limit)
         dummy.setPose({
-          blink: Math.max(1 - 1.35 * wake, lids * wake),
+          ...DUMMY_REST,
+          blink: 1 - 0.85 * wake,
           gaze: [clamp(side * 1.5) * wake * (1 - follow * 0.8), 0],
-          mouth: 0.2 + 0.3 * chest + 0.45 * smooth(reach, reach + 1, effectSeconds),
-          head: [side * follow, -0.16 + (nod + 0.16) * follow, 0.1 * follow * Math.sin(effectSeconds * 0.9)],
+          mouth: 0.2 + 0.12 * chest,
+          head: [side * follow, -0.16 + (nod + 0.16) * follow, 0],
           breath: chest,
-          raise: [0, raised * arm + 0.04 * Math.sin(effectSeconds * 6.3) * raised],
-          bend: [0.1, 0.1 + raised * 0.25],
         })
       }
     },
@@ -1567,7 +1449,7 @@ export function createWashroomScene(library: SurfaceLibrary): FieldScene {
     exposure: 0.98,
     saturation: 0.95,
     props: { drumFace: paneBounds },
-    update({ time, cut, effectSeconds, effect }) {
+    update({ time, cut, effect }) {
       field.view = views[cut.camera]
       field.view.update(time, cut.seconds)
       refreshShadows('洗面所')
@@ -1578,25 +1460,9 @@ export function createWashroomScene(library: SurfaceLibrary): FieldScene {
         load.set({ turn: time * speed, slosh: 1, face: null })
         return
       }
-      const { slow, stop, press, open, speak } = ANOMALY_TIMING.drumFace
-      // 回る速さが落ち、止まった槽の中で、顔だけが窓へ寄ってくる
-      const braking = MathUtils.clamp(effectSeconds - slow, 0, stop - slow)
-      const lag = braking ** 2 / (2 * (stop - slow)) + Math.max(effectSeconds - stop, 0)
-      const still = smooth(slow, stop, effectSeconds)
-      const drawn = smooth(press, press + 0.9, effectSeconds)
-      const { x, z } = field.view.camera.position
-      meter.set(reading - 4 * still)
-      load.set({
-        turn: (time - lag) * speed + 0.02 * Math.sin(effectSeconds * 1.6) * still,
-        slosh: 1 - 0.75 * still,
-        face: {
-          press: drawn,
-          blink: Math.max(1 - 1.3 * smooth(open, open + 0.2, effectSeconds), smooth(0.985, 0.998, Math.sin(effectSeconds * 1.51))),
-          gaze: clamp(Math.atan2(x - pane[0], z - pane[2]) * 1.6),
-          mouth: 0.12 + 0.75 * smooth(speak, speak + 0.3, effectSeconds) * Math.abs(Math.sin(effectSeconds * 3.4)) ** 0.7,
-          tilt: 0.14 + 0.03 * Math.sin(effectSeconds * 1.2),
-        },
-      })
+      // 布と同じ速さで、布と一緒に回り続ける。窓に来るのは、1周に一度だけ
+      meter.set(reading)
+      load.set({ turn: time * speed, slosh: 1, face: { press: 0, blink: 1, gaze: 0, mouth: 0.1, tilt: 0 } })
     },
     dispose() {},
   }
@@ -1605,6 +1471,9 @@ export function createWashroomScene(library: SurfaceLibrary): FieldScene {
 
 /** 地面を伝わる工事の振動の強さ（0〜1）。数秒おきに、強まっては収まる */
 const quake = (time: number): number => Math.max(Math.sin(time * 0.9) * 0.75 + Math.sin(time * 0.37 + 1) * 0.35, 0) ** 1.4
+
+/** ANM-84: 人の入った戸棚の、左右の戸が閉まりきらない角度（ラジアン） */
+const CUPBOARD_AJAR = [0.06, 0.68] as const
 
 /** NRM-21・ANM-84: 振動で戸棚の開く台所。部屋の全体・戸棚・食卓に置いたコップをつなぐ。どの画にも、戸棚が映る。 */
 export function createKitchenScene(library: SurfaceLibrary): FieldScene {
@@ -1626,7 +1495,7 @@ export function createKitchenScene(library: SurfaceLibrary): FieldScene {
   const bounds = new Box3(new Vector3(cx - FOLDED.width / 2, cy, cz - 0.05), new Vector3(cx + FOLDED.width / 2, cy + FOLDED.height, cz + 0.02))
   const views: CameraSet = [
     new FieldCamera(50, [-0.62, 1.5, 3.1], [0.06, 1.5, 0.2], 0.6),
-    new FieldCamera(36, [0.34, 1.62, 2.2], [cx, cy + 0.32, cz], 0.4),
+    new FieldCamera(36, [-0.25, 1.62, 2.2], [cx, cy + 0.32, cz], 0.4),
     new FieldCamera(60, [-0.5, 0.9, 3.15], [-0.04, 1.2, 0.4], 0.4),
   ]
   const refreshShadows = createShadowRefresh(scene)
@@ -1636,44 +1505,32 @@ export function createKitchenScene(library: SurfaceLibrary): FieldScene {
     exposure: 1,
     saturation: 0.95,
     props: { foldedMan: bounds },
-    update({ time, cut, effectSeconds, effect }) {
+    update({ time, cut, effect }) {
       field.view = views[cut.camera]
       field.view.update(time, cut.seconds)
       refreshShadows('台所')
       const shake = quake(time)
       glass.set(shake, time)
-      const { open, eyes, raise, reach } = ANOMALY_TIMING.foldedMan
       const inside = effect === 'foldedMan'
       man.object.visible = inside
-      if (!inside) {
-        // 揺れに合わせて、戸が少しずつ開き、収まると戻る
-        const drift = 0.5 * smooth(0.25, 0.9, shake)
-        const rattle = 0.022 * shake
-        cupboard.set({ left: Math.max(drift + rattle * Math.sin(time * 44), 0), right: Math.max(drift * 0.7 + rattle * Math.sin(time * 51 + 1), 0), shake, seconds: time, dishes: true })
-        return
-      }
-      const wide = smooth(0.15, open, effectSeconds)
-      const late = effectSeconds - reach
-      cupboard.set({
-        left: 0.03 * Math.abs(Math.sin(effectSeconds * 40)) * (1 - wide) + 1.95 * wide,
-        right: 0.03 * Math.abs(Math.sin(effectSeconds * 47)) * (1 - wide) + 2.05 * wide,
-        shake: 0,
-        seconds: time,
-        dishes: false,
-      })
+      // 揺れに合わせて、戸が少しずつ開き、収まると戻る
+      const drift = 0.5 * smooth(0.25, 0.9, shake)
+      const rattle = 0.022 * shake
+      // 異変の間は、戸が閉まりきらない。隙間の暗がりに、畳まれた人の顔が半分だけ見える
+      const ajar = inside ? CUPBOARD_AJAR : [0, 0]
+      cupboard.set({ left: Math.max(ajar[0] + drift + rattle * Math.sin(time * 44), 0), right: Math.max(ajar[1] + drift * 0.7 + rattle * Math.sin(time * 51 + 1), 0), shake, seconds: time, dishes: !inside })
+      if (!inside) return
       const { x, y, z } = field.view.camera.position
-      // 伸びた指が、棚の縁を探って、掴む
-      const grope = Math.max(late, 0)
       man.setPose({
-        blink: Math.max(1 - 1.25 * smooth(eyes, eyes + 0.25, effectSeconds), smooth(0.985, 0.998, Math.sin(effectSeconds * 1.37))),
+        blink: -0.1,
         gaze: clamp((x - cx - 0.1) / Math.max(z - cz, 0.5)),
         gazeY: clamp(((y - cy - 0.35) / Math.max(z - cz, 0.5)) * 1.2),
-        mouth: 0.1 + 0.6 * smooth(raise + 0.6, raise + 1.8, effectSeconds),
-        raise: smooth(raise, raise + 1.6, effectSeconds) + 0.03 * Math.sin(effectSeconds * 23) * smooth(raise, raise + 0.4, effectSeconds) * (1 - smooth(raise + 1.4, raise + 1.8, effectSeconds)),
-        breath: Math.sin(effectSeconds * 2.1),
-        reach: smooth(0, 1.8, late),
-        hand: [0.3 + 0.03 * Math.sin(grope * 0.8), 0.02 + 0.012 * Math.sin(grope * 1.3), 0.1 + 0.03 * smooth(3, 7, late)],
-        curl: 0.35 + 0.5 * smooth(1.6, 2.2, late) + 0.12 * Math.sin(grope * 2.6),
+        mouth: 0,
+        raise: 0.35,
+        breath: 0,
+        reach: 0,
+        hand: [0, 0, 0],
+        curl: 0,
       })
     },
     dispose() {},
@@ -1724,7 +1581,7 @@ export function createKeyShopScene(library: SurfaceLibrary): FieldScene {
         intercom.set({ lit: 1, near: null, mouth: 0, eyes: 0, noise: 0.02, seconds: time })
         return
       }
-      const { steps, open } = ANOMALY_TIMING.intercomFace
+      const { steps } = ANOMALY_TIMING.intercomFace
       // 映像が乱れるたびに、瞬きの間に近づいている
       const passed = steps.filter((moment) => effectSeconds >= moment).length
       const jitter = Math.max(...steps.map((moment) => Math.exp(-(((effectSeconds - moment) / 0.16) ** 2))))
@@ -1732,9 +1589,9 @@ export function createKeyShopScene(library: SurfaceLibrary): FieldScene {
       intercom.set({
         lit: jitter > 0.85 ? 0.35 : 1,
         near: near + 0.02 * smooth(0, 1.6, effectSeconds - (steps[passed - 1] ?? 0)),
-        mouth: smooth(open, open + 1.4, effectSeconds) * (0.82 + 0.18 * Math.sin(effectSeconds * 9)),
+        mouth: 0,
         eyes: 0.95 - 0.95 * smooth(0.985, 0.998, Math.sin(effectSeconds * 1.7)),
-        noise: 0.1 + 0.9 * jitter,
+        noise: 0.1 + 0.5 * jitter,
         seconds: time,
       })
     },
@@ -1743,8 +1600,8 @@ export function createKeyShopScene(library: SurfaceLibrary): FieldScene {
   return field
 }
 
-/** 手前の竿に掛けたシーツ。ANM-86 で、人の形が浮く */
-const SHEET = { x: 0.24, size: [1.62, 1.72], figure: 0.02 } as const
+/** 手前の竿に掛けたシーツ。figure は、ANM-86 で人の形が浮く所（中央からの m）、press と shade は、布を押す強さと影の濃さ */
+const SHEET = { x: 0.24, size: [1.62, 1.72], figure: 0.42, press: 0.05, shade: 0.2 } as const
 
 /** NWS-21・ANM-86: 冬晴れの屋上の物干し場。全体・シーツ・洗濯かごの脇をつなぐ。どの画にも、手前のシーツが映る。 */
 export function createRooftopScene(library: SurfaceLibrary): FieldScene {
@@ -1792,29 +1649,20 @@ export function createRooftopScene(library: SurfaceLibrary): FieldScene {
     exposure: 0.95,
     saturation: 1,
     props: { sheetFigure: bounds },
-    update({ time, cut, effectSeconds, effect }) {
+    update({ time, cut, effect }) {
       field.view = views[cut.camera]
       field.view.update(time, cut.seconds)
       refreshShadows('屋上')
       clock.value = time
       const breeze = 0.55 + 0.3 * Math.sin(time * 0.7) + 0.15 * Math.sin(time * 1.9)
       const showing = effect === 'sheetFigure'
-      const { shade, press, open, move } = ANOMALY_TIMING.sheetFigure
-      const pushed = showing ? smooth(press, press + 1.6, effectSeconds) : 0
-      gust.value = breeze * (1 - 0.6 * pushed)
-      // 押し付けた体が、布の裏を伝って、少しずつ横へ動く
-      const at = SHEET.figure + (showing ? 0.2 * smooth(move, move + 3, effectSeconds) - 0.3 * smooth(move + 4, move + 8, effectSeconds) : 0)
+      // 裏に立つ人の影が、日に透けている。布を押さず、動きもしない
+      gust.value = breeze
+      const at = SHEET.figure
       bounds.min.set(SHEET.x + at - 0.4, 0.7, front - 0.02)
       bounds.max.set(SHEET.x + at + 0.4, 1.78, front + 0.16)
       sheet.set(
-        showing
-          ? {
-              press: pushed * (1 + 0.05 * Math.sin(effectSeconds * 2.4)),
-              at,
-              mouth: smooth(open, open + 0.9, effectSeconds) * (0.75 + 0.25 * Math.sin(effectSeconds * 3.1)),
-              shade: smooth(shade, shade + 1.4, effectSeconds) * (0.8 - 0.35 * pushed),
-            }
-          : { press: 0, at, mouth: 0, shade: 0 },
+        { press: showing ? SHEET.press : 0, at, mouth: 0, shade: showing ? SHEET.shade : 0 },
       )
     },
     dispose() {},
@@ -2052,14 +1900,14 @@ export function createPileupScene(library: SurfaceLibrary): FieldScene {
   amber.position.set(3.9, 3.4, -14.6)
   scene.add(amber)
 
-  // 補修したひび。異変では、裂けて火を噴く
-  const crack = createRoadCrack(library)
+  // 補修したひび。異変では、補修材の隙間の底が、赤く熱を持っている
+  const crack = createRoadCrack()
   const roving = addRoving(scene, crack, [
     { at: [-1.75, 0.002, -2.3], turn: 0.7, scale: 1.45 },
     { at: [-1.5, 0.002, -8.1], turn: 0.35, scale: 0.9 },
     { at: [2.05, 0.002, -6.3], turn: 0.55, scale: 1.25 },
   ])
-  const ember = new PointLight(0xff5a1c, 0, 9, 1.7)
+  const ember = new PointLight(0xff5a1c, 0, 2.4, 1.7)
   scene.add(ember)
   const smoke = createSmoke([2.6, 3], 2, 0x2a2422, 0.6)
   scene.add(smoke)
@@ -2076,7 +1924,7 @@ export function createPileupScene(library: SurfaceLibrary): FieldScene {
     exposure: 1.02,
     saturation: 0.92,
     props: { burningCrack: roving.bounds },
-    update({ time, cut, effectSeconds, effect }) {
+    update({ time, cut, effect }) {
       field.view = views[cut.camera]
       field.view.update(time, cut.seconds)
       paints.update(time)
@@ -2096,14 +1944,12 @@ export function createPileupScene(library: SurfaceLibrary): FieldScene {
       const burning = effect === 'burningCrack'
       roving.moveTo(cut.camera)
       crack.setCorrupted(burning)
-      // 閉じていた補修の跡が、軋みながら開く
-      const open = burning ? smooth(0, ANOMALY_TIMING.crackSeconds, effectSeconds) : 1
-      crack.target.scale.x = 0.25 + 0.75 * open
       const { x, z } = crack.object.position
-      ember.position.set(x, 0.5, z)
-      ember.intensity = burning ? open * (17 + Math.sin(time * 9.1) * Math.sin(time * 5.3) * 5) : 0
-      smoke.position.set(x, 0.05, z - 0.2)
-      smoke.scale.setScalar(burning ? 0.3 + 0.7 * open : 0)
+      ember.position.set(x, 0.22, z)
+      // 炎ではなく、燠のように、ゆっくり強まっては弱まる
+      ember.intensity = burning ? 0.5 + 0.2 * Math.sin(time * 0.9) : 0
+      smoke.position.set(x, 0.02, z - 0.2)
+      smoke.scale.setScalar(burning ? 0.3 : 0)
     },
     dispose() {},
   }
@@ -2387,11 +2233,8 @@ export function createOldTunnelScene(library: SurfaceLibrary): FieldScene {
   return field
 }
 
-/** ANM-04 で、水槽の窓に付く手形。1つ目は引き、2つ目はダイバーのアップ、3つ目は取材の映像に映る */
-const GLASS_PRINTS = [
-  [-0.9, 1.6, 0.2], [-1.9, 1.95, -0.3], [0.35, 1.45, 0.1], [-0.25, 2.05, -0.15], [-1.45, 1.35, 0.35], [0.05, 1.05, -0.2], [-2.35, 1.5, 0.12],
-  [-1.15, 2.3, -0.4], [0.75, 1.9, 0.3], [-0.55, 1.2, -0.1], [-1.75, 2.45, 0.22], [0.3, 2.4, -0.28], [-2.6, 2.1, 0.4], [-0.75, 2.65, 0.05],
-] as const
+/** ANM-04 で、水槽の窓に付く手形。1つ目は引き、2つ目はダイバーのアップ、3つ目は取材の映像に映る。後の3つは、見ている間に増える */
+const GLASS_PRINTS = [[-0.9, 1.25, 0.2], [-1.62, 1.5, -0.3], [0.12, 1.2, 0.1], [-0.2, 1.62, -0.15], [-2.35, 1.5, 0.12], [-0.68, 1.34, -0.25]] as const
 
 /** NRM-30・ANM-04 / 98: 休館日の水族館の、大水槽の掃除。広間からの全景・窓を磨くダイバー・飼育員への取材をつなぐ。手形は、窓と中継カメラのレンズに付く。水の満ちた広間では、窓のこちら側を魚が泳ぐ。 */
 export function createAquariumScene(library: SurfaceLibrary, handprint: Texture): FieldScene {
@@ -2565,20 +2408,23 @@ export function createLastRunScene(library: SurfaceLibrary): FieldScene {
       train.object.position.set(1.3, 0, [-10.5, -5.5, -6.4][camera])
       train.update(effect === 'ghostTrain' ? effectSeconds : null)
       if (effect === 'ghostTrain') track(trainBounds, train.target)
-      hands.object.position.z = [-2.6, -1.2, -0.9][camera]
-      hands.update(effect === 'edgeHands' ? effectSeconds : null)
-      if (effect === 'edgeHands') track(handsBounds, hands.target)
+      hands.object.position.z = [-4.4, -3.5, -3.3][camera]
+      hands.object.visible = effect === 'edgeHands'
+      // 骨で動く手は、測ると元の姿勢の幅まで含まれるので、置き場所から決める
+      const { z: edge } = hands.object.position
+      handsBounds.min.set(-0.24, -0.16, edge - 0.42)
+      handsBounds.max.set(0.2, 0.16, edge + 0.42)
     },
     dispose() {},
   }
   return field
 }
 
-/** NRM-32 の橋の、水面からの高さと奥行き（m）。flood は、赤い水が映像ごとに上がる高さで、カメラを沈めない所で止める。waders と shade は、川の中の人と逆さの影の置き場所 */
+/** NRM-32 の橋の、水面からの高さと奥行き（m）。flood は、赤い水で上がる高さ。waders と shade は、川の中の人と逆さの影の置き場所 */
 const BRIDGE = {
   deck: 3.5,
   z: -17,
-  flood: [4.05, 1.5, 4.05],
+  flood: 0.35,
   waders: [[-0.6, 0, -12.6], [1.2, 0, -22.6], [0.4, 0, -16.8]],
   shade: [[-0.4, 3.14, -14.7], [-1.5, 3.14, -18.7], [4.1, 3.14, -14.7]],
 } as const
@@ -2591,7 +2437,7 @@ export function createOldBridgeScene(library: SurfaceLibrary): FieldScene {
   sky.set({ day: 0.1 })
   const dusk = new HemisphereLight(0x93a4c4, 0x5c5046, 2.3)
   scene.add(dusk)
-  const sun = addSun(scene, 0xffc090, 3.2, [11, 11, 4], [0, 3, bridgeZ], 15)
+  addSun(scene, 0xffc090, 3.2, [11, 11, 4], [0, 3, bridgeZ], 15)
   // 桁の裏と橋脚を照らす、工事の灯
   const work = createSpot(scene, 0xffeed8, 0, [-7, 1.6, -6], [-1, 3, bridgeZ], 0.62, 40, false)
   const water = createRiverWater(30, 120, bridgeZ, { tint: 0x868d9c, strength: 0.6 }, { swell: 3, ripple: 2 })
@@ -2681,19 +2527,13 @@ export function createOldBridgeScene(library: SurfaceLibrary): FieldScene {
         duck.position.y = Math.sin(time * 1.3 + i * 2) * 0.02
         duck.rotation.y = 0.5 + i * 1.3 + Math.sin(time * 0.35 + i) * 0.4
       }
-      const { riverDelay, riverSeconds } = ANOMALY_TIMING
       const red = effect === 'redRiver'
-      const flood = red ? smooth(riverDelay, riverDelay + riverSeconds, effectSeconds) : 0
-      const surging = red ? Math.max(effectSeconds - riverDelay, 0) : 0
-      // 平常時は手前へ、異変中は加速しながら上流（奥）へ流れる
-      water.setFlow(red ? Math.min(effectSeconds, riverDelay) * 1.1 - surging * 5 : time * 1.1, red ? Math.max(flood, smooth(riverDelay, riverDelay + 2, effectSeconds) * 0.45) : 0)
-      water.object.position.y = flood * BRIDGE.flood[camera]
-      sky.set({ day: 0.1 * (1 - flood), blaze: flood * 0.3 })
-      // 赤い水が、空の映り込みと日の色で白く霞まないようにする
-      sun.intensity = 3.2 * (1 - flood * 0.8)
-      dusk.intensity = 2.3 * (1 - flood * 0.2)
-      scene.environmentIntensity = 0.5 * (1 - flood)
-      work.intensity = [120, 170, 90][camera] * (1 - flood * 0.7)
+      // 平常時は手前へ、異変中は、赤黒く濁ったまま、静かに上流（奥）へ流れる
+      water.setFlow(time * (red ? -1.5 : 1.1), red ? 0.5 : 0)
+      water.object.position.y = red ? BRIDGE.flood * smooth(0, ANOMALY_TIMING.riverSeconds, effectSeconds) : 0
+      // 赤い水が、空の映り込みで白く霞まないようにする
+      scene.environmentIntensity = red ? 0.12 : 0.5
+      work.intensity = [120, 170, 90][camera]
     },
     dispose() {},
   }
@@ -2883,12 +2723,12 @@ export function createSkyDeckScene(library: SurfaceLibrary): FieldScene {
     return lamp
   })
 
-  // 異変の起きる物: 向かいのビルの窓と、大通りを歩いてくる巨人
+  // 異変の起きる物: 向かいのビルの窓と、遠くのビルの列に紛れて立つ巨人
   const front = createOfficeFront(18, 25.2)
   const [tx, , tz] = DECK_VIEW.tower
   place(town, front.object, [tx, DECK_VIEW.size[1] - 1.2, tz + DECK_VIEW.size[2] / 2 + 0.12])
   const giant = createGiant()
-  giant.object.scale.setScalar(1.75)
+  giant.object.scale.setScalar(1.4)
   place(town, giant.object, DECK_VIEW.giant)
   const giantBounds = new Box3()
 
@@ -4407,6 +4247,12 @@ export function createRamenFair(library: SurfaceLibrary): FieldScene {
   return field
 }
 
+/** ANM-87: 割れた窓から、入り口の空中へ伸びるひびの位置（m）と形。車の屋根より上を通る */
+const AIR_CRACK = {
+  at: [-1.16, 1.62, 0.1],
+  shape: { path: [[0, 0], [0.34, 0.12], [0.72, 0.13], [1.14, 0.3], [1.62, 0.33]], width: 0.05, line: 0.0042, grip: { at: 0.58, scale: 1.55 } },
+} as const
+
 /** NRM-39・ANM-87: コンビニに車が突っ込んだ事故。店の前の引き・倒れた棚と車の鼻先・割れた窓と車の脇をつなぐ。人は映さない。 */
 export function createCrashedStoreScene(library: SurfaceLibrary): FieldScene {
   const scene = baseScene(0xaab8c6, 0.006)
@@ -4445,11 +4291,12 @@ export function createCrashedStoreScene(library: SurfaceLibrary): FieldScene {
   for (const [x, , z] of posts) place(scene, createTrafficCone(library), [x, -0.02, z])
   scene.add(createCordon(posts))
 
-  // 窓に入ったひび。異変では、窓の枠を越えて、空中へ伸びていく
-  const [hx, hy, hz] = STORE.hit
-  const [left, low, right, high] = STORE.pane
-  const crack = createAirCrack(createSkyEye(), { radius: 1.62, seed: 871, line: 0.0095, haze: 0.5, pane: [left - hx, low - hy, right - hx, high - hy] })
-  crack.object.position.set(hx, hy, hz)
+  // 車に弾かれた物で割れた窓。異変では、その割れ口から、何もない入り口の空中へ、ひびが伸びている
+  const window = createBrokenPane()
+  window.position.z = STORE.hit[2]
+  scene.add(window)
+  const crack = createAirCrack({ ...AIR_CRACK.shape, seed: 871 })
+  crack.object.position.set(...AIR_CRACK.at)
   markDynamic(crack.object)
   scene.add(crack.object)
   const lit = new PointLight(0xe4ecff, 9, 9, 1.4)
@@ -4461,7 +4308,9 @@ export function createCrashedStoreScene(library: SurfaceLibrary): FieldScene {
     new FieldCamera(48, [-2.35, 1.72, -4.7], [-0.75, 1.2, 0], 0.5),
     new FieldCamera(40, [-2.95, 1.5, 3.7], [-0.85, 1.22, 0], 0.6),
   ]
-  const bounds = new Box3(new Vector3(hx - 1, hy - 0.9, hz - 0.02), new Vector3(hx + 1.15, hy + 0.85, hz + 0.02))
+  const [cx, cy, cz] = AIR_CRACK.at
+  const [xs, ys] = [AIR_CRACK.shape.path.map(([x]) => x), AIR_CRACK.shape.path.map(([, y]) => y)]
+  const bounds = new Box3(new Vector3(cx + Math.min(...xs), cy + Math.min(...ys) - 0.16, cz - 0.02), new Vector3(cx + Math.max(...xs), cy + Math.max(...ys) + 0.12, cz + 0.02))
   const field: FieldScene = {
     scene,
     view: views[0],
@@ -4473,18 +4322,11 @@ export function createCrashedStoreScene(library: SurfaceLibrary): FieldScene {
       field.view.update(time, cut.seconds)
       paints.update(time)
       ambient.intensity = cut.camera === 1 ? 1.7 : 2.3
-      const { cracks, fall, span, eye } = ANOMALY_TIMING.airCrack
-      const split = effect === 'airCrack'
-      const t = split ? effectSeconds : 0
-      const lids = smooth(0.985, 0.998, Math.sin(t * 1.21))
-      // 目は、放送に出ているカメラを追う
-      crack.set({
-        spread: split ? crackSpread(cracks, t) : 0,
-        fallen: split ? t - fall : -1,
-        span,
-        eye: { open: split ? smooth(eye, eye + 0.6, t) * (1 - lids) : 0, gaze: [[-0.12, -0.02, -0.1][cut.camera] + 0.02 * Math.sin(t * 0.9), 0.02 * Math.sin(t * 1.6)], pupil: 0.52 - 0.2 * smooth(eye + 0.4, eye + 1.2, t) },
-        level: 0.72,
-      })
+      crack.object.visible = effect === 'airCrack'
+      if (!crack.object.visible) return
+      // 初めから裂けていて、気づかない速さで、少しずつ開いていく
+      const wider = smooth(0, ANOMALY_TIMING.airCrack, effectSeconds)
+      crack.set({ spread: 0.86 + 0.14 * wider, gap: 0.5 + 0.5 * wider, grip: 0.55 + 0.45 * wider, level: 0.8, fromBehind: cut.camera === 1 })
     },
     dispose() {},
   }

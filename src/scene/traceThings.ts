@@ -718,6 +718,10 @@ export function createExtraStepTrace(): Trace {
   }
 }
 
+/** ANM-35 のカーブミラーの位置（X, Z）と、歩く人との距離で決まる、映る人の近さ（0〜1） */
+export const MIRROR_AT = [41.3, 48.5] as const
+export const mirrorNearness = (stage: number, away: number): number => clamp01((stage === 2 ? 0.34 : 0.12) + (stage === 2 ? 0.62 : 0.6) * smooth(13, 2.6, away))
+
 /** ANM-35: カーブミラーの中にだけ、後ろに人がいる。近づくほど、その人も近づいている */
 export function createMirrorTrace({ mirror }: TraceHost): Trace {
   return {
@@ -727,8 +731,8 @@ export function createMirrorTrace({ mirror }: TraceHost): Trace {
       mirror.setNearness(0)
     },
     update(view, stage) {
-      const away = view.away(41.3, 48.5)
-      mirror.setNearness(clamp01((stage === 2 ? 0.34 : 0.12) + (stage === 2 ? 0.62 : 0.6) * smooth(13, 2.6, away)))
+      const away = view.away(...MIRROR_AT)
+      mirror.setNearness(mirrorNearness(stage, away))
     },
   }
 }

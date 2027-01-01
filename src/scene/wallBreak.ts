@@ -13,6 +13,7 @@ import {
 import { attribute, color, cos, cross, dot, max, mix, mx_fractal_noise_float, positionGeometry, positionWorld, sin, smoothstep, step, texture, time as timeNode, uniform, uv, vec3 } from 'three/tsl'
 import { addMesh, clamp01, smooth } from '../broadcast/kit.ts'
 import { createRandom } from '../broadcast/textures.ts'
+import { clip, type Point } from './glassPattern.ts'
 import { ROOM, WINDOW } from './room.ts'
 import { TILE } from './roomSurfaces.ts'
 
@@ -39,23 +40,6 @@ export interface WallBreak {
   object: Group
   /** cracks はひびの広がり（0〜1）、light は隙間から漏れる光、seconds は突き破られてからの秒数 */
   update(cracks: number, light: number, seconds: number | null): void
-}
-
-export type Point = readonly [number, number]
-
-/** 凸多角形を、直線の片側（n・p <= d）で切り取る。 */
-export function clip(polygon: readonly Point[], nx: number, ny: number, d: number): Point[] {
-  const result: Point[] = []
-  for (const [i, a] of polygon.entries()) {
-    const b = polygon[(i + 1) % polygon.length]
-    const [da, db] = [a[0] * nx + a[1] * ny - d, b[0] * nx + b[1] * ny - d]
-    if (da <= 0) result.push(a)
-    if (da < 0 !== db < 0 && da !== db) {
-      const t = da / (da - db)
-      result.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t])
-    }
-  }
-  return result
 }
 
 /** 衝撃の中心ほど細かい、壁の割れ目（ボロノイ図）。窓は避ける。 */

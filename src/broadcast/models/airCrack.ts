@@ -1,180 +1,223 @@
-import { BufferGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshBasicNodeMaterial, type Node, Vector4 } from 'three/webgpu'
-import { abs, attribute, color, cos, float, max, mix, positionGeometry, sin, smoothstep, step, uniform, vec2, vec3 } from 'three/tsl'
+import { BufferGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshBasicNodeMaterial, type Node, Vector3, Vector4 } from 'three/webgpu'
+import { abs, attribute, color, max, mix, positionGeometry, positionWorld, sin, smoothstep, uniform, vec3 } from 'three/tsl'
+import type { Point } from '../../scene/glassPattern.ts'
+import { markDynamic } from '../kit.ts'
 import { createRandom } from '../textures.ts'
-import type { EyeView, SkyEye } from './skyEye.ts'
-
-type Point = readonly [number, number]
-
-/** ひびの形。長さはどれも、ひび全体の半径を 1 とした値 */
-const CRACK = {
-  rays: 17,
-  rings: [0.03, 0.075, 0.14, 0.22, 0.33, 0.48, 0.7, 1],
-  /** 輪のひびが途切れずに残る割合。外側ほど、筋だけになる */
-  linked: [1, 0.95, 0.9, 0.85, 0.75, 0.6, 0.4],
-  /** 抜け落ちる所の広がり（横・縦の半分）と、奥の目の幅の半分 */
-  hole: [0.4, 0.27],
-  eye: 0.37,
-} as const
+import { createSlotArms } from './slotArm.ts'
 
 export interface AirCrackView {
-  /** ひびの広がり（0〜1.05） */
+  /** ひびの伸び（0〜1） */
   spread: number
-  /** 破片が抜け始めてからの秒数。負なら、まだ抜けていない */
-  fallen: number
-  /** すべて抜け落ちるまでの秒数 */
-  span: number
-  /** 奥の目 */
-  eye: EyeView
+  /** 隙間の開き（0〜1） */
+  gap: number
+  /** 隙間の奥から、縁へ指が掛かる度合い（0〜1）。grip を渡して作ったひびだけ */
+  grip: number
   /** 部屋の明るさなど、全体の明るさ */
   level: number
+  /** ひびを、裏（-Z 側）から見ているか。指は、いつも見ている側へ出る */
+  fromBehind?: boolean
+}
+
+interface AirCrackShape {
+  /** ひびの道筋（m）。原点は object の位置、面は +Z を向く */
+  path: readonly Point[]
+  /** いちばん開く所の、隙間の半分の幅（m） */
+  width: number
+  /** 割れ口の線の太さの半分（m） */
+  line: number
+  seed: number
+  /** 隙間の奥の色。省くと、光の届かない暗がり */
+  behind?: Node<'vec3'>
+  /** 縁に掛かる手の、道筋の上での位置（0〜1）と大きさ（倍率） */
+  grip?: { at: number; scale: number }
 }
 
 export interface AirCrack {
-  /** 原点は、最初に割れた1点。面は +Z を向く */
   object: Group
   set(view: AirCrackView): void
 }
 
-/**
- * ANM-87: 何もない空中に走るひび。ガラスと同じ蜘蛛の巣状に広がり、欠けた所の奥は真っ暗で、大きな目がある。
- * コンビニの事故現場と、放置した後の自室で同じ物を使う。
- * line は線の太さの半分（m）、haze は破片ごとの明暗の強さ。
- * pane は、普段からひびの入っているガラスの範囲（左・下・右・上、m）。その中のひびだけは、いつも見える
- */
-export function createAirCrack(eye: SkyEye, { radius, seed, line, haze = 0.26, pane }: { radius: number; seed: number; line: number; haze?: number; pane?: readonly [number, number, number, number] }): AirCrack {
-  const random = createRandom(seed)
-  const between = (from: number, to: number): number => from + (to - from) * random()
-  const { rays, rings, linked, hole } = CRACK
-  const turns = Array.from({ length: rays }, (_, i) => ((i + between(-0.32, 0.32)) / rays) * Math.PI * 2)
-  const bends = turns.map(() => [between(-0.1, 0.1), between(4, 9), between(0, 6)])
-  const lengths = turns.map(() => between(0.78, 1.12))
-  const jitter = rings.map(() => turns.map(() => between(0.86, 1.14)))
-  /** i 本目の筋の上で、j 番目の輪と交わる点 */
-  const at = (i: number, j: number): Point => {
-    if (j < 0) return [0, 0]
-    const k = i % rays
-    const r = rings[j] * jitter[j][k] * (j === rings.length - 1 ? lengths[k] : 1)
-    const [swing, rate, phase] = bends[k]
-    const angle = turns[k] + swing * Math.sin(r * rate + phase)
-    return [Math.cos(angle) * r * radius, Math.sin(angle) * r * radius]
-  }
+/** 隙間の開き方。ひびの両端は閉じたままで、途中だけが口を開ける */
+const openness = (s: number): number => {
+  const t = Math.min(Math.max((s - 0.2) / 0.68, 0), 1)
+  return Math.sin(Math.PI * t) ** 0.8 * (0.82 + 0.18 * Math.sin(s * 23 + 1))
+}
 
-  const [cellAt, cellTone]: number[][] = [[], []]
-  const [holeAt, holeBirth]: number[][] = [[], []]
-  const [shardAt, shardPivot, shardMove]: number[][] = [[], [], []]
-  const [lineAt, lineSide, lineReach]: number[][] = [[], [], []]
-  const addLine = (a: Point, b: Point, width: number): void => {
+/** 折れ線を、割れ口らしい鋭い折れのある細かい線にする。 */
+function roughen(path: readonly Point[], random: () => number, rounds: number, amount: number): Point[] {
+  let line = [...path]
+  for (let k = 0; k < rounds; k++) {
+    line = line.flatMap((a, i): Point[] => {
+      const b = line[i + 1]
+      if (!b) return [a]
+      const [dx, dy] = [b[0] - a[0], b[1] - a[1]]
+      const [t, off] = [0.34 + random() * 0.32, (random() - 0.5) * amount]
+      return [a, [a[0] + dx * t - dy * off, a[1] + dy * t + dx * off]]
+    })
+  }
+  return line
+}
+
+/**
+ * ANM-87: 何もない空中を走る、1本のひび。両側の割れ口は同じ形をしていて、途中で細く口を開ける。中は真っ暗。
+ * その縁に、内側から指が掛かっている。コンビニの事故現場・放置した後の自室・帰り道で、同じ作りを使う。
+ */
+export function createAirCrack({ path, width, line, seed, behind, grip }: AirCrackShape): AirCrack {
+  const random = createRandom(seed)
+  const main = roughen(path, random, 4, 0.42)
+  const [first, last] = [main[0], main[main.length - 1]]
+  const span = Math.hypot(last[0] - first[0], last[1] - first[1])
+  /** 隙間の開く向き。道筋の全体に直角で、折れのどこでも同じ。だから、両側の割れ口が噛み合う */
+  const [ux, uy] = [-(last[1] - first[1]) / span, (last[0] - first[0]) / span]
+  const lengths = main.map((p, i) => (i === 0 ? 0 : Math.hypot(p[0] - main[i - 1][0], p[1] - main[i - 1][1])))
+  const total = lengths.reduce((sum, long) => sum + long, 0)
+  let passed = 0
+  const along = lengths.map((long) => (passed += long) / total)
+
+  const [holeAt, holeLip]: number[][] = [[], []]
+  const [lineAt, lineLip, lineAcross]: number[][] = [[], [], []]
+  const [filmAt, filmLip, filmTone]: number[][] = [[], [], []]
+  /** 線を1本引く。edge は隙間のどちらの縁に沿うか（±1）、open はその縁の開き、s は伸びてくる順 */
+  const addLine = (a: Point, b: Point, edge: number, opens: readonly [number, number], reach: readonly [number, number], thick: readonly [number, number]): void => {
     const long = Math.hypot(b[0] - a[0], b[1] - a[1])
     if (long < 1e-5) return
-    const [nx, ny] = [(-(b[1] - a[1]) / long) * width, ((b[0] - a[0]) / long) * width]
-    const strength = between(0.45, 1)
-    for (const [[x, y], side] of [[a, 1], [a, -1], [b, -1], [a, 1], [b, -1], [b, 1]] as const) {
-      lineAt.push(x + nx * side, y + ny * side, 0.002)
-      lineSide.push(side, strength)
-      lineReach.push(Math.hypot(x, y) / radius)
+    let [nx, ny] = [-(b[1] - a[1]) / long, (b[0] - a[0]) / long]
+    // 光を拾う側を、いつも隙間へ向ける
+    if ((nx * ux + ny * uy) * edge > 0) [nx, ny] = [-nx, -ny]
+    for (const [end, side] of [[0, 1], [0, -1], [1, -1], [0, 1], [1, -1], [1, 1]] as const) {
+      const p = end ? b : a
+      lineAt.push(p[0], p[1], 0.002)
+      lineLip.push(edge * opens[end], reach[end], side)
+      lineAcross.push(nx * thick[end] * side, ny * thick[end] * side)
     }
   }
 
-  for (let i = 0; i < rays; i++) {
-    for (let j = 0; j < rings.length; j++) {
-      const thick = line * (1 - 0.55 * rings[j]) * between(0.7, 1.2)
-      addLine(at(i, j - 1), at(i, j), thick)
-      if (j < rings.length - 1 && random() < linked[j]) addLine(at(i, j), at(i + 1, j), thick * 0.7)
-      if (j === rings.length - 1) continue
-      const corners: Point[] = j === 0 ? [at(i, -1), at(i, 0), at(i + 1, 0)] : [at(i, j - 1), at(i, j), at(i + 1, j), at(i + 1, j - 1)]
-      const middle: Point = [corners.reduce((sum, [x]) => sum + x, 0) / corners.length, corners.reduce((sum, [, y]) => sum + y, 0) / corners.length]
-      const triangles = corners.slice(1, -1).flatMap((_, k) => [corners[0], corners[k + 1], corners[k + 2]])
-      // 破片ごとに向きが少し違い、奥の景色が、白んだり沈んだりして見える
-      const tone = between(-1, 1)
-      for (const [x, y] of triangles) {
-        cellAt.push(x, y, 0)
-        cellTone.push(tone, Math.hypot(x, y) / radius)
-      }
-      const far = Math.hypot(middle[0] / hole[0], middle[1] / hole[1]) / radius
-      if (far > between(0.86, 1.04)) continue
-      const birth = Math.min(far * 0.75 + random() * 0.25, 1)
-      const [spin, sway, push] = [between(-7, 7), between(-4, 4), between(0.1, 0.5)]
-      for (const [x, y] of triangles) {
-        holeAt.push(x, y, 0.001)
-        holeBirth.push(birth)
-        shardAt.push(x, y, 0.004)
-        shardPivot.push(...middle, birth)
-        shardMove.push(spin, sway, push)
-      }
+  for (let i = 1; i < main.length; i++) {
+    const [a, b] = [main[i - 1], main[i]]
+    const [sa, sb] = [along[i - 1], along[i]]
+    const [oa, ob] = [openness(sa), openness(sb)]
+    for (const [p, side, o, s] of [[a, 1, oa, sa], [a, -1, oa, sa], [b, -1, ob, sb], [a, 1, oa, sa], [b, -1, ob, sb], [b, 1, ob, sb]] as const) {
+      holeAt.push(p[0], p[1], 0.001)
+      holeLip.push(side * o, s, side)
+    }
+    const taper = (s: number): number => line * (0.3 + 0.7 * Math.sin(Math.PI * Math.min(s + 0.18, 1)) ** 0.7)
+    for (const edge of [-1, 1]) addLine(a, b, edge, [oa, ob], [sa, sb], [taper(sa), taper(sb)])
+  }
+  // 縁から枝分かれして、細くなって消える短いひび。根元には、浮いた面が白んで見える
+  const branch = (from: Point, heading: number, long: number, edge: number, open: number, s: number, thick: number, deep: number): void => {
+    const end: Point = [from[0] + Math.cos(heading) * long, from[1] + Math.sin(heading) * long]
+    const twig = roughen([from, end], random, 3, 0.34)
+    for (let i = 1; i < twig.length; i++) {
+      const [t0, t1] = [(i - 1) / (twig.length - 1), i / (twig.length - 1)]
+      const fade = (t: number): number => thick * (1 - t) ** 0.8 + 0.0001
+      addLine(twig[i - 1], twig[i], edge, [open, open], [s + t0 * 0.1, s + t1 * 0.1], [fade(t0), fade(t1)])
+    }
+    if (deep > 0 && random() < 0.6) branch(twig[3 + Math.floor(random() * 3)], heading + (random() < 0.5 ? -1 : 1) * (0.45 + random() * 0.5), long * 0.5, edge, open, s + 0.05, thick * 0.6, deep - 1)
+    const side = heading + (random() < 0.5 ? -1 : 1) * (0.22 + random() * 0.3)
+    const corner: Point = [from[0] + Math.cos(side) * long * 0.7, from[1] + Math.sin(side) * long * 0.7]
+    const tone = 0.25 + random() * 0.75
+    for (const [p, t] of [[from, tone], [twig[5], tone * 0.35], [corner, 0]] as const) {
+      filmAt.push(p[0], p[1], 0.0015)
+      filmLip.push(edge * open, s, 0)
+      filmTone.push(t)
     }
   }
+  const way = Math.atan2(last[1] - first[1], last[0] - first[0])
+  const forks = 11
+  for (let k = 0; k < forks; k++) {
+    const i = Math.min(Math.round(((k + 0.3 + random() * 0.6) / forks) * (main.length - 1)), main.length - 2)
+    const edge = random() < 0.5 ? -1 : 1
+    branch(main[i], way + edge * (0.3 + random() * 0.85), span * (0.05 + random() ** 2 * 0.2), edge, openness(along[i]), along[i], line * (0.45 + random() * 0.35), 1)
+  }
 
-  const [spread, clock, span, level, glass] = [uniform(0), uniform(-1), uniform(1), uniform(1), uniform(new Vector4(...(pane ?? [0, 0, 0, 0])))]
+  const [spread, gap, level] = [uniform(0), uniform(0), uniform(1)]
   const buffer = (data: Readonly<Record<string, readonly [number[], number]>>): BufferGeometry => {
     const geometry = new BufferGeometry()
     for (const [name, [values, size]] of Object.entries(data)) geometry.setAttribute(name, new Float32BufferAttribute(values, size))
     return geometry
   }
   const surface = (): MeshBasicNodeMaterial => new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: DoubleSide, fog: false })
-  const p = positionGeometry.xy
-  // 元から割れているガラスの中か
-  const inPane = pane ? step(glass.x, p.x).mul(step(p.x, glass.z)).mul(step(glass.y, p.y)).mul(step(p.y, glass.w)) : float(0)
-  const reached = (reach: Node<'float'>) => max(smoothstep(0, 0.035, spread.sub(reach)), inPane)
+  /** lip は（縁の開き・伸びてくる順・線の中での左右） */
+  const lip = attribute<'vec3'>('lip', 'vec3')
+  const parted = positionGeometry.add(vec3(ux, uy, 0).mul(lip.x).mul(gap.mul(width)))
+  const reached = smoothstep(0, 0.02, spread.mul(1.12).sub(lip.y))
 
-  const cells = surface()
-  const tone = attribute<'vec2'>('tone', 'vec2')
-  const slant = smoothstep(-0.5, 0.5, sin(p.x.add(p.y.mul(0.7)).div(radius).mul(9).add(tone.x.mul(20))))
-  cells.colorNode = mix(vec3(0.004), vec3(0.72, 0.78, 0.84), step(0, tone.x)).mul(level)
-  cells.opacityNode = abs(tone.x).pow(1.6).mul(haze).mul(slant.mul(0.7).add(0.3)).mul(reached(tone.y))
+  const hole = surface()
+  hole.positionNode = parted
+  hole.colorNode = (behind ?? vec3(0.003, 0.003, 0.0035)).mul(behind ? level : 1)
+  hole.opacityNode = reached
 
-  const holes = surface()
-  const behind = eye.over(p.div(radius * CRACK.eye), vec3(0.0008))
-  holes.colorNode = behind.mul(level)
-  holes.opacityNode = step(attribute<'float'>('birth', 'float').mul(span), clock)
-
-  const shards = surface()
-  const [pivot, drift] = [attribute<'vec3'>('pivot', 'vec3'), attribute<'vec3'>('drift', 'vec3')]
-  const age = max(clock.sub(pivot.z.mul(span)), 0)
-  const local = vec2(positionGeometry.x.sub(pivot.x), positionGeometry.y.sub(pivot.y))
-  const [spin, sway] = [age.mul(drift.x), age.mul(drift.y)]
-  const turned = vec2(local.x.mul(cos(spin)).sub(local.y.mul(sin(spin))), local.x.mul(sin(spin)).add(local.y.mul(cos(spin))))
-  shards.positionNode = vec3(pivot.x.add(turned.x.mul(cos(sway))), pivot.y.add(turned.y).sub(age.mul(age).mul(4.9)), positionGeometry.z.add(turned.x.mul(sin(sway))).add(age.mul(drift.z)))
-  shards.colorNode = mix(vec3(0.5, 0.56, 0.62), vec3(0.95, 0.98, 1), abs(sin(sway.mul(1.7).add(pivot.x.mul(9))))).mul(level)
-  shards.opacityNode = step(0.0001, age).mul(smoothstep(0.75, 0.45, age)).mul(0.62)
+  const film = surface()
+  film.positionNode = parted
+  film.colorNode = vec3(0.66, 0.74, 0.8).mul(level)
+  film.opacityNode = attribute<'float'>('tone', 'float').pow(1.4).mul(0.34).mul(reached)
 
   const lines = surface()
-  const side = attribute<'vec2'>('side', 'vec2')
-  // 割れ口は、片側が光を拾い、反対側が暗く沈む
-  lines.colorNode = mix(color(0x04060a), color(0xe4eef4), smoothstep(-0.3, 0.15, side.x)).mul(level)
-  lines.opacityNode = smoothstep(1, 0.45, abs(side.x)).mul(side.y).mul(reached(attribute<'float'>('reach', 'float')))
+  lines.positionNode = parted.add(vec3(attribute<'vec2'>('across', 'vec2'), 0))
+  // 割れ口の厚み。隙間の側が光を拾い、外側は暗く沈む。光り方は、場所ごとにむらがある
+  const shine = sin(positionGeometry.x.mul(31).add(sin(positionGeometry.y.mul(47)).mul(2))).mul(0.35).add(0.65)
+  lines.colorNode = mix(color(0x05070a), color(0xdfeaf0).mul(shine), smoothstep(-0.25, 0.2, lip.z)).mul(level)
+  lines.opacityNode = smoothstep(1, 0.5, abs(lip.z)).mul(reached)
 
   const object = new Group()
-  const layers = [
-    new Mesh(buffer({ position: [cellAt, 3], tone: [cellTone, 2] }), cells),
-    new Mesh(buffer({ position: [holeAt, 3], birth: [holeBirth, 1] }), holes),
-    new Mesh(buffer({ position: [lineAt, 3], side: [lineSide, 2], reach: [lineReach, 1] }), lines),
-    new Mesh(buffer({ position: [shardAt, 3], pivot: [shardPivot, 3], drift: [shardMove, 3] }), shards),
-  ]
-  for (const [i, mesh] of layers.entries()) {
-    // 破片は GPU で動くため、元の形による描画の省略をしない
+  for (const [i, mesh] of [
+    new Mesh(buffer({ position: [filmAt, 3], lip: [filmLip, 3], tone: [filmTone, 1] }), film),
+    new Mesh(buffer({ position: [holeAt, 3], lip: [holeLip, 3] }), hole),
+    new Mesh(buffer({ position: [lineAt, 3], lip: [lineLip, 3], across: [lineAcross, 2] }), lines),
+  ].entries()) {
     mesh.frustumCulled = false
     mesh.renderOrder = 2 + i
     mesh.raycast = () => {}
     object.add(mesh)
   }
+
+  // 隙間の奥から、縁に掛かる指。面より奥にある分は描かない
+  const plane = uniform(new Vector4(0, 0, 1, 0))
+  const hand = markDynamic(new Group())
+  const arms = grip
+    ? createSlotArms(1, (skin) => {
+        skin.maskNode = max(positionWorld.dot(plane.xyz).sub(plane.w), 0).greaterThan(0)
+      })
+    : []
+  if (grip) {
+    const i = along.findIndex((s) => s >= grip.at)
+    hand.position.set(main[i][0], main[i][1], 0)
+    // 手の X を、指の掛かる縁（下側）へ、Y をひびに沿わせる
+    hand.rotation.z = Math.atan2(-uy, -ux)
+    hand.scale.setScalar(grip.scale)
+    hand.add(arms[0].object)
+    hand.traverse((part) => {
+      part.castShadow = false
+      part.receiveShadow = false
+    })
+    object.add(hand)
+  }
+  const [facing, origin] = [new Vector3(), new Vector3()]
+  const back = new Vector3(-1, 0, 0)
   return {
     object,
     set(view) {
       spread.value = view.spread
-      clock.value = view.fallen
-      span.value = view.span
+      gap.value = view.gap
       level.value = view.level
-      eye.set(view.eye)
+      if (!grip) return
+      hand.visible = view.grip > 0
+      if (!hand.visible) return
+      const front = view.fromBehind ? -1 : 1
+      hand.scale.z = grip.scale * front
+      object.updateWorldMatrix(true, false)
+      facing.set(0, 0, front).transformDirection(object.matrixWorld)
+      plane.value.set(facing.x, facing.y, facing.z, facing.dot(origin.setFromMatrixPosition(object.matrixWorld)) + 0.001)
+      // 奥から滑り出て、縁を越えてから、指の腹で押さえる
+      const out = view.grip
+      const tip = -0.115 + 0.108 * out
+      arms[0].setPose({
+        path: [new Vector3(-0.02, 0, tip - 1.1), new Vector3(-0.012, 0, tip - 0.4), new Vector3(-0.002, 0, tip)],
+        reach: 1,
+        back,
+        curl: (finger) => (finger === 4 ? 0.2 : [0.86, 0.94, 0.9, 0.78][finger] * (0.35 + 0.65 * out)),
+        spread: 1.15,
+      })
     },
   }
-}
-
-/** at の時刻ごとに、乾いた音とともに1段ずつ広がる、ひびの広がり（0〜1.05）。 */
-export function crackSpread(at: readonly number[], t: number): number {
-  const steps = at.map((start, i) => {
-    const since = t - start
-    // 走った後も、少しずつ軋んで伸びる
-    return since < 0 ? 0 : ((i + 1) / at.length - i / at.length) * (0.86 * Math.min(since / 0.07, 1) + 0.14 * Math.min(since / 1.2, 1))
-  })
-  return steps.reduce((sum, step) => sum + step, 0) * 1.05
 }

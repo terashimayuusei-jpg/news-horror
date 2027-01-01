@@ -89,33 +89,24 @@ export function createFrozenSink(library: SurfaceLibrary): Group {
   return sink
 }
 
-/** ANM-71: 蛇口の口から流しへ、縁を越えて足元まで伸びる黒い髪。座標は createFrozenSink と同じ。 */
+/** ANM-71: 凍った水の柱に貼りついて、蛇口の口から垂れる黒い髪。座標は createFrozenSink と同じ。 */
 export function createDrainHair(): LongHair {
   const random = createRandom(71)
-  const spread = (size: number): number => (random() + random() - 1) * size
   const { y, z } = SPOUT
-  const { width, from, to, floor, rim } = SINK
-  const strands = Array.from({ length: 330 }, () => {
-    const [a, r] = [random() * Math.PI * 2, 0.0115 * Math.sqrt(random())]
-    const [ox, oz] = [Math.cos(a) * r, Math.sin(a) * r]
-    const points = [new Vector3(ox, y + 0.02, z + oz), new Vector3(ox, y - 0.004, z + oz)]
-    // 束になって落ち、うねりながら広がる
-    const phase = a * 2
-    for (const [drop, wide] of [[0.12, 2.2], [0.25, 3], [0.36, 3.6]] as const) points.push(new Vector3(ox * wide + 0.008 * Math.sin(drop * 26 + phase), y - drop, z + oz * wide + 0.006 * Math.cos(drop * 22 + phase)))
-    // 流しの中でとぐろを巻く
-    const heap = random() * 0.09
-    for (let k = 0; k < 4; k++) points.push(new Vector3(spread(width * 0.36), floor + 0.09 + heap + random() * 0.03, (from + to) / 2 + spread(0.14)))
-    // 手前の縁を越え、地面へ流れ出す
-    const over = spread(width * 0.4)
-    points.push(new Vector3(over, rim + 0.018 + random() * 0.014, to - 0.02))
-    points.push(new Vector3(over + spread(0.03), rim - 0.09, to + 0.03 + random() * 0.02))
-    points.push(new Vector3(over + spread(0.08), 0.06, to + 0.04 + random() * 0.05))
-    const reach = 0.25 + random() * 0.75
-    const drift = spread(0.5)
-    for (const t of [0.33, 0.66, 1]) points.push(new Vector3(over * (1 + t) + drift * t + 0.05 * Math.sin(t * 9 + phase), 0.022 + random() * 0.014, to + 0.08 + reach * t))
-    return points
+  const drop = y - SINK.floor - 0.13
+  const strands = Array.from({ length: 13 }, () => {
+    // 手前の側に多い。氷の面に沿って下り、毛先だけが浮く
+    const a = (random() + random() - 1) * 1.9
+    const long = 0.3 + 0.7 * random() ** 0.8
+    const wander = random() * 6
+    return Array.from({ length: 11 }, (_, i) => {
+      const t = (i / 10) * long
+      const turn = a + 0.5 * Math.sin(t * 5 + wander) * t
+      const r = 0.0135 + 0.0125 * t + 0.0035 * Math.sin(t * 23) + (i === 10 ? 0.007 : 0.0016)
+      return new Vector3(0.005 * Math.sin(t * 6) + Math.sin(turn) * (i === 0 ? 0.009 : r), y + 0.008 - t * drop, z + 0.004 * Math.sin(t * 9) + Math.cos(turn) * (i === 0 ? 0.009 : r))
+    })
   })
-  return createLongHair(strands, 0.0019, 44)
+  return createLongHair(strands, 0.0006, 40)
 }
 
 /** 軒先に並ぶ氷柱。長さは X 方向、原点は軒の下端。 */

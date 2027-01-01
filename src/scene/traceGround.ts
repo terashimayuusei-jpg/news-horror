@@ -262,13 +262,16 @@ export function createChasmTrace({ library, scene, mood }: TraceHost): Trace {
   })
 }
 
+/** ANM-47 の線路。段階ごとの、伸びる向き・中央の位置・端から端まで */
+export const RAIL_SPANS = [null, { axis: 'z', at: 44, from: 34.8, to: 81.2 }, { axis: 'x', at: 63, from: 46.4, to: 88 }] as const
+
 /** ANM-47: 線路のない道に、線路が敷かれている。上を歩くとレールが鳴り始め、見えない電車が通り過ぎる。二夜明けると、灯荘の前を通っている */
-export function createRailTrace({ library, scene }: TraceHost): Trace {
+export function createRailTrace({ library, scene, unrest }: TraceHost): Trace {
   /** 鳴り始めてから、通り過ぎるまでの秒数 */
   const HUM = 5.2
   let [walked, since] = [0, -1]
   let nextHum = 0
-  const spans = [null, { axis: 'z', at: 44, from: 34.8, to: 81.2 }, { axis: 'x', at: 63, from: 46.4, to: 88 }] as const
+  const spans = RAIL_SPANS
   return createFixture((stage) => {
     const { axis, at, from, to } = spans[stage as 1 | 2]
     const long = to - from
@@ -311,14 +314,18 @@ export function createRailTrace({ library, scene }: TraceHost): Trace {
     update(view, stage) {
       const { axis, at, from, to } = spans[stage as 1 | 2]
       const [along, across] = axis === 'x' ? [view.x, view.z] : [view.z, view.x]
-      if (Math.abs(across - at) < 2.4 && along > from && along < to) walked += view.delta
+      if (Math.abs(across - at) < 1.28 && along > from && along < to) walked += view.delta
       if (since < 0) {
-        // しばらく線路の上を歩いたら、足元が鳴り始める
-        if (walked > 4) since = 0
+        // しばらく線路の上を歩いたら、足元が鳴り始める。走る人も、次の角に着く前に電車が来る
+        if (walked > 2.2) since = 0
         return
       }
-      if (since > HUM + 3) return
+      if (since > HUM + 3) {
+        unrest.rail = null
+        return
+      }
       since += view.delta
+      unrest.rail = { since, comes: HUM }
       // 後ろから近づいて、追い越していく
       const ahead = (since - HUM) * 24
       const place: Point = axis === 'x' ? [view.x + ahead, at] : [at, view.z + ahead]
@@ -429,10 +436,13 @@ function createOtherCity(): ReturnType<typeof createPicture> {
   })
 }
 
-/** ANM-87: 道の空中に、大きなひびが走っている。欠けた穴の奥に、別の街が見える。二夜明けると、灯荘の前の空中が割れている */
+/** ANM-87 の裂け目。段階ごとの、中央・向き・長さの半分 */
+export const RIFT_SPOTS = [null, { at: [46.5, 2.7, 45.4], turn: PI - 0.12, radius: 3 }, { at: [78.6, 2.7, 61.2], turn: -PI / 2 - 0.2, radius: 3.1 }] as const
+
+/** ANM-87: 道の空中に、大きなひびが走っている。裂けた隙間の奥に、別の街が見える。二夜明けると、灯荘の前の空中が割れている */
 export function createRiftTrace({ scene }: TraceHost): Trace {
   let city: ReturnType<typeof createPicture> | null = null
-  const spots = [null, { at: [46.5, 2.7, 45.4], turn: PI - 0.12, radius: 3 }, { at: [78.6, 2.7, 61.2], turn: -PI / 2 - 0.2, radius: 3.1 }] as const
+  const spots = RIFT_SPOTS
   let nextTick = 0
   return createFixture((stage) => {
     city ??= createOtherCity()
@@ -440,9 +450,9 @@ export function createRiftTrace({ scene }: TraceHost): Trace {
     const { at, turn, radius } = spots[stage as 1 | 2]
     // 穴は窓のように働く。歩くと、奥の景色はずっと遠くにあるように動く
     const seen = positionWorld.sub(cameraPosition).normalize()
-    const picture = texture(far, vec2(atan(seen.x, seen.z).mul(9 / (2 * PI)).fract(), seen.y.mul(1.25).add(0.42).clamp(0.01, 0.99))).rgb.mul(1.35)
-    const crack = createAirCrack({ over: () => picture, set() {} }, { radius, seed: 871, line: 0.012, haze: 0.13 })
-    crack.set({ spread: 1.05, fallen: 60, span: 1, level: 0.9, eye: { open: 0, gaze: [0, 0], pupil: 0 } })
+    const picture = texture(far, vec2(atan(seen.x, seen.z).mul(9 / (2 * PI)).fract(), seen.y.mul(1.25).add(0.42).clamp(0.01, 0.99))).rgb.mul(0.95)
+    const crack = createAirCrack({ path: [[-1, 0.62], [-0.52, 0.2], [-0.06, 0.1], [0.4, -0.22], [0.98, -0.34]].map(([x, y]) => [x * radius, y * radius] as const), width: 0.34, line: 0.011, seed: 871, behind: picture })
+    crack.set({ spread: 1, gap: 1, grip: 0, level: 0.9 })
     crack.object.position.fromArray(at)
     crack.object.rotation.y = turn
     markDynamic(crack.object)

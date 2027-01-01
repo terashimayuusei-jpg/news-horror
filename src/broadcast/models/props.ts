@@ -6,7 +6,6 @@ import {
   type ColorRepresentation,
   ConeGeometry,
   CylinderGeometry,
-  DodecahedronGeometry,
   DoubleSide,
   ExtrudeGeometry,
   Float32BufferAttribute,
@@ -860,55 +859,58 @@ export function createSwing(library: SurfaceLibrary): Swing {
   }
 }
 
-/** 獣舎の柵の1区画。ANM-38 では外から押し破られ、奥の暗がりから獣が顔を出す。長さは X 方向で、原点は足元の中央。 */
+/** 獣舎の柵の1区画。ANM-38 では格子の2本だけが曲げられ、柵の向こうに、黒い獣が伏せている。長さは X 方向で、原点は足元の中央。 */
 export function createCagePanel(library: SurfaceLibrary, intact: Group, width: number): PropModel {
   const object = markDynamic(new Group())
   const target = new Group()
   const broken = new Group()
   const iron = library.material('paintedMetal', 0x4b5a50, 0.4)
-  const bend = (points: readonly Vec3[], radius: number, sides: number): void => {
-    addMesh(broken, new TubeGeometry(new CatmullRomCurve3(points.map((point) => new Vector3(...point))), 10, radius, sides), iron)
+  // 真ん中の2本だけが、左右へ曲げられている。ほかの格子は、隣の区画と同じ
+  for (const y of [0.18, 1.05]) addMesh(broken, worldBox(width, 0.045, 0.045), iron, [0, y, 0])
+  for (let i = 0; i <= 6; i++) {
+    const x = -width / 2 + i * 0.13
+    const push = i === 2 ? -0.062 : i === 3 ? 0.07 : 0
+    const bar = worldBox(0.018, 0.9, 0.018)
+    if (push === 0) addMesh(broken, bar, iron, [x, 0.62, 0])
+    else addMesh(broken, new TubeGeometry(new CatmullRomCurve3([[x, 0.18, 0], [x + push * 0.5, 0.36, 0.004], [x + push, 0.58, 0.012], [x + push * 0.55, 0.82, 0.006], [x, 1.05, 0]].map(([a, b, c]) => new Vector3(a, b, c))), 20, 0.0105, 6), iron)
+    if (push !== 0) bar.dispose()
   }
-  // 縦の格子は上の横棒からちぎれ、左右と手前へ押し広げられている
-  for (const [x, height, push] of [[-0.29, 0.86, 0.1], [-0.17, 0.7, 0.24], [-0.05, 0.44, 0.2], [0.07, 0.36, 0.13], [0.18, 0.74, 0.27], [0.3, 0.88, 0.12]] as const) {
-    const out = Math.sign(x) * (0.34 - Math.abs(x)) * 0.55
-    bend([[x, 0.17, 0], [x, 0.17 + height * 0.3, 0.01], [x + out * 0.35, 0.17 + height * 0.62, push * 0.45], [x + out, 0.17 + height * 0.9, push]], 0.0115, 4)
-  }
-  addMesh(broken, worldBox(width, 0.045, 0.045), iron, [0, 0.18, 0])
-  for (const s of [-1, 1]) bend([[(s * width) / 2, 1.05, 0], [s * width * 0.42, 1.045, 0.01], [s * width * 0.33, 0.98, 0.08], [s * width * 0.27, 0.86, 0.17]], 0.026, 4)
-  bend([[-0.3, 0.02, 0.24], [-0.08, 0.03, 0.29], [0.16, 0.02, 0.26], [0.34, 0.015, 0.34]], 0.0115, 4)
+  addMesh(broken, worldBox(0.07, 1.2, 0.07), iron, [-width / 2, 0.6, 0])
 
-  // 獣: 毛並みがかろうじて灯を拾うだけの、黒い体。穴から頭を出し、前足を横棒へ掛けている
+  // 獣: 毛並みがかろうじて灯を拾うだけの、黒い体。柵の向こうに伏せて、こちらを見ている
+  const beast = new Group()
+  beast.position.set(0.03, -0.3, -0.62)
+  broken.add(beast)
   const hide = new MeshStandardNodeMaterial({ color: 0x050404, roughness: 0.92 })
   const claw = new MeshStandardNodeMaterial({ color: 0x5d5546, roughness: 0.4 })
   const random = createRandom(38)
   const slab = (y: number, z: number, rx: number, rz: number, x = 0): Ring => ({ center: [x, y, z], rx, rz })
   const furred = (rings: readonly Ring[], segments: number, hairs: number, length: number): void => {
     const skin = loft(rings, 0.4, 0, segments)
-    addMesh(broken, skin, hide)
-    addMesh(broken, growFur(skin, hairs, length, (at) => new Vector3(at.x * 0.7, -0.45, -1), random, 0.005), hide)
+    addMesh(beast, skin, hide)
+    addMesh(beast, growFur(skin, hairs, length, (at) => new Vector3(at.x * 0.7, -0.45, -1), random, 0.005), hide)
   }
   // 盛り上がった肩から、低く突き出した首へ
   furred([slab(0.6, -1.1, 0.14, 0.16), slab(0.64, -1.02, 0.34, 0.34), slab(0.7, -0.88, 0.42, 0.42), slab(0.79, -0.68, 0.33, 0.31), slab(0.83, -0.5, 0.21, 0.2), slab(0.86, -0.38, 0.15, 0.145)], 24, 1100, 0.11)
   furred([slab(0.86, -0.46, 0.12, 0.12), slab(0.88, -0.34, 0.148, 0.132), slab(0.855, -0.23, 0.122, 0.106), slab(0.81, -0.13, 0.076, 0.068), slab(0.792, -0.06, 0.06, 0.05), slab(0.79, -0.03, 0.036, 0.03), slab(0.79, -0.024, 0.004, 0.004)], 22, 420, 0.036)
   furred([slab(0.79, -0.32, 0.09, 0.05), slab(0.745, -0.2, 0.066, 0.034), slab(0.712, -0.09, 0.048, 0.022), slab(0.704, -0.055, 0.012, 0.01)], 14, 90, 0.03)
   const wet = new MeshStandardNodeMaterial({ color: 0x050404, roughness: 0.2 })
-  addMesh(broken, new SphereGeometry(1, 12, 8).scale(0.028, 0.02, 0.02), wet, [0, 0.812, -0.028])
-  const eye = glow(0xffc65a, 9)
+  addMesh(beast, new SphereGeometry(1, 12, 8).scale(0.028, 0.02, 0.02), wet, [0, 0.812, -0.028])
+  const eye = glow(0x8a6c34, 0.9)
   for (const s of [-1, 1]) {
-    addMesh(broken, new SphereGeometry(1, 14, 10).scale(0.0165, 0.0135, 0.011), eye, [s * 0.082, 0.884, -0.182])
-    addMesh(broken, new SphereGeometry(1, 8, 6).scale(0.004, 0.0125, 0.006), wet, [s * 0.082, 0.884, -0.174])
-    addMesh(broken, new SphereGeometry(1, 12, 8).scale(0.036, 0.013, 0.028), hide, [s * 0.082, 0.913, -0.2], [0.3, 0, s * 0.45])
+    addMesh(beast, new SphereGeometry(1, 14, 10).scale(0.0165, 0.0135, 0.011), eye, [s * 0.082, 0.884, -0.182])
+    addMesh(beast, new SphereGeometry(1, 8, 6).scale(0.004, 0.0125, 0.006), wet, [s * 0.082, 0.884, -0.174])
+    addMesh(beast, new SphereGeometry(1, 12, 8).scale(0.036, 0.013, 0.028), hide, [s * 0.082, 0.913, -0.2], [0.3, 0, s * 0.45])
     // 耳は寝かせ、片方の先が欠けている
-    addMesh(broken, new ConeGeometry(0.045, s > 0 ? 0.15 : 0.1, 7), hide, [s * 0.115, 0.99, -0.4], [-0.75, 0, s * -0.55])
+    addMesh(beast, new ConeGeometry(0.045, s > 0 ? 0.15 : 0.1, 7), hide, [s * 0.115, 0.99, -0.4], [-0.75, 0, s * -0.55])
     furred([slab(0.72, -0.8, 0.13, 0.15, s * 0.3), slab(0.5, -0.62, 0.095, 0.1, s * 0.38), slab(0.33, -0.34, 0.062, 0.062, s * 0.31), slab(0.265, -0.1, 0.048, 0.044, s * 0.22), slab(0.235, 0.01, 0.055, 0.03, s * 0.2), slab(0.21, 0.045, 0.045, 0.018, s * 0.2)], 14, 200, 0.05)
     for (let i = 0; i < 4; i++) {
       const x = s * 0.2 + (i - 1.5) * 0.028
-      addMesh(broken, new ConeGeometry(0.0085, 0.07, 6), claw, [x, 0.175, 0.056], [Math.PI - 0.25, 0, (i - 1.5) * 0.1])
+      addMesh(beast, new ConeGeometry(0.0085, 0.07, 6), claw, [x, 0.175, 0.056], [Math.PI - 0.25, 0, (i - 1.5) * 0.1])
       if (i === 3) continue
       // 上下の牙。手前ほど長い
-      addMesh(broken, new ConeGeometry(0.0065, 0.024 + i * 0.008, 5), claw, [s * (0.056 - i * 0.009), 0.757 - i * 0.006, -0.135 + i * 0.036], [Math.PI, 0, 0])
-      addMesh(broken, new ConeGeometry(0.0055, 0.018 + i * 0.006, 5), claw, [s * (0.05 - i * 0.008), 0.748 - i * 0.008, -0.12 + i * 0.03])
+      addMesh(beast, new ConeGeometry(0.0065, 0.024 + i * 0.008, 5), claw, [s * (0.056 - i * 0.009), 0.757 - i * 0.006, -0.135 + i * 0.036], [Math.PI, 0, 0])
+      addMesh(beast, new ConeGeometry(0.0055, 0.018 + i * 0.006, 5), claw, [s * (0.05 - i * 0.008), 0.748 - i * 0.008, -0.12 + i * 0.03])
     }
   }
   mergeStatic(broken)
@@ -955,8 +957,8 @@ export function createMessageBoard(library: SurfaceLibrary): PropModel {
   return { object, target, setCorrupted }
 }
 
-/** 補修した路面のひび。長さは Z 方向、原点は路面の中央。ANM-41 では舗装を押し上げて裂け、底の火が見える。 */
-export function createRoadCrack(library: SurfaceLibrary): PropModel {
+/** 補修した路面のひび。長さは Z 方向、原点は路面の中央。ANM-41 では、補修材の隙間の底が、所々だけ赤い。 */
+export function createRoadCrack(): PropModel {
   const object = markDynamic(new Group())
   const target = new Group()
   const random = createRandom(41)
@@ -968,7 +970,6 @@ export function createRoadCrack(library: SurfaceLibrary): PropModel {
     z: 1.6 - (i / steps) * 3.15,
     rough: random(),
   }))
-  const at = (v: number): (typeof spine)[number] => spine[Math.round(v * steps)]
   const flat = (parent: Group, geometry: BufferGeometry, material: Material, y = 0): void => {
     addMesh(parent, geometry, material, [0, y, 0]).castShadow = false
   }
@@ -992,55 +993,17 @@ export function createRoadCrack(library: SurfaceLibrary): PropModel {
   mergeStatic(sealed)
   markDynamic(sealed)
 
+  // 異変: 補修材が少し縮んで、細い隙間ができている。底の所々だけが、鈍く赤い
   const open = new Group()
-  const asphalt = library.material('asphalt', 0x6e6c6c)
-  const fire = new MeshBasicNodeMaterial({ vertexColors: true })
-  // 焦げた縁から、赤く灼けた壁、橙に煮える底へ
-  const ramp = ([[0, 0.006, 0.004, 0.004], [0.3, 0.1, 0.008, 0.003], [0.6, 0.85, 0.09, 0.012], [0.85, 1.9, 0.5, 0.06], [1, 2.6, 1.15, 0.24]] as const)
-  const heatColor = (heat: number): Color => {
-    const k = Math.max(1, ramp.findIndex(([stop]) => stop >= clamp01(heat)))
-    const [[a, ...from], [b, ...to]] = [ramp[k - 1], ramp[k]]
-    const t = (clamp01(heat) - a) / (b - a)
-    return new Color().setRGB(from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t, from[2] + (to[2] - from[2]) * t)
-  }
-  const half = (v: number): number => (0.03 + 0.19 * Math.sin(Math.PI * v) ** 0.7) * (1 + 0.45 * drift(v * 16, 60) + 0.25 * (at(v).rough - 0.5)) * Math.min(1, Math.min(v, 1 - v) * 14 + 0.05)
-  const lift = (v: number, side: number): number => 0.075 * Math.sin(Math.PI * v) ** 0.8 * (0.45 + 0.75 * clamp01(0.5 + drift(v * 9, side * 7 + 20)) + 0.25 * at(v).rough)
-  const boil = createRelief(77)
-  const floor = sheet(10, steps, [0.4, 3], 1, (u, v) => [at(v).x + (u * 2 - 1) * half(v), 0.014, at(v).z])
-  flat(open, tinted(floor, (x, _, z) => {
-    const v = (1.6 - z) / 3.15
-    const { x: middle } = at(clamp01(v))
-    const edge = Math.abs(x - middle) / Math.max(half(clamp01(v)), 0.01)
-    // 表面に浮いた黒い殻の隙間から、明るい所がのぞく
-    return heatColor(0.84 - edge * 0.36 + 0.75 * boil(x * 15, z * 11) - 0.2 * Math.abs(boil(x * 34, z * 26)))
-  }), fire)
-  for (const side of [-1, 1]) {
-    // 内側の壁。底に近いほど灼けている
-    const wall = sheet(3, steps, [0.1, 3], 1, (u, v) => {
-      const up = side < 0 ? 1 - u : u
-      return [at(v).x + side * (half(v) - 0.012 * up), 0.014 + up * lift(v, side), at(v).z]
-    })
-    flat(open, tinted(wall, (x, y, z) => heatColor(0.78 - y * 7 + 0.22 * boil(x * 20, z * 15))), fire)
-    // 押し上げられた舗装。割れ口が高く、外へ向かって路面へ下りる
-    flat(open, sheet(5, steps, [0.34, 3.1], 1.2, (u, v) => {
-      const out = side < 0 ? 1 - u : u
-      const reach = (0.1 + 0.17 * Math.sin(Math.PI * v)) * (1 + 0.5 * drift(v * 11, side * 9 + 40) + 0.12 * (at(v).rough - 0.5))
-      const ripple = out > 0 && out < 1 ? 0.012 * drift(v * 40, out * 9 + side * 5) : 0
-      return [at(v).x + side * (half(v) - 0.012 + out * reach), 0.012 + lift(v, side) * (1 - out) ** 1.4 + ripple * Math.sin(Math.PI * v), at(v).z]
-    }), asphalt)
-  }
-  for (const branch of branches) flat(open, ribbon(branch, 0.02, true), tar, 0.0115)
-  // 剥がれて散った舗装のかけら
-  for (let i = 0; i < 22; i++) {
-    const v = 0.1 + random() * 0.8
-    const side = random() < 0.5 ? -1 : 1
-    const size = 0.018 + random() ** 2 * 0.055
-    const chunk = new DodecahedronGeometry(size, 0).scale(1, 0.6, 0.85)
-    flat(open, chunk, asphalt)
-    const piece = open.children[open.children.length - 1]
-    piece.position.set(at(v).x + side * (half(v) + 0.05 + random() * 0.15), 0.012 + size * 0.5, at(v).z)
-    piece.rotation.set(random(), random() * 6, random())
-  }
+  const heat = createRelief(77)
+  flat(open, ribbon(spine, 0.03, false), tar, 0.012)
+  for (const branch of branches) flat(open, ribbon(branch, 0.014, true), tar, 0.0115)
+  const coal = new MeshBasicNodeMaterial({ vertexColors: true })
+  const vein = ribbon(spine.slice(10, 46), 0.012, false)
+  flat(open, tinted(vein, (x, _, z) => {
+    const level = clamp01(0.42 + 0.9 * heat(x * 3 + 1, z * 4.3)) ** 1.6
+    return new Color().setRGB(0.012 + 0.9 * level, 0.006 + 0.085 * level ** 2, 0.005 + 0.012 * level)
+  }), coal, 0.0135)
   mergeStatic(open)
   markDynamic(open)
   open.visible = false
@@ -1447,7 +1410,7 @@ export function createRadioTower(height: number): Group {
   return tower
 }
 
-/** ANM-45: ビルの谷間を、大通りに沿って歩いてくる巨大な人影。原点は大通りの突き当たり。 */
+/** ANM-45: 遠くのビルの列に紛れて立つ、巨大な人影。見ている間は動かず、いつの間にか近づいている。原点は大通りの突き当たり。 */
 export function createGiant(): ApproachingModel {
   const object = markDynamic(new Group())
   const target = new Group()
@@ -1458,20 +1421,11 @@ export function createGiant(): ApproachingModel {
   limb(target, [[0, 27, 0, 3.6], [0, 33, 0, 3.2], [0, 42, 0.4, 4.6], [0, 48, 0.6, 5.2], [0, 51, 0.8, 2], [0, 53.5, 1.4, 1.5]])
   const head = addMesh(target, new SphereGeometry(1, 28, 20), shade, [0, 57, 2])
   head.scale.set(2.9, 4.1, 3.1)
-  const eye = new MeshBasicNodeMaterial({ color: 0xd8dcc8, fog: false })
-  for (const s of [-1, 1]) addMesh(target, new SphereGeometry(0.42, 12, 8), eye, [s * 1.15, 57.4, 4.95])
-  const swing = (x: number, y: number, rings: readonly (readonly [number, number, number, number])[]): Group => {
-    const pivot = markDynamic(new Group())
-    pivot.position.set(x, y, 0)
-    limb(pivot, rings)
-    target.add(pivot)
-    return pivot
-  }
   // 膝より下まで届く、長すぎる腕
-  const limbs = [-1, 1].flatMap((s) => [
-    { pivot: swing(s * 2, 28, [[0, 0, 0, 2.3], [0, -13, 0.8, 1.6], [0, -27, 0, 1.2], [0, -27.8, 1.6, 1]]), phase: s },
-    { pivot: swing(s * 5, 48.5, [[0, 0, 0, 1.6], [s * 1.4, -16, 0.4, 1.1], [s * 1.2, -33, 1.4, 0.9], [s * 1.1, -38, 1.8, 0.5]]), phase: -s },
-  ])
+  for (const s of [-1, 1]) {
+    limb(target, [[s * 2, 28, 0, 2.3], [s * 2, 15, 0.8, 1.6], [s * 2, 1, 0, 1.2], [s * 2, 0.2, 1.6, 1]])
+    limb(target, [[s * 5, 48.5, 0, 1.6], [s * 6.4, 32.5, 0.4, 1.1], [s * 6.2, 15.5, 1.4, 0.9], [s * 6.1, 10.5, 1.8, 0.5]])
+  }
   mergeStatic(target)
   object.add(target)
   return {
@@ -1480,11 +1434,8 @@ export function createGiant(): ApproachingModel {
     update(seconds) {
       object.visible = seconds !== null
       if (seconds === null) return
-      const progress = clamp01(seconds / ANOMALY_TIMING.giantSeconds)
-      const stride = seconds * 1.1
-      target.position.set(Math.sin(stride) * 0.8, Math.abs(Math.cos(stride)) * 1.1, progress * 110)
-      target.rotation.z = Math.sin(stride) * 0.035
-      for (const { pivot, phase } of limbs) pivot.rotation.x = Math.sin(stride) * phase * 0.34
+      // 見ていても分からない速さで、少しずつ近づく
+      target.position.z = 24 * clamp01(seconds / ANOMALY_TIMING.giantSeconds)
     },
   }
 }
@@ -1532,41 +1483,6 @@ export function createPlatformDisplay(library: SurfaceLibrary): PropModel {
   mergeStatic(object)
   object.add(target)
   return { object: markDynamic(object), target, setCorrupted }
-}
-
-/** ANM-48: 線路の下から伸びて、ホームの縁を掴む腕の列。縁は X=0 で、-X 側がホーム。原点は手前の端。 */
-export function createEdgeHands(): ApproachingModel {
-  const object = markDynamic(new Group())
-  const target = new Group()
-  const skin = new MeshStandardNodeMaterial({ color: 0x1b1614, roughness: 0.35 })
-  const tube = (points: readonly (readonly [number, number, number, number])[]): void => {
-    addMesh(target, loft(points.map(([x, y, z, r]) => ({ center: [x, y, z], rx: r, rz: r })), 0.4, 0, 10), skin)
-  }
-  for (const [i, z] of [0, -1.1, -1.9, -3.1, -3.9, -5.1, -6].entries()) {
-    const reach = -0.3 - ((i * 7) % 5) * 0.12
-    const lean = ((i * 3) % 4) * 0.09 - 0.13
-    // 縁の下から出て、肘を立ててホームへ手をつく
-    tube([[0.36, -1.1, z - lean, 0.1], [0.3, -0.2, z - lean, 0.09], [0.14, 0.4, z, 0.075], [reach * 0.55, 0.3, z + lean * 0.6, 0.065], [reach, 0.09, z + lean, 0.05]])
-    addMesh(target, new SphereGeometry(1, 16, 10), skin, [reach - 0.1, 0.06, z + lean]).scale.set(0.16, 0.05, 0.12)
-    // 開いた4本の指と、横へ張り出す親指
-    for (let finger = 0; finger < 5; finger++) {
-      const thumb = finger === 4
-      const spread = thumb ? 0.2 : (finger - 1.5) * 0.075
-      const length = thumb ? 0.16 : 0.32 - Math.abs(finger - 1.5) * 0.03
-      const [x, fz] = [reach - (thumb ? 0.05 : 0.18), z + lean]
-      tube([[x, 0.07, fz + spread * 0.7, 0.028], [x - length * 0.5, 0.1, fz + spread, 0.025], [x - length, 0.015, fz + spread * 1.35, 0.015]])
-    }
-  }
-  mergeStatic(target)
-  object.add(target)
-  return {
-    object,
-    target,
-    update(seconds) {
-      object.visible = seconds !== null
-      if (seconds !== null) target.position.y = -1.2 * (1 - smooth(0, ANOMALY_TIMING.handsSeconds, seconds))
-    },
-  }
 }
 
 /** 橋の欄干に付いた河川情報の表示板。正面は +Z、原点は中央。ANM-49 では水位が「天井」になる。 */

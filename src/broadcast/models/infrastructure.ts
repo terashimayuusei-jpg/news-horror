@@ -410,17 +410,19 @@ export function createRiverWater(width: number, length: number, bridgeZ: number,
 
   const material = new MeshStandardNodeMaterial({ metalness: 0 })
   const calm = mix(color(0x0a1215), color(0x121e22), swell.add(0.5))
-  const blood = mix(color(0x3a0204), color(0x7c0806), swell.mul(1.2).add(0.5))
+  const blood = mix(mix(color(0x150904), color(0x3a0204), surge), mix(color(0x2c1409), color(0x7c0806), surge), swell.mul(1.2).add(0.5))
   const wake = smoothstep(5, 0, abs(world.y.sub(bridgeZ))).mul(surge)
+  // 色と映り込みは、水かさが半分のうちに赤へ替わりきる。薄く混ぜると、空を映して紫に見えた
+  const stain = smoothstep(0, 0.5, surge)
   const foam = smoothstep(0.34, 0.66, swell.add(slope.x.mul(0.45)).add(wake.mul(0.22))).mul(surge)
-  material.colorNode = mix(mix(calm, blood, surge), color(0x8a3a34), foam.mul(0.7))
+  material.colorNode = mix(mix(calm, blood, stain), color(0x8a3a34), foam.mul(0.7))
   // 夜の照明だけでは沈むため、赤い水自体をわずかに光らせる
   // 平常時は、浅い角度で見る波の背ほど、街明かりの残る夜空を映す
   const facing = cameraPosition.sub(positionWorld).normalize().dot(vec3(slope.x.negate(), 1, slope.y.negate()).normalize()).max(0)
-  const mirrored = color(sky.tint).mul(float(1).sub(facing).pow(4)).mul(float(1).sub(surge)).mul(sky.strength)
-  material.emissiveNode = blood.mul(surge).mul(0.14).add(mirrored)
+  const mirrored = color(sky.tint).mul(float(1).sub(facing).pow(4)).mul(float(1).sub(stain)).mul(sky.strength)
+  material.emissiveNode = blood.mul(stain).mul(surge.mul(surge)).mul(0.14).add(mirrored)
   // 赤い水は、空を映すと薄紫に見えるため、つやを抑える
-  material.roughnessNode = mix(mix(float(0.16), float(0.5), surge), float(0.65), foam)
+  material.roughnessNode = mix(mix(float(0.16), float(0.72), stain), float(0.65), foam)
   material.normalNode = normalMap(vec3(slope, 1).normalize().mul(0.5).add(0.5), vec2(1, 1))
   material.positionNode = positionLocal.add(vec3(0, swell.mul(surge.mul(0.45).add(0.06)), 0))
   const geometry = new PlaneGeometry(width, length, 90, 160).rotateX(-Math.PI / 2)

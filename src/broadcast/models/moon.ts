@@ -110,7 +110,7 @@ function createTerrain(size: number): Terrain {
 
 /**
  * 月の表側の一枚絵。地形の高さから、太陽光の陰影を焼き込む。
- * face では、同じ地形の中に、落ち窪んだ目・鼻筋・裂けた口が盛り上がる（ANM-54）。
+ * face では、月の海とクレーターの並びが、そのまま人の顔に見える（ANM-54）。光る瞳や歯は描かない。
  */
 export function createMoonPicture(size: number, face: boolean, terrain: Readonly<Terrain> = createTerrain(size)): Texture {
   const count = size * size
@@ -126,37 +126,27 @@ export function createMoonPicture(size: number, face: boolean, terrain: Readonly
       const x = px + (coarse[n] - 0.5) * 0.09 + (fine[n] - 0.5) * 0.012
       const y = py + (coarse[(n + 54321) % count] - 0.5) * 0.09 + (fine[(n + 999) % count] - 0.5) * 0.012
       const s = x < 0 ? -1 : 1
-      // 眼窩。底は闇に沈み、中央の峰だけが瞳のように光を返す
+      // 目のあたりの、ひとまわり暗い窪み
       const [ex, ey] = [x - s * 0.33, y - 0.19]
       const e = Math.hypot((ex + s * ey * 0.35) / 0.2, (ey - s * ex * 0.3) / 0.15)
-      const pupil = Math.hypot(x - s * 0.305, y - 0.175) / 0.027
-      height[n] += 0.034 * Math.exp(-(((e - 1.1) / 0.22) ** 2)) - (e < 1 ? 0.1 * (1 - e * e) : 0)
-      albedo[n] *= 0.035 + 0.965 * smooth(0.55, 1.15, e)
-      if (pupil < 1) albedo[n] = Math.max(albedo[n], 0.95 * (1 - pupil * pupil))
+      height[n] += 0.016 * Math.exp(-(((e - 1.1) / 0.22) ** 2)) - (e < 1 ? 0.045 * (1 - e * e) : 0)
+      albedo[n] *= 0.34 + 0.66 * smooth(0.45, 1.2, e)
       // 目へ向かって落ち込む眉の尾根と、こけた頬
-      height[n] += 0.042 * Math.exp(-(((y - 0.31 - Math.abs(x) * 0.3) / 0.045) ** 2)) * smooth(0.66, 0.45, Math.abs(x)) * smooth(0.03, 0.12, Math.abs(x))
-      height[n] -= 0.06 * Math.exp(-(((x - s * 0.56) / 0.12) ** 2) - ((y + 0.12) / 0.17) ** 2)
+      height[n] += 0.02 * Math.exp(-(((y - 0.31 - Math.abs(x) * 0.3) / 0.045) ** 2)) * smooth(0.66, 0.45, Math.abs(x)) * smooth(0.03, 0.12, Math.abs(x))
+      height[n] -= 0.035 * Math.exp(-(((x - s * 0.56) / 0.12) ** 2) - ((y + 0.12) / 0.17) ** 2)
       // 鼻は、潰れた2つの穴だけが残る
-      height[n] += 0.03 * Math.exp(-((x / 0.05) ** 2)) * smooth(0.26, 0.1, y) * smooth(-0.14, -0.06, y)
+      height[n] += 0.02 * Math.exp(-((x / 0.05) ** 2)) * smooth(0.26, 0.1, y) * smooth(-0.14, -0.06, y)
       const nostril = Math.hypot((x - s * (0.032 - (y + 0.12) * 0.25)) / 0.024, (y + 0.12) / 0.046)
       if (nostril < 1) {
-        height[n] -= 0.03 * (1 - nostril * nostril)
-        albedo[n] *= 0.05 + 0.95 * nostril ** 3
+        height[n] -= 0.014 * (1 - nostril * nostril)
+        albedo[n] *= 0.45 + 0.55 * nostril ** 2
       }
-      // 頬まで裂けて笑う口。上下の縁から、欠けた岩が歯のように並ぶ
-      const half = 1 - (x / 0.6) ** 2
+      // 薄く開いた口。海と同じ色の、細い弧
+      const half = 1 - (x / 0.4) ** 2
       if (half <= 0) continue
-      const lip = -0.5 + 0.62 * x * x
-      const open = 0.125 * half ** 0.6
-      const v = (y - lip) / open
-      const row = Math.floor(x * 17 + (v > 0 ? 0 : 0.5) + 100)
-      const across = Math.abs((x * 17 + (v > 0 ? 0 : 0.5) + 100) % 1 - 0.5) * 2
-      const tooth = 0.62 - (0.34 + 0.24 * coarse[(row * 9173) % count]) * (1 - across ** 2.4)
-      if (Math.abs(v) < 1) {
-        const rock = smooth(tooth, tooth + 0.12, Math.abs(v)) * smooth(1, 0.86, across)
-        height[n] += 0.03 * rock * Math.sqrt(1 - across * across) - 0.09 * smooth(1, 0.8, Math.abs(v)) * (1 - rock * 0.8)
-        albedo[n] = 0.006 + rock * (0.5 + (fine[n] - 0.5) * 0.4)
-      } else height[n] += 0.045 * Math.exp(-(((Math.abs(v) - 1.25) / 0.35) ** 2)) * clamp01(half * 3)
+      const v = Math.abs(y + 0.47 - 0.3 * x * x) / (0.052 * half ** 0.7 + 0.002)
+      height[n] -= 0.022 * smooth(1.1, 0.5, v)
+      albedo[n] *= 1 - 0.66 * smooth(1.35, 0.7, v)
     }
   }
 
@@ -224,7 +214,7 @@ export function createMoon(radius: number): Moon {
     target,
     setCorrupted: show,
     update(seconds) {
-      const scale = seconds === null ? 1 : 1 + 0.9 * clamp01(seconds / ANOMALY_TIMING.moonSeconds)
+      const scale = seconds === null ? 1 : 1 + 0.35 * clamp01(seconds / ANOMALY_TIMING.moonSeconds)
       target.scale.setScalar(scale)
       halo.scale.setScalar(scale)
     },

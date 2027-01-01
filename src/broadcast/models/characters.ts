@@ -54,8 +54,13 @@ const FILES = {
   bearThing: 'models/bear_thing.glb',
   ghost: 'models/ghost.glb',
   alien: 'models/alien.glb',
+  giant: 'models/giant.glb',
+  beast: 'models/beast.glb',
 } as const
 type CharacterId = keyof typeof FILES
+/** 帰り道で待つ日にだけ使う物。初めには読まない（loadLate） */
+const LATE = ['giant', 'beast'] as const satisfies readonly CharacterId[]
+export type LateCharacterId = (typeof LATE)[number]
 
 /** 外部モデルの調整値。位置や表情の強さがずれるときはここを直す。 */
 export const CHARACTERS = {
@@ -146,17 +151,23 @@ function splitHair(root: Object3D): void {
 
 /** 人物の外部モデルを読み込む。シーンを作る前に呼ぶ。読めなかった人物は、コードで作った仮モデルのまま続ける。 */
 export async function loadCharacters(): Promise<void> {
-  await Promise.all(
-    (Object.keys(FILES) as CharacterId[]).map(async (id) => {
-      try {
-        const gltf = await loadModel(FILES[id])
-        splitHair(gltf.scene)
-        loaded.set(id, gltf)
-      } catch (error) {
-        console.warn(`${FILES[id]} を使えないため、仮モデルで続行します`, error)
-      }
-    }),
-  )
+  const late: readonly CharacterId[] = LATE
+  await Promise.all((Object.keys(FILES) as CharacterId[]).filter((id) => !late.includes(id)).map(load))
+}
+
+/** 要る日にだけ読む人物。もう読んであれば、何もしない */
+export async function loadLate(ids: readonly LateCharacterId[]): Promise<void> {
+  await Promise.all(ids.filter((id) => !loaded.has(id)).map(load))
+}
+
+async function load(id: CharacterId): Promise<void> {
+  try {
+    const gltf = await loadModel(FILES[id])
+    splitHair(gltf.scene)
+    loaded.set(id, gltf)
+  } catch (error) {
+    console.warn(`${FILES[id]} を使えないため、仮モデルで続行します`, error)
+  }
 }
 
 interface Character {
@@ -1792,7 +1803,7 @@ export function createStandoffMan(library: SurfaceLibrary, skin: number = STANDO
   }
 }
 
-/** 神隠しの神（ANM-96 の映像と結末）と、船の中で待つ宇宙人（ANM-95 の結末）。原点は足元、正面は +Z */
+/** 神隠しの神（ANM-96 の映像と結末）・船の中で待つ宇宙人（ANM-95 の結末）・帰り道で待つ巨人と獣（ANM-45・ANM-38）。原点は足元、正面は +Z */
 export interface Visitant {
   object: Group
   /** 1つの動きの、指定した秒数の姿勢にする。loop が false なら最後の姿勢で止まる */
@@ -1801,7 +1812,7 @@ export interface Visitant {
 }
 
 /** 読み込めなければ null。 */
-export function createVisitant(id: 'ghost' | 'alien', only?: readonly Light[]): Visitant | null {
+export function createVisitant(id: 'ghost' | 'alien' | LateCharacterId, only?: readonly Light[]): Visitant | null {
   const character = createCharacter(id)
   if (!character) return null
   if (only) limitLights(character.meshes, only)

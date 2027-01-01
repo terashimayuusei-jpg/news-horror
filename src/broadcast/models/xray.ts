@@ -1,5 +1,5 @@
-import { MeshBasicNodeMaterial, type Node, Vector2 } from 'three/webgpu'
-import { exp, float, mix, smoothstep, texture, uniform, uv, vec2, vec3 } from 'three/tsl'
+import { MeshBasicNodeMaterial, Vector2 } from 'three/webgpu'
+import { exp, mix, smoothstep, texture, uniform, uv, vec2, vec3 } from 'three/tsl'
 import { createPicture, type Ctx, type Random } from '../textures.ts'
 
 /** 写真の縦横の画素数 */
@@ -394,60 +394,36 @@ function paintChest(ctx: Ctx, w: number, h: number, random: Random): void {
   }
 }
 
-/** 胸の中から伸びて、肋骨を掴む両手。 */
+/** 胸の中から伸びて、肋骨に指を掛けた片手。 */
 function paintGrip(ctx: Ctx, w: number, h: number): void {
-  const c = w / 2
-  for (const s of [-1, 1] as const) {
-    const wrist = [c + s * 236, 846] as const
-    const heading = -Math.PI / 2 + s * 0.06
-    drawBone(ctx, [c + s * 176, h + 60], [wrist[0] - 20, wrist[1]], 40, 32, 190)
-    drawBone(ctx, [c + s * 250, h + 60], [wrist[0] + 28, wrist[1]], 32, 34, 190)
-    drawHand(ctx, wrist, heading, 292, s > 0 ? -1 : 1, 0.75, 1.15)
-  }
+  const wrist = [w / 2 + 214, 900] as const
+  drawBone(ctx, [w / 2 + 160, h + 60], [wrist[0] - 20, wrist[1]], 40, 32, 190)
+  drawBone(ctx, [w / 2 + 232, h + 60], [wrist[0] + 28, wrist[1]], 32, 34, 190)
+  drawHand(ctx, wrist, -Math.PI / 2 - 0.12, 262, -1, 0.75, 1.15)
 }
 
 export interface ChestFilm {
   material: MeshBasicNodeMaterial
-  /** hands・skull は、胸の中からせり上がる度合い（0〜1）。pull は、掴んだ肋骨を内から揺さぶる強さ（-1〜1）、jaw は口の開き */
-  set(state: { hands: number; skull: number; pull: number; jaw: number }): void
+  /** gripped なら、肋骨の裏から、もう1つの手の骨が掛かっている */
+  set(gripped: boolean): void
 }
 
 /** ANM-81: 胸のレントゲン写真。普段は、ただの胸の写真。lit は、裏から当てる灯の強さ。 */
 export function createChestFilm(lit: number): ChestFilm {
   const chest = createPicture(FILM.width, FILM.height, 810, paintChest)
   const grip = createPicture(FILM.width, FILM.height, 811, paintGrip)
-  const cranium = createPicture(SKULL.width, SKULL.height, 812, paintCranium)
-  const jaw = createPicture(SKULL.width, SKULL.height, 813, paintJaw)
-  const [hands, skull, pull, open] = [uniform(0), uniform(0), uniform(0), uniform(0)]
+  const shown = uniform(0)
   const at = uv()
-  // 掴まれた所の肋骨が、内から引かれて歪む
-  const near = (x: number): Node<'float'> => exp(at.sub(vec2(x, 0.5)).mul(vec2(5.5, 4.6)).length().pow(2).negate())
-  const bent = at.add(vec2(near(0.27).sub(near(0.73)).mul(pull).mul(0.022), near(0.27).add(near(0.73)).mul(pull).mul(0.03)))
-  const base = texture(chest, bent).rgb
-  const rise = float(1).sub(hands).mul(0.5)
-  const held = texture(grip, bent.add(vec2(0, rise)))
-  const palms = held.a.mul(smoothstep(0, 0.25, hands)).mul(smoothstep(-0.02, 0.02, bent.y.add(rise)))
-  // 頭骨は、背骨の前へせり上がる
-  const seat = vec2(0.5, skull.mul(0.36).add(0.2))
-  const q = at.sub(seat).div(vec2(0.42, 0.42 * (FILM.width / FILM.height) * (SKULL.height / SKULL.width))).add(0.5)
-  const inside = (p: typeof q) => smoothstep(0, 0.01, p.x).mul(smoothstep(1, 0.99, p.x)).mul(smoothstep(0, 0.01, p.y)).mul(smoothstep(1, 0.99, p.y))
-  const lower = q.add(vec2(0, open.mul(0.13)))
-  const [upperBone, lowerBone] = [texture(cranium, q), texture(jaw, lower)]
-  const shown = smoothstep(0, 0.5, skull)
-  const jawMask = lowerBone.a.mul(inside(lower)).mul(shown)
-  const skullMask = upperBone.a.mul(inside(q)).mul(shown)
-  const withHands = mix(base, base.mul(0.24).add(held.rgb.mul(0.92)), palms)
-  const withJaw = mix(withHands, withHands.mul(0.1).add(lowerBone.rgb.mul(0.95)), jawMask)
-  const seen = mix(withJaw, withJaw.mul(0.05).add(upperBone.rgb), skullMask)
+  // ほかの骨と同じ淡さで、重ねて写す
+  const held = texture(grip, at)
+  const base = texture(chest, at).rgb
+  const seen = mix(base, base.mul(0.6).add(held.rgb.mul(0.6)), held.a.mul(shown))
   const material = new MeshBasicNodeMaterial()
   material.colorNode = seen.mul(vec3(0.82, 0.95, 1)).add(vec3(0.004, 0.007, 0.01)).mul(lit)
   return {
     material,
-    set(state) {
-      hands.value = state.hands
-      skull.value = state.skull
-      pull.value = state.pull
-      open.value = state.jaw
+    set(gripped) {
+      shown.value = gripped ? 1 : 0
     },
   }
 }

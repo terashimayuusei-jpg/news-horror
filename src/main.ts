@@ -12,7 +12,7 @@ import {
   WebGPURenderer,
 } from 'three/webgpu'
 import { ANOMALIES, effectsOf, type FatalEnding, FINALE_OUTCOME, type HauntId, isYardEvent, type YardEvent } from './anomaly/anomalies.ts'
-import { type Atmosphere, computeAtmosphere, createTicker, ESCALATION, hasOmen, TIMELINE, type Traces, tracesAhead, tracesOn } from './anomaly/escalation.ts'
+import { ambushAhead, type Atmosphere, computeAtmosphere, createTicker, ESCALATION, hasOmen, TIMELINE, tracesAhead, tracesOn } from './anomaly/escalation.ts'
 import { createSoundManager } from './audio/soundManager.ts'
 import { QUALITY } from './broadcast/broadcastConfig.ts'
 import { disposeSceneResources, nextFrame } from './broadcast/kit.ts'
@@ -37,7 +37,7 @@ import { createReflection } from './scene/reflection.ts'
 import { createTv } from './scene/tv.ts'
 import { createHomecoming, type HomeStep, ROOM_WALK, type Stand } from './scene/homecoming.ts'
 import { createSoakedKit, shootSoaked, type SoakedKit } from './broadcast/models/soakedFigures.ts'
-import { createWayHome, WAY_HOME, type WayHome } from './scene/wayHome.ts'
+import { createWayHome, WAY_HOME, type WayHome, type WayMood } from './scene/wayHome.ts'
 import { createDebugPanel, createHud, type DebugPanel } from './ui/hud.ts'
 
 const RENDER = {
@@ -342,7 +342,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     { of: 'speakerDrum', yaw: ESCALATION.drumView.yaw, pitch: ESCALATION.drumView.pitch, scene: { speakerDrum: TIMELINE.speakerDrum.stare } },
     { of: 'intercom', yaw: ESCALATION.intercomView.yaw, pitch: ESCALATION.intercomView.pitch, scene: { doorLight: 0.35, intercom: TIMELINE.intercom.away } },
     { of: 'curtain', yaw: ESCALATION.windowView.yaw, scene: { curtain: TIMELINE.curtain.away } },
-    { of: 'airCrack', yaw: ESCALATION.crackView.yaw, pitch: ESCALATION.crackView.pitch, scene: { airCrack: TIMELINE.airCrack.eye + 0.3 } },
+    { of: 'airCrack', yaw: ESCALATION.crackView.yaw, pitch: ESCALATION.crackView.pitch, scene: { airCrack: TIMELINE.airCrack.grip + 0.3 } },
     { of: 'needleCeiling', yaw: 0, pitch: ESCALATION.needleView, scene: { needleCeiling: TIMELINE.needleCeiling.stab + 0.3 } },
     { of: 'clawWall', yaw: ESCALATION.clawView.yaw, pitch: ESCALATION.clawView.pitch, scene: { clawWall: 60 } },
     { of: 'stormRoom', yaw: ESCALATION.windowView.yaw * 0.4, scene: { stormRoom: TIMELINE.stormRoom.rise + 0.6 } },
@@ -489,11 +489,11 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     const way = createWayHome(program.library, program.environment(), kitOfSoaked, () => program.humanPhoto())
     wayHome = way
     way.resize(camera.aspect)
-    await visitWay(way, way.stops, tracesOn(0, []))
+    await visitWay(way, way.stops, { traces: tracesOn(0, []), ambush: null })
   }
   /** 道の途中の何か所かから写す */
-  const visitWay = async (way: WayHome, stops: WayHome['stops'], traces: Traces): Promise<void> => {
-    const standAt = ({ x, z, yaw }: WayHome['stops'][number], pitch: number): void => void way.update(0, 0, { x, z, yaw, pitch, distance: 0, pace: 0 }, 0, traces)
+  const visitWay = async (way: WayHome, stops: WayHome['stops'], mood: Omit<WayMood, 'struck'>): Promise<void> => {
+    const standAt = ({ x, z, yaw, struck }: WayHome['stops'][number], pitch: number): void => void way.update(0, 0, { x, z, yaw, pitch, distance: 0, pace: 0 }, 0, { ...mood, struck: struck ?? null })
     const compiling: Promise<void>[] = []
     for (const stop of stops) {
       await nextFrame()
@@ -544,9 +544,9 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
   /** 見逃した異変の跡が、次の帰り道に増えるときだけ、作って写しておく */
   const prepareTraces = async (): Promise<void> => {
     if (!wayHome) return
-    const traces = tracesAhead(game.state)
-    const stops = wayHome.buildTraces(traces)
-    if (stops.length > 0) await visitWay(wayHome, stops, traces)
+    const [traces, ambush] = [tracesAhead(game.state), ambushAhead(game.state)]
+    const stops = await wayHome.buildTraces(traces, ambush)
+    if (stops.length > 0) await visitWay(wayHome, stops, { traces, ambush })
   }
 
   let gathering: Promise<void> | null = null
@@ -618,7 +618,9 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     if (!atmosphere.tvHidden && frames++ % QUALITY.shotEvery === 0 && tv.isInView(camera)) program.render(elapsed, frame)
     if (!atmosphere.outside) renderer.render(scene, camera)
     else if (wayHome && atmosphere.blackout < 1) {
-      for (const cue of wayHome.update(elapsed, delta, walker, atmosphere.facingDoor, atmosphere.traces)) sound.trace(cue)
+      const { cues, caught } = wayHome.update(elapsed, delta, walker, atmosphere.facingDoor, atmosphere)
+      for (const cue of cues) sound.trace(cue)
+      if (caught) game.caught(caught)
       wayHome.shoot(renderer)
       renderer.render(wayHome.scene, wayHome.camera)
     }

@@ -254,15 +254,11 @@ export interface LensPrints {
   update(seconds: number | null): void
 }
 
-/** レンズの内側に張り付く濡れた手形。picture は createHandprint の一枚絵。 */
+/** レンズの内側の隅に、薄く残る濡れた手形。picture は createHandprint の一枚絵。 */
 export function createLensPrints(picture: Texture): LensPrints {
   const object = markDynamic(new Group())
   const { handprintAt, handprintDripSeconds } = ANOMALY_TIMING
-  const layout = [
-    { x: -0.036, y: -0.004, roll: 0.2, mirror: 1 },
-    { x: 0.112, y: -0.022, roll: -0.12, mirror: -1 },
-  ]
-  const prints = layout.map(({ x, y, roll, mirror }) => {
+  const prints = [{ x: 0.084, y: -0.032, roll: -0.5, mirror: 0.4 }].map(({ x, y, roll, mirror }) => {
     const reveal = uniform(0)
     const strength = uniform(0)
     const material = new MeshBasicNodeMaterial({ map: picture, transparent: true, depthTest: false, depthWrite: false, fog: false, side: DoubleSide })
@@ -283,13 +279,11 @@ export function createLensPrints(picture: Texture): LensPrints {
     update(seconds) {
       object.visible = seconds !== null
       if (seconds === null) return
-      prints.forEach(({ mesh, mirror, reveal, strength }, i) => {
-        const age = seconds - handprintAt[i]
-        const hit = smooth(0, 0.09, age)
-        strength.value = hit
-        reveal.value = 0.64 + 0.36 * clamp01(age / handprintDripSeconds) ** 0.7
-        const press = 1.18 - 0.18 * hit
-        mesh.scale.set(press * mirror, press, 1)
+      prints.forEach(({ mesh, mirror, reveal, strength }) => {
+        const age = seconds - handprintAt
+        strength.value = 0.5 * smooth(0, 1.2, age)
+        reveal.value = 0.64 + 0.2 * clamp01(age / handprintDripSeconds) ** 0.7
+        mesh.scale.set(mirror, Math.abs(mirror), 1)
       })
     },
   }

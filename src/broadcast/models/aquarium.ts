@@ -516,8 +516,8 @@ export function createGlassPrints(picture: Texture, places: readonly { at: reado
     const age = now.sub(when)
     material.colorNode = ink.rgb.mul(0.5)
     // 押された瞬間に濃く付き、滴が下へ伸びていく
-    const run = float(0.36).sub(age.div(8).clamp(0, 1).mul(0.36))
-    material.opacityNode = ink.a.mul(smoothstep(run, run.add(0.03), uv().y)).mul(age.div(0.08).clamp(0, 1)).mul(0.94)
+    const run = float(0.36).sub(age.div(20).clamp(0, 1).mul(0.12))
+    material.opacityNode = ink.a.mul(smoothstep(run, run.add(0.03), uv().y)).mul(age.div(0.6).clamp(0, 1)).mul(0.62)
     const mesh = new Mesh(new PlaneGeometry(0.2, 0.3), material)
     mesh.position.set(x, y, -0.1)
     mesh.rotation.z = roll

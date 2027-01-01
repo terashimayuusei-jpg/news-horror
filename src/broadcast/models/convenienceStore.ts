@@ -1,6 +1,8 @@
-import { Color, CylinderGeometry, DoubleSide, Group, MeshStandardNodeMaterial, PlaneGeometry } from 'three/webgpu'
+import { BufferGeometry, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshBasicNodeMaterial, MeshStandardNodeMaterial, PlaneGeometry } from 'three/webgpu'
+import { attribute, mix, smoothstep, vec3 } from 'three/tsl'
+import { shatterPane } from '../../scene/glassPattern.ts'
 import { pipe, roundedBox, sheet } from '../../scene/shapes.ts'
-import { addMesh, glow, type SurfaceLibrary, type Vec3, worldBox } from '../kit.ts'
+import { addMesh, glow, markDynamic, type SurfaceLibrary, type Vec3, worldBox } from '../kit.ts'
 import { createPicture, createRandom } from '../textures.ts'
 import { createLettering } from './goods.ts'
 import { type Brush, brush } from './props.ts'
@@ -13,7 +15,7 @@ export const STORE = {
   glass: 2.5,
   /** 車が突き破った、入り口の範囲 */
   gap: [-0.62, 1.86],
-  /** ひびの入った窓の範囲（左・下・右・上）と、最初に割れた1点 */
+  /** 割れて抜けた窓の範囲（左・下・右・上）と、物の当たった所 */
   pane: [-2.56, 0.16, -0.76, 2.42],
   hit: [-1.5, 1.42, 0.045],
 } as const
@@ -97,8 +99,9 @@ export function createConvenienceStore(library: SurfaceLibrary, intact = false):
   for (const x of posts) steel(store, roundedBox([0.08, top, 0.1], 0.008), frame, [x, top / 2, 0])
   steel(store, roundedBox([w, 0.16, 0.12], 0.01), frame, [0, top + 0.06, 0])
   for (const [a, b] of [[posts[0], posts[2]], [posts[3], posts[5]]]) steel(store, roundedBox([b - a, 0.14, 0.12], 0.01), frame, [(a + b) / 2, 0.07, 0])
+  // 割れた窓の板は、createBrokenPane で作る
   const clear = new MeshStandardNodeMaterial({ color: 0x9fb0b4, roughness: 0.5, transparent: true, opacity: 0.13, depthWrite: false, side: DoubleSide })
-  for (const [a, b] of [[posts[0], posts[1]], [posts[1], posts[2]], [posts[3], posts[4]], [posts[4], posts[5]]]) addMesh(store, new PlaneGeometry(b - a - 0.08, top - 0.14), clear, [(a + b) / 2, top / 2 + 0.07, 0]).castShadow = false
+  for (const [a, b] of [[posts[0], posts[1]], ...(intact ? [[posts[1], posts[2]]] : []), [posts[3], posts[4]], [posts[4], posts[5]]]) addMesh(store, new PlaneGeometry(b - a - 0.08, top - 0.14), clear, [(a + b) / 2, top / 2 + 0.07, 0]).castShadow = false
   if (intact) {
     // 閉まった自動ドア
     for (const [a, b] of [[gap[0], (gap[0] + gap[1]) / 2], [(gap[0] + gap[1]) / 2, gap[1]]]) {
@@ -166,6 +169,58 @@ export function createConvenienceStore(library: SurfaceLibrary, intact = false):
   }
   for (const x of [-3.4, 3.4]) matte(store, roundedBox([1.7, 0.12, 0.14], 0.03), 0x9c9a92, [x, 0.06, 1.5])
   return store
+}
+
+/** 飛んできた物で割れて、真ん中の抜けた窓。枠に噛んだ破片だけが、尖ったまま残っている。 */
+export function createBrokenPane(): Group {
+  const random = createRandom(871)
+  const { pane, hit } = STORE
+  const [left, low, right, high] = pane
+  const [faceAt, faceTone, lineAt, lineSide]: number[][] = [[], [], [], []]
+  for (const { outline, reach } of shatterPane(pane, [hit[0], hit[1]], 15, random)) {
+    const onFrame = ([ax, ay]: readonly [number, number], [bx, by]: readonly [number, number]): boolean => [left, right].some((x) => Math.abs(ax - x) + Math.abs(bx - x) < 1e-6) || [low, high].some((y) => Math.abs(ay - y) + Math.abs(by - y) < 1e-6)
+    const edges = outline.map((a, i) => [a, outline[(i + 1) % outline.length]] as const)
+    if (reach < 0.3 || !edges.some(([a, b]) => onFrame(a, b))) continue
+    // 破片ごとに傾きが違い、空を白く映したり、透けたりする
+    const tone = 0.07 + random() ** 2 * 0.3
+    for (let i = 1; i < outline.length - 1; i++) {
+      for (const [x, y] of [outline[0], outline[i], outline[i + 1]]) {
+        faceAt.push(x, y, 0)
+        faceTone.push(tone * (0.45 + 0.55 * ((y - low) / (high - low))))
+      }
+    }
+    for (const [a, b] of edges) {
+      if (onFrame(a, b)) continue
+      const long = Math.hypot(b[0] - a[0], b[1] - a[1])
+      if (long < 1e-4) continue
+      const width = 0.0035 + random() * 0.003
+      const [nx, ny] = [(-(b[1] - a[1]) / long) * width, ((b[0] - a[0]) / long) * width]
+      for (const [[x, y], side] of [[a, 1], [a, -1], [b, -1], [a, 1], [b, -1], [b, 1]] as const) {
+        lineAt.push(x + nx * side, y + ny * side, 0.002)
+        lineSide.push(side)
+      }
+    }
+  }
+  const build = (at: number[], name: string, values: number[], material: MeshBasicNodeMaterial, order: number): Mesh => {
+    const geometry = new BufferGeometry()
+    geometry.setAttribute('position', new Float32BufferAttribute(at, 3))
+    geometry.setAttribute(name, new Float32BufferAttribute(values, 1))
+    const mesh = markDynamic(new Mesh(geometry, material))
+    mesh.renderOrder = order
+    return mesh
+  }
+  const surface = (): MeshBasicNodeMaterial => new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: DoubleSide })
+  const face = surface()
+  face.colorNode = vec3(0.6, 0.7, 0.76)
+  face.opacityNode = attribute<'float'>('tone', 'float')
+  // 割れ口は、厚みの緑がかった白と、その影
+  const edge = surface()
+  const side = attribute<'float'>('side', 'float')
+  edge.colorNode = mix(vec3(0.05, 0.1, 0.1), vec3(0.62, 0.78, 0.74), smoothstep(-0.2, 0.15, side))
+  edge.opacityNode = smoothstep(1, 0.6, side.abs()).mul(0.85)
+  const window = new Group()
+  window.add(build(faceAt, 'tone', faceTone, face, 1), build(lineAt, 'side', lineSide, edge, 2))
+  return window
 }
 
 /** 割れたガラスの、細かな粒。[中心, 広がり] の組ごとに、中心ほど多く散る。 */

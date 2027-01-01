@@ -18,9 +18,12 @@ export interface FlockStage {
 
 export interface Flock {
   mesh: InstancedMesh
-  /** gather は、群れが顔の形へ集まった度合い（0〜1）。open は口の開き、lean は顔の傾き */
-  update(time: number, stage: FlockStage, face: { gather: number; open: number; lean: number }): void
+  /** faced なら、帯の先頭の塊が、顔の形に並ぶ */
+  update(time: number, stage: FlockStage, faced: boolean): void
 }
+
+/** ANM-74: 顔の中心と、その高さの半分。長さは FlockStage の size を1とする。share は、顔に並ぶ鳥の割合、to は、残りの帯の終わる所 */
+export const FLOCK_FACE = { at: [1.36, 0], size: 0.43, share: 0.42, to: 1.5 } as const
 
 /** 翼を上げた1羽。高さを縮めたり裏返したりすると、羽ばたいて見える。頭は +Z */
 function createBird(): BufferGeometry {
@@ -50,7 +53,7 @@ function isHollow(x: number, y: number): boolean {
 /** 頬がこけ、顎の細い顔の輪郭 */
 const halfWidth = (y: number): number => 0.76 * Math.sqrt(Math.max(1 - y ** 2, 0)) * (y < 0 ? 1 - 0.3 * smooth(0, -0.9, y) : 1)
 
-/** 夕空を渡る鳥の群れ。普段は帯になってうねり、ANM-74 では、口を開ける顔の形に集まる。 */
+/** 夕空を渡る鳥の群れ。普段は帯になってうねり、ANM-74 では、帯の先頭の塊だけが、顔の形に並ぶ。 */
 export function createFlock(): Flock {
   const random = createRandom(74)
   const { birds, flaps } = FLOCK
@@ -79,33 +82,31 @@ export function createFlock(): Flock {
       depth: random() * 2 - 1,
       phase: random() * Math.PI * 2,
       rate: 0.85 + random() * 0.35,
-      late: (i / birds) * 0.35,
+      faced: i < birds * FLOCK_FACE.share,
+      // 顔の輪郭から、ばらけてはみ出す鳥もいる
+      loose: random() < 0.16 ? 1.06 + random() * 0.5 : 1,
       stray: random() < 0.05 ? 2.6 : 1,
     }
   })
   const [placed, at, turn, angles, scale] = [new Matrix4(), new Vector3(), new Quaternion(), new Euler(), new Vector3()]
   return {
     mesh,
-    update(time, { at: [cx, cy, cz], size }, { gather, open, lean }) {
+    update(time, { at: [cx, cy, cz], size }, faced) {
+      const { at: [faceX, faceY], size: faceSize, to } = FLOCK_FACE
+      const lean = 0.16 + 0.05 * Math.sin(time * 0.4)
       const [c, s] = [Math.cos(lean), Math.sin(lean)]
-      for (const [i, { x, y, along, across, depth, phase, rate, late, stray }] of members.entries()) {
+      for (const [i, { x, y, along, across, depth, phase, rate, faced: member, loose, stray }] of members.entries()) {
         // 帯は、端から端へゆっくり流れ、太さを変えながらうねる
         const flow = ((along + time * 0.035 + 1) % 2 + 2) % 2 - 1
         const wide = (0.17 + 0.13 * Math.sin(flow * 4.2 + time * 0.31) + 0.05 * Math.sin(flow * 9 - time * 0.5)) * stray
-        const bx = flow * 2.5
+        const bx = faced ? -2.5 + (flow + 1) * 0.5 * (to + 2.5) : flow * 2.5
         const by = 0.34 * Math.sin(flow * 2.4 + time * 0.17) + 0.12 * Math.sin(flow * 6.1 - time * 0.23) + across * wide
-        // 口が開くと、下の縁と顎が押し下げられる
-        const jaw = open * smooth(-0.44, -0.52, y) * 0.24
-        const lip = open * smooth(-0.3, -0.45, y) * smooth(-0.52, -0.46, y) * 0.03
-        const [fx, fy] = [x * (1 - jaw * 0.35), y - jaw + lip]
-        const near = smooth(late, late + 0.65, gather)
-        const wobble = 0.012 + 0.03 * (1 - near)
-        const px = bx + (fx * c - fy * s - bx) * near + Math.sin(time * 1.3 * rate + phase) * wobble
-        const py = by + (fx * s + fy * c - by) * near + Math.cos(time * 1.1 * rate + phase * 1.7) * wobble
-        at.set(cx + px * size, cy + py * size, cz + depth * size * (0.5 - 0.42 * near))
-        // 群れの間は飛ぶ向きを、顔になるとこちらを向く
-        const heading = 1.15 + 0.25 * Math.sin(phase)
-        angles.set(0.12 * Math.sin(phase * 3), heading * (1 - near) + 0.35 * Math.sin(phase * 5) * near, 0.25 * Math.sin(phase * 2 + time * 0.6))
+        const near = faced && member
+        const wobble = near ? 0.022 : 0.042
+        const px = (near ? faceX + (x * c - y * s) * faceSize * loose : bx) + Math.sin(time * 1.3 * rate + phase) * wobble
+        const py = (near ? faceY + (x * s + y * c) * faceSize * loose : by) + Math.cos(time * 1.1 * rate + phase * 1.7) * wobble
+        at.set(cx + px * size, cy + py * size, cz + depth * size * (near ? 0.08 : 0.5))
+        angles.set(0.12 * Math.sin(phase * 3), 1.15 + 0.25 * Math.sin(phase), 0.25 * Math.sin(phase * 2 + time * 0.6))
         const beat = Math.sin(time * flaps * rate * Math.PI * 2 + phase)
         scale.set(1, beat * 0.95 + 0.25, 1)
         placed.compose(at, turn.setFromEuler(angles), scale)

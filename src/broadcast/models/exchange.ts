@@ -1,11 +1,11 @@
 import { CylinderGeometry, Group, MeshBasicNodeMaterial, MeshStandardNodeMaterial, PlaneGeometry, RepeatWrapping, type Texture, TorusGeometry } from 'three/webgpu'
-import { float, fract, mix, smoothstep, step, texture, uniform, uv, vec2, vec3 } from 'three/tsl'
+import { fract, mix, smoothstep, step, texture, uniform, uv, vec2, vec3 } from 'three/tsl'
 import { roundedBox } from '../../scene/shapes.ts'
 import { addMesh, glow, type SurfaceLibrary, type Vec3, worldBox } from '../kit.ts'
 import { createPicture, createRandom, type Ctx } from '../textures.ts'
 import { ANOMALY_TIMING } from '../broadcastConfig.ts'
 import { brush } from './props.ts'
-import { distanceToLine, pulseRate, pulseWave } from './pulse.ts'
+import { distanceToLine, pulseWave } from './pulse.ts'
 import { addRod } from './street.ts'
 
 const JP_FONT = '"Noto Sans JP", "BIZ UDPGothic", "Yu Gothic", sans-serif'
@@ -25,9 +25,9 @@ const SWEEP_SECONDS = 4.6
 const [BASE, LEAP] = [0.27, 0.42]
 
 export interface ExchangeScreens {
-  /** 1日の値動きの図。異変の間は、左から順に心電図へ描き換わる */
+  /** 1日の値動きの図。異変の間は、同じ色の線のまま、左から順に心電図へ描き換わる */
   chart: MeshBasicNodeMaterial
-  /** 輪に流れる株価の帯。異変の間は、脈拍の知らせになる */
+  /** 輪に流れる株価の帯。異変の間も変わらない */
   ribbon: MeshBasicNodeMaterial
   /** pulse は脈が現れてからの秒数。null なら正常。time は帯の流れに使う */
   update(time: number, pulse: number | null): void
@@ -54,11 +54,13 @@ const grid = (ctx: Ctx, w: number, h: number, ground: string, line: string): voi
 
 /** NWS-09・ANM-77: 市場の画面。すべての画面が、同じ材質を共有する。 */
 export function createExchangeScreens(): ExchangeScreens {
-  const quiet = createPicture(1024, 576, 77, (ctx, w, h, random) => {
+  const [quiet, alarming] = [true, false].map((moving) => createPicture(1024, 576, 77, (ctx, w, h, random) => {
     grid(ctx, w, h, '#040a12', '#12243a')
     write(ctx, '総合株価', 66, 28, 76, '#e6d8a4')
     write(ctx, '2,841', 104, 640, 80, '#f0f2f4', 'right')
     write(ctx, '+6', 78, w - 28, 80, UP, 'right')
+    for (const [i, label] of ['始値', '前場', '後場', '終値'].entries()) write(ctx, label, 34, 60 + i * 302, h * 0.96, '#7f8c9c', 'center')
+    if (!moving) return
     // 朝から夕方までの、小さな値動き
     const points: [number, number][] = []
     let drift = 0
@@ -76,20 +78,8 @@ export function createExchangeScreens(): ExchangeScreens {
     ctx.lineTo(0, h * 0.92)
     ctx.fillStyle = 'rgba(240, 184, 64, 0.14)'
     ctx.fill()
-    for (const [i, label] of ['始値', '前場', '後場', '終値'].entries()) write(ctx, label, 34, 60 + i * 302, h * 0.96, '#7f8c9c', 'center')
-  })
-  const alarming = createPicture(1024, 576, 78, (ctx, w, h) => {
-    grid(ctx, w, h, '#030806', '#0e2a1c')
-    write(ctx, 'あなたの脈拍', 66, 28, 76, '#b8e8c8')
-    write(ctx, '毎分', 44, w - 120, 96, '#7fb890', 'right')
-  })
-  const digits = createPicture(1280, 160, 79, (ctx, w, h) => {
-    ctx.fillStyle = '#000000'
-    ctx.fillRect(0, 0, w, h)
-    for (let i = 0; i < 10; i++) write(ctx, String(i), 150, (i + 0.5) * 128, h * 0.54, '#ffffff', 'center')
-  })
+  }))
   const seconds = uniform(-1)
-  const [tens, ones] = [uniform(0), uniform(0)]
   const at = uv()
   const { pulse: line } = ANOMALY_TIMING
   /** 横の位置に、最後に線が引かれた時の秒数。まだ引かれていない所は負 */
@@ -98,23 +88,18 @@ export function createExchangeScreens(): ExchangeScreens {
   const wave = pulseWave(line, drawnAt)
   const slope = pulseWave(line, drawnAt.add(SWEEP_SECONDS * step1)).sub(wave).mul(LEAP / (step1 * (16 / 9)))
   const [away, around] = [1e3, 3].map((steepest) => distanceToLine(at.y, wave.mul(LEAP).add(BASE), slope, BASE, LEAP, steepest))
-  const stopped = smoothstep(line.stop, line.stop + 0.4, drawnAt)
-  const ink = mix(vec3(0.2, 1, 0.46), vec3(1, 0.16, 0.1), stopped)
+  const ink = vec3(0.86, 0.48, 0.06)
   // 線の先頭は明るく、古い所ほど薄れる。先頭のすぐ先は、描き換えのために消えている
   const age = seconds.sub(drawnAt).div(SWEEP_SECONDS)
   const trace = smoothstep(0.011, 0.003, away).mul(age.mul(-0.75).add(1.25)).add(smoothstep(0.05, 0, around).mul(0.16))
-  const digit = (value: typeof tens, left: number) => {
-    const local = vec2(at.x.sub(left).div(0.08), at.y.sub(0.76).div(0.2))
-    const inside = step(0, local.x).mul(step(local.x, 1)).mul(step(0, local.y)).mul(step(local.y, 1))
-    return texture(digits, vec2(value.add(local.x.clamp(0.02, 0.98)).div(10), local.y.clamp(0, 1))).r.mul(inside)
-  }
-  const readout = digit(tens, 0.6).mul(step(1, tens)).add(digit(ones, 0.67))
-  const screen = texture(alarming).rgb.add(ink.mul(trace)).add(mix(vec3(0.62, 1, 0.74), vec3(1, 0.24, 0.16), smoothstep(line.stop, line.stop + 0.1, seconds)).mul(readout))
-  const wiped = screen.mul(smoothstep(0.985, 0.955, age))
+  // 描き換えるのは、線の動く範囲だけ。見出しと目盛りの字には掛けない
+  const plot = smoothstep(0.075, 0.085, at.y).mul(smoothstep(0.745, 0.735, at.y))
+  const wiped = mix(1, smoothstep(0.985, 0.955, age), plot)
+  const screen = texture(alarming).rgb.add(ink.mul(trace).mul(plot)).mul(wiped)
   const chart = new MeshBasicNodeMaterial()
-  chart.colorNode = mix(texture(quiet).rgb, wiped, step(0, drawnAt)).mul(0.82)
+  chart.colorNode = mix(texture(quiet).rgb, screen, step(0, drawnAt)).mul(0.82)
 
-  const strip = createPicture(4096, 256, 80, (ctx, w, h) => {
+  const strip = createPicture(4096, 128, 80, (ctx, w, h) => {
     ctx.fillStyle = '#05070a'
     ctx.fillRect(0, 0, w, h)
     const items = [['食品', '1,204', '+5'], ['鉄道', '3,310', '+8'], ['電機', '2,156', '-3'], ['銀行', '980', '+1'], ['建設', '1,742', '-4'], ['通信', '4,025', '0'], ['化学', '1,388', '-2'], ['小売', '2,670', '+3']] as const
@@ -124,22 +109,17 @@ export function createExchangeScreens(): ExchangeScreens {
       write(ctx, price, 70, x + 372, 66, '#e8eaec', 'right')
       write(ctx, change, 62, x + 478, 66, change.startsWith('+') ? UP : change.startsWith('-') ? DOWN : SAME, 'right')
     }
-    for (let i = 0; i < 4; i++) write(ctx, '視聴中の方の脈拍 低下', 86, i * 1024 + 24, 194, '#ff5a48')
   })
   strip.wrapS = RepeatWrapping
-  const [offset, alarmed] = [uniform(0), uniform(0)]
+  const offset = uniform(0)
   const ribbon = new MeshBasicNodeMaterial()
-  ribbon.colorNode = texture(strip, vec2(at.x.mul(2).add(offset), at.y.mul(0.5).add(mix(float(0.5), float(0), alarmed)))).rgb.mul(0.8)
+  ribbon.colorNode = texture(strip, vec2(at.x.mul(2).add(offset), at.y)).rgb.mul(0.8)
   return {
     chart,
     ribbon,
     update(time, pulse) {
       seconds.value = pulse ?? -1
-      const rate = pulseRate(line, pulse ?? 0)
-      tens.value = Math.floor(rate / 10) % 10
-      ones.value = rate % 10
       offset.value = (time * 0.025) % 1
-      alarmed.value = pulse === null ? 0 : 1
     },
   }
 }

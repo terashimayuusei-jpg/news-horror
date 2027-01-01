@@ -1062,6 +1062,7 @@ const JINGLES: Readonly<Record<InterludeKind, readonly RelayCue[]>> = {
 /** 異変が初めて映ってすぐの時刻（演出の秒数） */
 const startOf = (effect: TvEffect): number => (HEAD_START[effect] ?? 0) + 0.1
 
+/** 現場の音の合図。映像だけで気づかせる異変（7-8 以降と、8-5 でわかりにくくしたもの）には付けない */
 const RELAY_CUES: Partial<Record<TvEffect, readonly RelayCue[]>> = {
   // 予想表が出ると空気が焼け、鉛の粒が屋上を打つ
   heatForecast: [
@@ -1190,147 +1191,14 @@ const RELAY_CUES: Partial<Record<TvEffect, readonly RelayCue[]>> = {
       tone({ bus: 'tv', from: 230, to: 172, attack: 0.003, seconds: 0.14, gain: 0.25 + grown * 0.05, delay: 0.62 })
     }),
   ],
-  // 本が擦れる音に、押し殺した息が混じり、やがて口だけの囁きになる
-  shelfFace: [
-    ...every(1.4, EFFECT_LIMIT, 3.7, (graph, i, grown) => shuffleBooks(graph, { bus: 'tv', gain: 0.26 + grown * 0.03, pitch: 1500 + random01(i) * 400 })),
-    ...every(ANOMALY_TIMING.peekSpeak, EFFECT_LIMIT, 0.34, ({ burst }, i) => {
-      const [low, high] = VOWELS[Math.floor(random01(i * 7) * VOWELS.length)]
-      burst({ bus: 'tv', filter: 'bandpass', from: low * 1.5, to: high, q: 4, attack: 0.06, seconds: 0.26, gain: 0.2 })
-    }),
-  ],
   // 裸足が、雪を踏み抜いて近づいてくる
   snowFootprints: every(0, EFFECT_LIMIT, ANOMALY_TIMING.footstepSeconds, ({ burst }, i, grown) => {
     const gain = 0.16 + grown * 0.009
     burst({ bus: 'tv', filter: 'bandpass', from: 1300 + random01(i) * 500, to: 620, q: 0.9, attack: 0.02, seconds: 0.17, gain })
     burst({ bus: 'tv', filter: 'highpass', from: 3400, attack: 0.05, seconds: 0.12, gain: gain * 0.5, delay: 0.07 })
   }),
-  // 蛇口の奥で水が詰まり、濡れた束がずるりと出てくる
-  drainHair: [
-    ...every(0.8, EFFECT_LIMIT, 1.15, ({ tone }, i) => {
-      const from = 540 + random01(i) * 220
-      tone({ bus: 'tv', from, to: from * 2, attack: 0.004, seconds: 0.09, gain: 0.2 })
-    }),
-    ...every(1.8, EFFECT_LIMIT, 2.7, ({ tone, burst }, i, grown) => {
-      burst({ bus: 'tv', filter: 'bandpass', from: 520, to: 1250, q: 2.4, attack: 0.4, seconds: 0.95, gain: 0.3 + grown * 0.04 })
-      for (let k = 0; k < 5; k++) tone({ bus: 'tv', from: 150 + random01(i * 5 + k) * 90, to: 330, attack: 0.01, seconds: 0.08, gain: 0.14 + grown * 0.02, delay: 0.2 + k * 0.15 })
-    }),
-  ],
-  // 樹脂が押されて軋み、中で灯油が揺れる
-  tankHands: [
-    ...every(0.5, EFFECT_LIMIT, 1.7, (graph, i, grown) => strainResin(graph, { bus: 'tv', gain: 0.24 + grown * 0.025, pitch: 250 + random01(i) * 70 })),
-    ...every(1.2, EFFECT_LIMIT, 2.3, ({ tone, burst }, i) => {
-      burst({ bus: 'tv', filter: 'bandpass', from: 420, to: 760, q: 2, attack: 0.12, seconds: 0.5, gain: 0.26 })
-      tone({ bus: 'tv', from: 118 + random01(i) * 20, to: 74, attack: 0.003, seconds: 0.16, gain: 0.34, delay: 0.55 })
-    }),
-  ],
-  // 硬い踵が1歩ずつ、床を打つ。歩数は reportScenes.ts の動きと揃う
-  mannequin: every(ANOMALY_TIMING.mannequinStepEvery * 0.62, ANOMALY_TIMING.mannequinStepEvery * 14, ANOMALY_TIMING.mannequinStepEvery, (graph, i, grown) => hardStep(graph, { bus: 'tv', gain: 0.4 + grown * 0.045, pitch: 300 + random01(i) * 40 })),
-  // 木の胴がひとりでに回って中の玉が鳴り、1つずつ受け皿へ落ちる
-  lotteryEyes: every(0, EFFECT_LIMIT, ANOMALY_TIMING.drawSeconds, (graph, i) => {
-    for (let k = 0; k < 7; k++) graph.burst({ bus: 'tv', filter: 'bandpass', from: 1100 + random01(i * 9 + k) * 900, q: 3.5, attack: 0.004, seconds: 0.05, gain: 0.26, delay: k * 0.075 })
-    rollBall(graph, { bus: 'tv', gain: 0.32, pitch: 460 + random01(i) * 90, delay: ANOMALY_TIMING.drawSeconds * 0.85 })
-  }),
-  // 郵便受けの蓋が次々に鳴り、爪が金属を引っかく
-  slotArms: [
-    ...every(0.1, 1.6, 0.42, (graph, i, grown) => clackSlot(graph, { bus: 'tv', gain: 0.5 - grown * 0.06, pitch: 640 + random01(i) * 150 })),
-    ...every(1.4, EFFECT_LIMIT, 1.9, ({ burst }, i) => {
-      burst({ bus: 'tv', filter: 'bandpass', from: 1500, to: 800, q: 0.8, attack: 0.3, seconds: 0.8, gain: 0.3 })
-      for (let k = 0; k < 4; k++) burst({ bus: 'tv', filter: 'bandpass', from: 2700 + random01(i * 4 + k) * 700, to: 1900, q: 4, attack: 0.01, seconds: 0.08, gain: 0.2, delay: 0.7 + k * 0.09 })
-    }),
-  ],
-  // 線が跳ねるたびに、病室の機械の音が鳴る。止まると、鳴り続ける
-  pulseChart: [
-    ...pulseBeats(ANOMALY_TIMING.pulse).map((at) => ({ at, play: ({ tone }: Graph) => tone({ bus: 'tv', from: 880, attack: 0.004, hold: 0.09, seconds: 0.13, gain: 0.5 }) })),
-    { at: ANOMALY_TIMING.pulse.stop, play: ({ tone }) => tone({ bus: 'tv', from: 880, attack: 0.02, hold: 4.4, seconds: 4.8, gain: 0.42 }) },
-  ],
-  // 空の皮膚が剥がれて開き、低い唸りの中で、視線が動くたびに湿った音がする
-  skyEye: [
-    { at: ANOMALY_TIMING.skyEye.open, play: (graph) => peelLid(graph, { bus: 'tv', gain: 0.6, pitch: 82 }) },
-    { at: ANOMALY_TIMING.skyEye.wide - 0.5, play: (graph) => peelLid(graph, { bus: 'tv', gain: 0.75, pitch: 104 }) },
-    ...every(1, EFFECT_LIMIT, 3.2, ({ tone }) => {
-      for (const from of [41, 43.5, 62]) tone({ bus: 'tv', type: 'sawtooth', from, to: from * 0.94, attack: 1.3, seconds: 3.4, gain: 0.22, lowpass: 300 })
-    }),
-    ...every(ANOMALY_TIMING.skyEye.wide + 0.4, ANOMALY_TIMING.skyEye.find, 1.11, ({ burst }, i) => burst({ bus: 'tv', filter: 'bandpass', from: 900 + random01(i) * 500, to: 2100, q: 3, attack: 0.02, seconds: 0.11, gain: 0.34 })),
-    { at: ANOMALY_TIMING.skyEye.find, play: ({ tone }) => {
-      for (const from of [932, 988]) tone({ bus: 'tv', from, to: from * 0.97, attack: 0.01, seconds: 1.6, gain: 0.16 })
-    } },
-  ],
-  // 脂が爆ぜ、爪が鉄の縁を叩く。やがて、叩く音が揃う
-  fingerSkewers: [
-    ...every(0, EFFECT_LIMIT, 0.19, ({ burst }, i) => burst({ bus: 'tv', filter: 'bandpass', from: 3000 + random01(i) * 3200, q: 3, attack: 0.001, seconds: 0.03, gain: 0.1 + random01(i * 7) * 0.24 })),
-    ...every(0.5, ANOMALY_TIMING.fingerBeckon, 0.9, (graph, i) => drumFingers(graph, { bus: 'tv', gain: 0.26, pitch: 520 + random01(i) * 260 })),
-    ...every(ANOMALY_TIMING.fingerBeckon + 0.6, EFFECT_LIMIT, (Math.PI * 2) / 5.2, (graph, i) => drumFingers(graph, { bus: 'tv', gain: 0.36 + Math.min(i, 6) * 0.02, pitch: 610 })),
-  ],
-  // 指の腹が、濡れたガラスを擦って字を書いていく
-  fogWriting: [
-    ...every(ANOMALY_TIMING.fogWriting.start, ANOMALY_TIMING.fogWriting.end * 0.74, 0.44, (graph, i) => rubGlass(graph, { bus: 'tv', gain: 0.12, pitch: 780 + random01(i) * 420 }, 0.2 + random01(i * 3) * 0.16)),
-    ...every(ANOMALY_TIMING.fogWriting.end * 0.8, EFFECT_LIMIT, 3.4, ({ burst }) => burst({ bus: 'tv', filter: 'bandpass', from: 520, to: 340, q: 1.4, attack: 0.5, seconds: 1.3, gain: 0.3 })),
-  ],
-  // 骨の指が当たって鳴り、掴まれた肋骨が軋む。顎が開くと、胸の奥で息が鳴る
-  chestFilm: [
-    ...every(ANOMALY_TIMING.chestFilm.hands + 0.5, ANOMALY_TIMING.chestFilm.grab, 0.27, (graph, i) => boneClick(graph, { bus: 'tv', gain: 0.32, pitch: 760 + random01(i) * 380 })),
-    ...every(ANOMALY_TIMING.chestFilm.grab + 0.2, EFFECT_LIMIT, 1 / 1.15, (graph, i) => {
-      graph.tone({ bus: 'tv', type: 'sawtooth', from: 88, to: 138, attack: 0.05, seconds: 0.26, gain: 0.3, lowpass: 900 })
-      boneClick(graph, { bus: 'tv', gain: 0.34, pitch: 520 + random01(i) * 160, delay: 0.1 })
-    }),
-    ...every(ANOMALY_TIMING.chestFilm.gape, EFFECT_LIMIT, 2.7, (graph) => resinBreath(graph, { bus: 'tv', gain: 0.5, pitch: 330 }, 2.4)),
-  ],
-  // 笛のような息が始まり、首の継ぎ目が軋んで、こちらを向く
-  breathingDummy: [
-    ...every(ANOMALY_TIMING.breathingDummy.breath, EFFECT_LIMIT, (Math.PI * 2) / 2.35, (graph, i) => resinBreath(graph, { bus: 'tv', gain: 0.4 + Math.min(i, 4) * 0.06, pitch: 760 }, 2.5)),
-    { at: ANOMALY_TIMING.breathingDummy.eyes, play: ({ burst }) => burst({ bus: 'tv', filter: 'bandpass', from: 2100, q: 6, attack: 0.001, seconds: 0.05, gain: 0.6 }) },
-    { at: ANOMALY_TIMING.breathingDummy.turn, play: (graph) => {
-      for (let i = 0; i < 4; i++) strainResin(graph, { bus: 'tv', gain: 0.24, pitch: 300 + i * 30, delay: i * 0.38 })
-    } },
-    ...every(ANOMALY_TIMING.breathingDummy.reach, EFFECT_LIMIT, 1.3, (graph, i) => strainResin(graph, { bus: 'tv', gain: 0.3, pitch: 380 + random01(i) * 120 })),
-  ],
-  // 水と一緒に、重い物が落ち続ける。止まると、水の中で声が泡になる
-  drumFace: [
-    ...every(0.3, ANOMALY_TIMING.drumFace.stop, 1.51, (graph) => sloshDrum(graph, { bus: 'tv', gain: 0.5, pitch: 420 }, 1.5)),
-    { at: ANOMALY_TIMING.drumFace.press + 0.7, play: ({ tone, burst }) => {
-      tone({ bus: 'tv', from: 130, to: 62, attack: 0.003, seconds: 0.26, gain: 0.8 })
-      burst({ bus: 'tv', filter: 'bandpass', from: 1300, to: 900, q: 3, attack: 0.05, seconds: 0.4, gain: 0.3 })
-    } },
-    ...every(ANOMALY_TIMING.drumFace.speak, EFFECT_LIMIT, 0.92, ({ tone, burst }, i) => {
-      const [low] = VOWELS[Math.floor(random01(i * 3) * VOWELS.length)]
-      burst({ bus: 'tv', filter: 'bandpass', from: low * 0.8, to: low * 0.62, q: 6, attack: 0.08, seconds: 0.46, gain: 0.62 })
-      for (let k = 0; k < 5; k++) tone({ bus: 'tv', from: 300 + random01(i + k) * 260, to: 720 + random01(i * 5 + k) * 420, attack: 0.008, seconds: 0.06, gain: 0.17, delay: 0.1 + k * 0.075 })
-    }),
-  ],
-  // 戸が勝手に開き、骨が鳴って、頭が起きてくる
-  foldedMan: [
-    { at: 0.05, play: (graph) => {
-      for (let i = 0; i < 4; i++) knockDoor(graph, 0.35, i * 0.12, 'tv')
-      creakDoor(graph, { bus: 'tv', gain: 0.4, pitch: 310, delay: 0.3 }, 0.8)
-    } },
-    ...every(ANOMALY_TIMING.foldedMan.open + 0.8, ANOMALY_TIMING.foldedMan.raise, 1.15, (graph, i) => boneClick(graph, { bus: 'tv', gain: 0.32, pitch: 540 + random01(i) * 260 })),
-    ...every(ANOMALY_TIMING.foldedMan.raise, ANOMALY_TIMING.foldedMan.raise + 1.6, 0.16, (graph, i) => boneClick(graph, { bus: 'tv', gain: 0.45, pitch: 460 + random01(i * 3) * 420 })),
-    ...every(ANOMALY_TIMING.foldedMan.raise + 1.2, EFFECT_LIMIT, 2.95, (graph) => resinBreath(graph, { bus: 'tv', gain: 0.5, pitch: 420 }, 2.2)),
-    ...every(ANOMALY_TIMING.foldedMan.reach + 1.7, EFFECT_LIMIT, 2.4, (graph, i) => drumFingers(graph, { bus: 'tv', gain: 0.34, pitch: 420 + random01(i) * 120 })),
-  ],
-  // 呼び鈴が鳴り、映像が乱れるたびに、息が近くなる
-  intercomFace: [
-    { at: 0.1, play: (graph) => ringDoorbell(graph, { bus: 'tv', gain: 0.24 }) },
-    ...ANOMALY_TIMING.intercomFace.steps.map((at, i) => ({ at: at - 0.12, play: (graph: Graph) => {
-      lineNoise(graph, { bus: 'tv', gain: 0.5 + i * 0.1, pitch: 2300 }, 0.32)
-      graph.tone({ bus: 'tv', type: 'square', from: 118, to: 96, attack: 0.002, seconds: 0.26, gain: 0.2, lowpass: 900 })
-    } })),
-    ...every(ANOMALY_TIMING.intercomFace.steps[2], EFFECT_LIMIT, 2.3, (graph, i) => resinBreath(graph, { bus: 'tv', gain: 0.36 + Math.min(i, 4) * 0.08, pitch: 900 }, 1.8)),
-    { at: 11, play: (graph) => ringDoorbell(graph, { bus: 'tv', gain: 0.24 }) },
-  ],
-  // はためきが止み、布が張って、息が布を吸い込む
-  sheetFigure: [
-    ...every(0.2, ANOMALY_TIMING.sheetFigure.press, 0.55, (graph, i) => pullCloth(graph, { bus: 'tv', gain: 0.3, pitch: 420 + random01(i) * 200 }, 0.4)),
-    { at: ANOMALY_TIMING.sheetFigure.press, play: (graph) => pullCloth(graph, { bus: 'tv', gain: 0.8, pitch: 620 }, 1.4) },
-    ...every(ANOMALY_TIMING.sheetFigure.open, EFFECT_LIMIT, 2.6, (graph) => resinBreath(graph, { bus: 'tv', gain: 0.55, pitch: 380 }, 2.1)),
-  ],
-  // ひびが走るたびに乾いた音がし、破片が落ちた後、奥で何かが湿った音を立てる
-  airCrack: [
-    ...ANOMALY_TIMING.airCrack.cracks.map((at, i) => ({ at, play: (graph: Graph) => splitAir(graph, { bus: 'tv', gain: 0.5 + i * 0.12, pitch: 1900 - i * 260 }) })),
-    ...every(ANOMALY_TIMING.airCrack.fall, ANOMALY_TIMING.airCrack.fall + ANOMALY_TIMING.airCrack.span + 0.4, 0.11, (graph, i) => tinkNeedle(graph, { bus: 'tv', gain: 0.12, pitch: 2100 + random01(i) * 2300 })),
-    { at: ANOMALY_TIMING.airCrack.eye, play: (graph) => openEye(graph, 0.5, 0, 0, 87, 'tv') },
-    ...every(ANOMALY_TIMING.airCrack.eye + 1, EFFECT_LIMIT, 2.7, (graph) => resinBreath(graph, { bus: 'tv', gain: 0.42, pitch: 260 }, 2.3)),
-  ],
+  // 線が跳ねるたびに、病室の機械の音が、かすかに混じる
+  pulseChart: pulseBeats(ANOMALY_TIMING.pulse).map((at) => ({ at, play: ({ tone }: Graph) => tone({ bus: 'tv', from: 880, attack: 0.004, hold: 0.06, seconds: 0.1, gain: 0.07 }) })),
   // 雨の音が途切れ、細い金属の音に変わる
   needleRain: every(0.1, EFFECT_LIMIT, 0.075, (graph, i) => {
     tinkNeedle(graph, { bus: 'tv', gain: 0.05 + random01(i) * 0.09, pitch: 2500 + random01(i * 3) * 3300 })
@@ -1338,20 +1206,6 @@ const RELAY_CUES: Partial<Record<TvEffect, readonly RelayCue[]>> = {
   }),
   // 誰もいないはずの部屋の奥で、ときどき床が小さく鳴る
   emptyWindow: every(4, EFFECT_LIMIT, 6.3, (graph, i) => creakDoor(graph, { bus: 'tv', gain: 0.16 + 0.05 * random01(i), pitch: 150 + random01(i * 3) * 60 }, 0.5)),
-  // 7-8 以降の異変は、映像だけで気づかせる（音で知らせない）
-  // 無数の羽音が集まってうねり、口が開くと、低い声のように揃う
-  flockFace: [
-    ...every(0, EFFECT_LIMIT, 0.13, ({ burst }, i, grown) => burst({ bus: 'tv', filter: 'bandpass', from: 900 + random01(i) * 1500, q: 1.6, attack: 0.012, seconds: 0.07, gain: Math.min(0.05 + grown * 0.0025, 0.26) })),
-    ...every(ANOMALY_TIMING.flockOpen, EFFECT_LIMIT, 3.1, ({ tone, burst }) => {
-      for (const from of [58, 61.5, 87]) tone({ bus: 'tv', type: 'sawtooth', from, to: from * 1.12, attack: 1.2, seconds: 3.2, gain: 0.16, lowpass: 420 })
-      burst({ bus: 'tv', filter: 'bandpass', from: 300, to: 520, q: 2.4, attack: 1.3, seconds: 3, gain: 0.34 })
-    }),
-  ],
-  // 葉が内側から押されて擦れ、奥で息が漏れる
-  cabbageHead: [
-    ...every(2.6, EFFECT_LIMIT, 2.9, (graph, i, grown) => rustle(graph, { bus: 'tv', gain: 0.34 + grown * 0.05, pitch: 820 + random01(i) * 160 })),
-    ...every(7.6, EFFECT_LIMIT, 3.1, ({ burst }) => burst({ bus: 'tv', filter: 'bandpass', from: 640, to: 420, q: 1.4, attack: 0.5, seconds: 1.4, gain: 0.3 })),
-  ],
   // 写真の人物が、小さく鳴く
   humanPhoto: every(3.4, EFFECT_LIMIT, 4.6, (graph, _, grown) => mew(graph, { bus: 'tv', gain: 0.07 + grown * 0.03, pitch: 176 })),
   // 地鳴りが先に届き、揺れる物が鳴る
@@ -1394,26 +1248,6 @@ const RELAY_CUES: Partial<Record<TvEffect, readonly RelayCue[]>> = {
       },
     },
   ],
-  // 水の中から窓を叩く鈍い音。やがて、濡れた掌がレンズを打ち、滑る
-  handprints: [
-    ...ANOMALY_TIMING.glassPrintAt.map((at, i) => ({
-      at,
-      play({ tone, burst }: Graph) {
-        tone({ bus: 'tv', from: 190 + random01(i) * 40, to: 140, seconds: 0.22, gain: 0.55 })
-        burst({ bus: 'tv', filter: 'lowpass', from: 620, to: 180, attack: 0.004, seconds: 0.26, gain: 0.6 })
-      },
-    })),
-    ...ANOMALY_TIMING.handprintAt.map((at) => ({
-      at,
-      play({ tone, burst }: Graph) {
-        burst({ bus: 'tv', filter: 'lowpass', from: 2200, to: 300, attack: 0.002, seconds: 0.2, gain: 1 })
-        tone({ bus: 'tv', from: 260, to: 175, seconds: 0.18, gain: 0.8 })
-        burst({ bus: 'tv', filter: 'highpass', from: 2600, seconds: 0.7, gain: 0.3, delay: 0.05 })
-        tone({ bus: 'tv', type: 'sawtooth', from: 720, to: 540, attack: 0.3, seconds: 0.9, gain: 0.08, delay: 0.5, lowpass: 2400 })
-      },
-    })),
-    ...every(6, EFFECT_LIMIT, 1.9, ({ tone }, i) => tone({ bus: 'tv', from: 900 + random01(i) * 500, to: 520, seconds: 0.07, gain: 0.25 })),
-  ],
   // 撮影者の足音と息。自室の TV の音まで拾ってハウリングする
   ownRoom: [
     ...every(1, 6, 0.85, ({ tone, burst }, i) => {
@@ -1426,12 +1260,6 @@ const RELAY_CUES: Partial<Record<TvEffect, readonly RelayCue[]>> = {
     }),
     ...every(5, EFFECT_LIMIT, 4.6, ({ tone }) => tone({ bus: 'tv', from: 1130, to: 1160, attack: 1.6, seconds: 2.2, gain: 0.09 })),
   ],
-  // 水音の底から、泡立つ低い声が混ざる
-  redRiver: every(ANOMALY_TIMING.riverDelay, EFFECT_LIMIT, 1.3, ({ tone, burst }, i, grown) => {
-    tone({ bus: 'tv', type: 'sawtooth', from: 176 + random01(i) * 40, to: 236, attack: 0.9, seconds: 1.2, gain: 0.05 + grown * 0.012, lowpass: 520 })
-    for (let k = 0; k < 4; k++) tone({ bus: 'tv', from: 240 + random01(i * 9 + k) * 260, to: 620, seconds: 0.09, gain: 0.2, delay: random01(i * 5 + k) * 1.1 })
-    burst({ bus: 'tv', filter: 'bandpass', from: 380, to: 820, attack: 1, seconds: 1.25, gain: 0.08 + grown * 0.035 })
-  }),
   // 雑踏のざわめきと足音。止まった瞬間に、現場の音もすべて消える
   frozenCrowd: [
     ...every(0, ANOMALY_TIMING.crowdFreeze - 0.05, 0.17, ({ tone, burst }, i) => {
@@ -1895,15 +1723,15 @@ function playHaunt(graph: Graph, haunt: HauntId): void {
     resinBreath(graph, { gain: 1, pitch: 430, delay: open - 0.05, pan }, 1.4)
     for (const from of [523, 554, 880]) tone({ type: 'sawtooth', from, to: from * 1.05, attack: 0.008, seconds: 0.95, gain: 0.1, delay: open, lowpass: 2400 })
   } else if (haunt === 'airCrack') {
-    const { cracks, fall, eye } = TIMELINE.airCrack
+    const { cracks, part, grip } = TIMELINE.airCrack
     const pan = -0.45
     for (const [i, at] of cracks.entries()) splitAir(graph, { gain: 0.75 + i * 0.2, pitch: 2100 - i * 300, delay: at, pan })
-    for (let i = 0; i < 12; i++) tinkNeedle(graph, { gain: 0.13, pitch: 2300 + random01(i) * 2400, delay: fall + 0.25 + i * 0.055, pan: pan + random01(i * 5) * 0.3 })
-    // 穴の向こうは、低く唸っている
-    tone({ type: 'sawtooth', from: 41, to: 47, attack: 0.5, seconds: 2.4, gain: 0.5, delay: fall, pan, lowpass: 300 })
-    openEye(graph, 1, eye, pan, 87)
-    tone({ from: 104, to: 36, attack: 0.002, seconds: 0.8, gain: 1.1, delay: eye })
-    for (const from of [587, 622, 880]) tone({ type: 'sawtooth', from, to: from * 1.05, attack: 0.008, seconds: 0.95, gain: 0.11, delay: eye, lowpass: 2400 })
+    // 隙間が、軋みながら開く。奥は、低く唸っている
+    creakDoor(graph, { gain: 0.5, pitch: 190, delay: part, pan }, 0.7)
+    tone({ type: 'sawtooth', from: 41, to: 47, attack: 0.5, seconds: 2.4, gain: 0.5, delay: part, pan, lowpass: 300 })
+    gripEdge(graph, { gain: 1, delay: grip, pan })
+    tone({ from: 104, to: 36, attack: 0.002, seconds: 0.8, gain: 1.1, delay: grip })
+    for (const from of [587, 622, 880]) tone({ type: 'sawtooth', from, to: from * 1.05, attack: 0.008, seconds: 0.95, gain: 0.11, delay: grip, lowpass: 2400 })
   } else if (haunt === 'needleCeiling') {
     const { patter, pierce, stab } = TIMELINE.needleCeiling
     for (let i = 0; i < 62; i++) {
@@ -2020,6 +1848,16 @@ function playDoorKnocker(graph: Graph): void {
   burst({ filter: 'bandpass', from: 500, to: 1900, q: 0.7, attack: 0.05, seconds: blackout - open + 0.3, gain: 0.8, delay: open })
   tone({ type: 'sawtooth', from: 72, to: 131, attack: 0.1, seconds: blackout - open + 0.1, gain: 0.35, delay: open, lowpass: 1500 })
   tone({ from: 84, to: 26, seconds: 1, gain: 1, delay: blackout - 0.05 })
+}
+
+/** 指先が1本ずつ縁へ掛かり、掌が寄る、乾いた音。 */
+function gripEdge({ tone, burst }: Graph, { gain, delay = 0, pan = 0 }: { gain: number; delay?: number; pan?: number }): void {
+  for (let i = 0; i < 4; i++) {
+    const at = delay + i * 0.045 + random01(i * 5 + 3) * 0.02
+    burst({ filter: 'bandpass', from: 3100 + random01(i) * 1500, q: 5, attack: 0.001, seconds: 0.035, gain: gain * 0.5, delay: at, pan })
+    tone({ from: 320 + random01(i * 3) * 140, to: 150, attack: 0.001, seconds: 0.045, gain: gain * 0.4, delay: at, pan })
+  }
+  burst({ filter: 'bandpass', from: 1500, to: 700, q: 2.4, attack: 0.05, seconds: 0.3, gain: gain * 0.22, delay: delay + 0.22, pan })
 }
 
 /** 湿ったまぶたが開く音。 */
@@ -2688,6 +2526,119 @@ function playBlueScreen({ tone, burst }: Graph): void {
   burst({ filter: 'bandpass', from: 1500, to: 340, q: 0.8, attack: 0.002, seconds: 0.4, gain: gain * 0.7, delay: turn })
 }
 
+/** 帰り道で捕まった瞬間に、目の前で弾ける音。at は、顔が届く時刻。pitch は、軋む和音の高さ */
+function sting({ tone, burst }: Graph, at: number, seconds: number, pitch: number, gain = 1): void {
+  burst({ filter: 'lowpass', from: 5200, to: 420, attack: 0.001, seconds: 0.5, gain: 1.25 * gain, delay: at })
+  tone({ from: 150, to: 26, attack: 0.001, seconds: 0.9, gain: 1.5 * gain, delay: at })
+  for (const [i, ratio] of [1, 1.059, 1.498, 2.12].entries()) tone({ type: 'sawtooth', from: pitch * ratio * 0.82, to: pitch * ratio * 1.25, attack: 0.02, hold: seconds * 0.8, seconds, gain: 0.3 * gain, delay: at, pan: [-0.6, 0.6, -0.3, 0.3][i], lowpass: 4200 })
+  burst({ filter: 'bandpass', from: 1900, to: 4300, q: 1.4, attack: 0.03, hold: seconds * 0.8, seconds, gain: 0.6 * gain, delay: at })
+}
+
+/** すべてが途切れた後の、耳鳴り */
+function ringOut({ tone }: Graph, at: number): void {
+  tone({ from: 3150, to: 3120, attack: 0.05, seconds: 1.6, gain: 0.05, delay: at })
+}
+
+function playRoadBeast(graph: Graph): void {
+  const { mouth, blackout } = TIMELINE.roadBeast
+  growl(graph, { gain: 1, pitch: 92 }, mouth)
+  sting(graph, mouth - 0.16, blackout - mouth + 0.16, 340)
+  howl(graph, { gain: 1, pitch: 210, delay: mouth - 0.1 }, blackout - mouth + 0.1)
+  for (let i = 0; i < 4; i++) crunch(graph, { gain: 0.9, pitch: 84 + i * 9, delay: blackout - 0.06 + i * 0.16 })
+  ringOut(graph, blackout + 0.7)
+}
+
+function playRoadGiant(graph: Graph): void {
+  const { tone, burst } = graph
+  const { land } = TIMELINE.roadGiant
+  // 空気が押し退けられて、落ちてくる
+  burst({ filter: 'lowpass', from: 160, to: 1500, attack: land - 0.1, hold: land - 0.02, seconds: land + 0.06, gain: 1.5 })
+  burst({ filter: 'bandpass', from: 380, to: 2600, q: 0.8, attack: land - 0.1, hold: land - 0.02, seconds: land + 0.06, gain: 0.8 })
+  for (const from of [55, 58.4, 82]) tone({ type: 'sawtooth', from, to: from * 3.2, attack: land - 0.1, hold: land - 0.02, seconds: land + 0.05, gain: 0.34, lowpass: 1400 })
+  tone({ from: 104, to: 17, attack: 0.001, seconds: 1.9, gain: 1.8, delay: land })
+  burst({ filter: 'lowpass', from: 2600, to: 90, attack: 0.001, seconds: 1.6, gain: 1.7, delay: land })
+  for (let i = 0; i < 12; i++) burst({ filter: 'bandpass', from: 500 + random01(i) * 1700, q: 3, attack: 0.001, seconds: 0.12, gain: 0.4, delay: land + 0.1 + i * 0.07, pan: random01(i * 3) * 1.6 - 0.8 })
+  ringOut(graph, land + 0.9)
+}
+
+function playRoadBear(graph: Graph): void {
+  const { tone, burst } = graph
+  const { fall, claw, blackout } = TIMELINE.roadBear
+  // 自販機が倒れ、ガラスと缶が散る
+  tone({ from: 120, to: 30, attack: 0.001, seconds: 0.8, gain: 1.4, delay: fall - 0.02 })
+  burst({ filter: 'lowpass', from: 4200, to: 300, attack: 0.001, seconds: 0.7, gain: 1.2, delay: fall - 0.02 })
+  for (let i = 0; i < 16; i++) tone({ type: 'triangle', from: 1400 + random01(i) * 2800, to: 900 + random01(i) * 900, attack: 0.001, seconds: 0.09, gain: 0.16, delay: fall + i * 0.035, pan: random01(i * 7) * 1.6 - 0.8 })
+  growl(graph, { gain: 1.5, pitch: 70, delay: 0.08 }, blackout - 0.1)
+  sting(graph, claw - 0.28, blackout - claw + 0.26, 262)
+  rakeClaws(graph, { gain: 1.3, pitch: 2600, delay: claw }, 0.24)
+  tone({ from: 90, to: 24, attack: 0.001, seconds: 1, gain: 1.4, delay: blackout - 0.02 })
+  resinBreath(graph, { gain: 0.8, pitch: 360, delay: blackout + 0.5 }, 1)
+}
+
+function playRoadNeedle(graph: Graph): void {
+  const { tone, burst } = graph
+  const { stop, drive, blackout } = TIMELINE.roadNeedle
+  burst({ filter: 'bandpass', from: 900, to: 6200, q: 2, attack: stop - 0.02, seconds: stop + 0.05, gain: 1.2 })
+  tone({ type: 'sawtooth', from: 620, to: 3100, attack: stop - 0.02, seconds: stop + 0.03, gain: 0.4, lowpass: 6000 })
+  // 目の前で止まり、細く震え続ける
+  sting(graph, stop, drive - stop, 520, 0.8)
+  for (let at = stop; at < drive; at += 0.055) tone({ from: 4100 + random01(at * 9) * 260, attack: 0.001, seconds: 0.05, gain: 0.14, delay: at })
+  for (let at = stop + 0.1; at < drive; at += 0.26) heartbeat(graph, 0.9, at)
+  burst({ filter: 'bandpass', from: 2400, to: 320, q: 1.3, attack: 0.001, seconds: 0.2, gain: 1.4, delay: drive })
+  tone({ from: 210, to: 38, attack: 0.001, seconds: 0.5, gain: 1.3, delay: drive + 0.02 })
+  ringOut(graph, blackout + 0.15)
+}
+
+function playRoadTrain(graph: Graph): void {
+  const { tone, burst } = graph
+  const { hit } = TIMELINE.roadTrain
+  // 警笛と、車輪の軋み
+  for (const from of [311, 370, 466]) tone({ type: 'sawtooth', from, to: from * 1.04, attack: 0.02, hold: hit - 0.04, seconds: hit + 0.02, gain: 0.44, lowpass: 2600 })
+  burst({ filter: 'lowpass', from: 420, to: 2600, attack: hit - 0.06, hold: hit - 0.02, seconds: hit + 0.04, gain: 1.6 })
+  burst({ filter: 'bandpass', from: 3400, to: 5200, q: 7, attack: 0.25, hold: hit - 0.03, seconds: hit + 0.02, gain: 0.9 })
+  for (let i = 0; i < 9; i++) burst({ filter: 'bandpass', from: 320, to: 170, q: 1.2, attack: 0.001, seconds: 0.09, gain: 0.4 + i * 0.1, delay: i * 0.13 })
+  tone({ from: 140, to: 20, attack: 0.001, seconds: 1.4, gain: 1.8, delay: hit })
+  burst({ filter: 'lowpass', from: 5200, to: 160, attack: 0.001, seconds: 1, gain: 1.7, delay: hit })
+  ringOut(graph, hit + 0.8)
+}
+
+function playRoadRift(graph: Graph): void {
+  const { tone, burst } = graph
+  const { grab, blackout } = TIMELINE.roadRift
+  burst({ filter: 'bandpass', from: 500, to: 2600, q: 1, attack: grab - 0.03, seconds: grab + 0.1, gain: 1.1 })
+  for (let i = 0; i < 5; i++) wetStep(graph, 1, i * 3, grab - 0.05 + i * 0.04, (i - 2) * 0.35)
+  sting(graph, grab, blackout - grab, 300)
+  // 裂け目が、風ごと吸い込む
+  burst({ filter: 'bandpass', from: 240, to: 1900, q: 0.7, attack: blackout - grab - 0.05, hold: blackout - grab, seconds: blackout - grab + 0.1, gain: 1.4, delay: grab })
+  for (let i = 0; i < 6; i++) boneClick(graph, { gain: 0.8, pitch: 360 + random01(i) * 300, delay: blackout - 0.35 + i * 0.07, pan: random01(i * 5) - 0.5 })
+  tone({ from: 88, to: 22, attack: 0.002, seconds: 1.2, gain: 1.4, delay: blackout })
+  mutter(graph, { gain: 0.3, delay: blackout + 0.3, count: 7, pan: -0.4, seed: 87, pitch: 118 })
+}
+
+function playRoadPost(graph: Graph): void {
+  const { tone } = graph
+  const { grab, blackout } = TIMELINE.roadPost
+  for (let i = 0; i < 3; i++) clackSlot(graph, { gain: 1, pitch: 760 - i * 90, delay: i * 0.05 })
+  wetStep(graph, 1.1, 33, grab - 0.03)
+  sting(graph, grab, blackout - grab, 380)
+  strainResin(graph, { gain: 0.8, pitch: 210, delay: grab + 0.3 })
+  clackSlot(graph, { gain: 1.4, pitch: 420, delay: blackout })
+  tone({ from: 120, to: 30, attack: 0.001, seconds: 0.9, gain: 1.4, delay: blackout })
+  for (let i = 0; i < 4; i++) dripOnFloor(graph, 0.5, i * 5, blackout + 0.4 + i * 0.34)
+}
+
+function playRoadMirror(graph: Graph): void {
+  const { tone } = graph
+  const { turn, close, blackout } = TIMELINE.roadMirror
+  // 振り返るまでの、短い無音
+  breatheBehind(graph, 0.9)
+  sting(graph, turn + 0.02, blackout - turn - 0.04, 430)
+  for (const [i, from] of [620, 655, 988].entries()) tone({ type: 'sawtooth', from, to: from * 1.5, attack: 0.1, hold: blackout - turn - 0.2, seconds: blackout - turn - 0.1, gain: 0.26, delay: turn + 0.14, pan: i - 1, lowpass: 5200 })
+  for (let i = 0; i < 4; i++) boneClick(graph, { gain: 0.7, pitch: 300 + i * 60, delay: close - 0.2 + i * 0.05 })
+  tone({ from: 92, to: 26, attack: 0.001, seconds: 1, gain: 1.4, delay: blackout })
+  breatheBehind(graph, 0.5, blackout + 0.6)
+}
+
 /** 結末ごとの効果音。 */
 const ENDING_SOUNDS: Readonly<Record<Ending, (graph: Graph) => void>> = {
   windowIntruder: playWindowIntruder,
@@ -2715,6 +2666,14 @@ const ENDING_SOUNDS: Readonly<Record<Ending, (graph: Graph) => void>> = {
   capybaraFlood: playCapybaraFlood,
   drowned: playDrowned,
   airRaid: playAirRaid,
+  roadBeast: playRoadBeast,
+  roadGiant: playRoadGiant,
+  roadBear: playRoadBear,
+  roadNeedle: playRoadNeedle,
+  roadTrain: playRoadTrain,
+  roadRift: playRoadRift,
+  roadPost: playRoadPost,
+  roadMirror: playRoadMirror,
   erosion: playErosionEnd,
   mistakes: playMistakesEnd,
 }
@@ -2833,9 +2792,8 @@ export function createSoundManager(): SoundManager {
     if (airing && cling >= bell && clingBefore < bell && clingBefore >= 0) ringBell(g, { gain: 0.5, bus: 'tv' })
     clingBefore = cling
     const [frequency, level] = FIELD_AMBIENCE[frame.news.scene]
-    const { riverDelay, riverSeconds, crowdFreeze } = ANOMALY_TIMING
+    const { crowdFreeze } = ANOMALY_TIMING
     let presence = onAir ? level : 0
-    if (effects.video === 'redRiver') presence *= 1 + 3 * smooth(riverDelay, riverDelay + riverSeconds, effectSeconds)
     if (effects.video === 'frozenCrowd' && effectSeconds >= crowdFreeze) presence = 0
     if (effects.video === 'midnightSun') presence *= 0.4
     glide(g, g.fieldTone.frequency, frequency, 0.05)
@@ -3118,9 +3076,9 @@ export function createSoundManager(): SoundManager {
     }
     const cracked = haunts.find(({ outcome }) => outcome.haunt === 'airCrack')
     if (cracked) {
-      // 初めの一度は playHaunt が鳴らす。その後は、haunting.ts の穴の奥で目が開くたびに鳴る
+      // 初めの一度は playHaunt が鳴らす。その後は、haunting.ts の指が縁を掴み直すたびに鳴る
       const { index } = crackPeek(cracked.age)
-      if (lastPeek >= 0 && index > lastPeek) openEye(g, SOUND.airCrack, 0.1, -0.45, index)
+      if (lastPeek >= 0 && index > lastPeek) gripEdge(g, { gain: SOUND.airCrack, pan: -0.45 })
       lastPeek = index
     }
     const pierced = haunts.find(({ outcome }) => outcome.haunt === 'needleCeiling')
@@ -3329,7 +3287,45 @@ export function createSoundManager(): SoundManager {
         // 渦の壁の風。低いうなりと、砂の擦れる音
         graph.burst({ filter: 'lowpass', from: 260, to: 480, attack: 0.5, seconds: 1.7, gain: 0.62 * level, pan })
         graph.burst({ filter: 'bandpass', from: 1700 + seed * 8, to: 900, q: 0.8, attack: 0.4, seconds: 1.4, gain: 0.12 * level, pan: -pan * 0.5 })
-      } else if (kind === 'rail') {
+      } else if (kind === 'paws') {
+        // 2本ずつ、爪の先が舗装を掻いて着く。自分の足音に重なる
+        for (const delay of [0.05, 0.13]) {
+          graph.tone({ from: 120 + seed * 0.3, to: 52, attack: 0.002, seconds: 0.11, gain: 0.34 * level, delay, pan })
+          graph.burst({ filter: 'bandpass', from: 2300 + seed * 8, to: 1500, q: 4, attack: 0.001, seconds: 0.04, gain: 0.26 * level, delay: delay + 0.012, pan })
+        }
+      } else if (kind === 'pant') {
+        sniff(graph, { gain: 0.5 * level, pitch: 380, pan })
+        resinBreath(graph, { gain: 0.42 * level, pitch: 300, delay: 0.5, pan }, 0.8)
+        growl(graph, { gain: 0.2 * level, pitch: 58, delay: 0.55, pan }, 0.7)
+      } else if (kind === 'quake') {
+        graph.tone({ from: 62, to: 22, attack: 0.004, seconds: 1.1, gain: 1.15 * level, pan: pan * 0.4 })
+        graph.burst({ filter: 'lowpass', from: 420, to: 70, attack: 0.004, seconds: 0.9, gain: 0.95 * level, pan: pan * 0.4 })
+        // 窓と看板が、遅れて鳴る
+        for (let i = 0; i < 7; i++) graph.burst({ filter: 'bandpass', from: 1500 + random01(seed + i) * 2400, q: 9, attack: 0.001, seconds: 0.06, gain: 0.2 * level, delay: 0.1 + i * 0.045, pan: random01(seed + i * 3) * 1.6 - 0.8 })
+      } else if (kind === 'rattle') {
+        for (let i = 0; i < 6; i++) {
+          graph.burst({ filter: 'bandpass', from: 700 + random01(seed + i) * 900, q: 5, attack: 0.001, seconds: 0.07, gain: 0.5 * level, delay: i * 0.065, pan })
+          graph.tone({ type: 'square', from: 190 + random01(seed + i) * 90, to: 130, attack: 0.001, seconds: 0.06, gain: 0.1 * level, delay: i * 0.065, pan, lowpass: 900 })
+        }
+      } else if (kind === 'snort') {
+        sniff(graph, { gain: 0.75 * level, pitch: 300, delay: 0.5, pan })
+        growl(graph, { gain: 0.26 * level, pitch: 64, delay: 0.72, pan }, 0.5)
+      } else if (kind === 'whistle') {
+        // 空の高い所から、細い物が落ちてくる。届く前に途切れる
+        graph.tone({ from: 3300, to: 1250, attack: 0.25, hold: 0.9, seconds: 1.15, gain: 0.13 * level })
+        graph.burst({ filter: 'bandpass', from: 4200, to: 1500, q: 8, attack: 0.3, hold: 0.9, seconds: 1.15, gain: 0.5 * level })
+      } else if (kind === 'stuck') {
+        graph.burst({ filter: 'bandpass', from: 5200, to: 1800, q: 1.5, attack: 0.001, seconds: 0.16, gain: 1.1 * level, pan })
+        graph.tone({ from: 190, to: 42, attack: 0.001, seconds: 0.3, gain: 0.9 * level, pan })
+        for (let i = 0; i < 6; i++) tinkNeedle(graph, { gain: 0.5 * level * 0.72 ** i, pitch: 2900, delay: 0.03 + i * 0.07, pan })
+      } else if (kind === 'rap') {
+        // 鉄の箱の、内側から
+        for (const delay of [0, 0.19, 0.36]) {
+          graph.tone({ from: 168, to: 96, attack: 0.001, seconds: 0.14, gain: 0.5 * level, delay, pan })
+          graph.burst({ filter: 'bandpass', from: 620, to: 420, q: 6, attack: 0.001, seconds: 0.09, gain: 0.6 * level, delay, pan })
+        }
+      } else if (kind === 'whisper') mutter(graph, { gain: 0.34 * level, delay: 0, count: 5, pan, seed, pitch: 128 })
+      else if (kind === 'rail') {
         // 遠くの車輪が、レールを伝って鳴る。高い唸りと、細かい打音
         graph.tone({ type: 'triangle', from: 1240 + seed * 0.5, to: 1310, attack: 0.12, seconds: 0.6, gain: 0.05 * level, pan })
         graph.burst({ filter: 'bandpass', from: 2600, to: 3100, q: 9, attack: 0.1, seconds: 0.55, gain: 0.2 * level, pan })

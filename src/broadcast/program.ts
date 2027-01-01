@@ -48,7 +48,7 @@ import { COMMENTARIES } from './commentary.ts'
 import type { FieldScene } from './fieldKit.ts'
 import { createFieldScene } from './fieldScenes.ts'
 import { createInsertFootage, type InsertFootage } from './insertScenes.ts'
-import { CAMERA_INDEXES, type CameraIndex, type Cut, disposeSceneResources, nextFrame, projectBox, smooth, SurfaceLibrary } from './kit.ts'
+import { CAMERA_INDEXES, type CameraIndex, type Cut, disposeSceneResources, nextFrame, projectBox, SurfaceLibrary } from './kit.ts'
 import { type AnchorModel, type AnchorPose, createAnchorModel } from './models/people.ts'
 import type { ZombieFactory } from './models/zombie.ts'
 import type { InsertId, NewsContent, SceneId } from './newsFeed.ts'
@@ -183,14 +183,6 @@ function createWipeCover(isShown: (camera: Camera | null) => boolean): Mesh {
   return cover
 }
 
-/** ANM-04 の赤い横ノイズの強さ。手形が付いた瞬間に跳ね上がり、弱く残る。 */
-function handprintNoise(seconds: number): number {
-  return ANOMALY_TIMING.handprintAt.reduce(
-    (sum, at) => (seconds < at ? sum : Math.max(sum, 0.14 + 0.86 * (1 - smooth(at + 0.2, at + 1.3, seconds)))),
-    0,
-  )
-}
-
 /**
  * 番組の送出系統。中継現場とスタジオを別々の RenderTarget へ撮影し、
  * 現像（滲み・トーン）→ UI 合成 → 画質フィルターの順に通して1枚の映像にする。
@@ -245,7 +237,7 @@ export function createBroadcastProgram(
   const library = new SurfaceLibrary()
   const handprint = createHandprint()
   let sets: Sets | null = null
-  /** ワイプの裏を覆って撮るカメラ。横ずれで裏の映像が見える異変の間は、覆わない */
+  /** ワイプの裏を覆って撮るカメラ。ワイプのない映像では、覆わない */
   let covered: Camera | null = null
   const createCover = (): Mesh => createWipeCover((camera) => camera === covered)
 
@@ -300,16 +292,10 @@ export function createBroadcastProgram(
   const at = uv()
   const local = at.mul(vec2(TV_CANVAS_SIZE.width, TV_CANVAS_SIZE.height)).sub(vec2(wipe.x, wipe.y)).div(vec2(wipe.w, wipe.h))
   const inside = local.x.greaterThan(0).and(local.x.lessThan(1)).and(local.y.greaterThan(0)).and(local.y.lessThan(1))
-  // 中継映像だけを、横帯ごとに赤くずらす
-  const tearing = uniform(0)
-  const tearSeed = uniform(0)
-  const band = fract(sin(at.y.mul(150).floor().mul(12.9898).add(tearSeed)).mul(43758.5453))
-  const tear = smoothstep(0.8, 1, band).mul(tearing)
-  const relay = texture(fieldGraded.texture, vec2(at.x.add(tear.mul(FILTER.tearShift)).min(1), at.y)).rgb
-  const bloodied = relay.mul(vec3(1, float(1).sub(tear.mul(0.7)), float(1).sub(tear.mul(0.7)))).add(vec3(FILTER.tearRed, 0.01, 0.015).mul(tear).mul(luminance(relay).mul(1.4).add(0.3)))
+  const relay = texture(fieldGraded.texture, at).rgb
   // スタジオを全画面で映す間は、ワイプを出さない
   const wipeShown = uniform(1)
-  const picture = inside.and(wipeShown.greaterThan(0.5)).select(texture(studioGraded.texture, local.clamp(0, 1)).rgb, bloodied)
+  const picture = inside.and(wipeShown.greaterThan(0.5)).select(texture(studioGraded.texture, local.clamp(0, 1)).rgb, relay)
   const overlay = texture(uiTexture)
   const composeMaterial = new NodeMaterial()
   composeMaterial.fragmentNode = vec4(mix(picture, overlay.rgb, overlay.a), 1)
@@ -368,7 +354,6 @@ export function createBroadcastProgram(
   const cueInsert = (news: NewsContent, order: number, time: number, cut: Cut): InsertFootage => {
     const { footage } = onSet()
     footage.update(insertOf(news, order), Math.floor(order / news.inserts.length), time, cut)
-    tearing.value = 0
     return footage
   }
 
@@ -376,8 +361,6 @@ export function createBroadcastProgram(
   const cueField = (field: FieldScene, frame: NewsFrame, time: number, cut: Cut, pose: AnchorPose): FieldScene => {
     const { reporter, crewLights } = onSet()
     field.update({ time, cut, effectSeconds: frame.effectSeconds, effect: frame.effects.video ?? null, broadcastSeconds: frame.broadcastSeconds })
-    tearing.value = frame.effects.video === 'handprints' ? handprintNoise(frame.effectSeconds) : 0
-    tearSeed.value = Math.floor(time * 13) % 89
     const crewLight = crewLights.get(frame.news.scene)
     if (!crewLight) throw new Error(`準備されていない中継シーン: ${frame.news.scene}`)
     const present = frame.lookalike && frame.news.caption.kind === 'live'
@@ -420,7 +403,6 @@ export function createBroadcastProgram(
   const cueStudio = (frame: BroadcastFrame, time: number, shot: Exclude<StudioShot, 'wipe'>): Shot => {
     fixBloom()
     poseStudio(frame, time)
-    tearing.value = 0
     wipeShown.value = 0
     const { studio } = onSet()
     return { scene: studio.scene, camera: studio.cameras[shot], exposure: STUDIO_EXPOSURE, saturation: 1, bottom: shot === 'full' ? REGIONS.headline.y : TV_CANVAS_SIZE.height }
@@ -431,7 +413,6 @@ export function createBroadcastProgram(
     fixBloom()
     const set = onSet().commentary
     set.update({ time, slotSeconds, effectSeconds, effect: effects.anchor ?? null, chartEffect: effects.chart ?? null, chart: commentary.chart, viewer })
-    tearing.value = 0
     wipeShown.value = 0
     return { scene: set.scene, camera: set.camera, exposure: STUDIO_EXPOSURE, saturation: 1, bottom: TV_CANVAS_SIZE.height }
   }
@@ -447,7 +428,7 @@ export function createBroadcastProgram(
     const pose = posed ?? poseStudio(frame, time)
     const { scene, view, exposure, saturation } = cut.insert === null ? cueField(field, frame, time, cut, pose) : cueInsert(frame.news, cut.insert, time, cut)
     view.setFilling(!frame.presented)
-    covered = !frame.presented || tearing.value > 0 ? null : view.camera
+    covered = !frame.presented ? null : view.camera
     return { scene, camera: view.camera, exposure, saturation, bottom: frame.presented ? REGIONS.headline.y : TV_CANVAS_SIZE.height }
   }
 

@@ -5,7 +5,7 @@ import type { SoakedKit } from '../broadcast/models/soakedFigures.ts'
 import type { TownMood } from './townMood.ts'
 
 /** 跡が立てる音の種類 */
-export type TraceSound = 'wetStep' | 'chew' | 'step' | 'breath' | 'roll' | 'creak' | 'drip' | 'swing' | 'stone' | 'flutter' | 'gust' | 'rail' | 'pass' | 'rumble'
+export type TraceSound = 'wetStep' | 'chew' | 'step' | 'breath' | 'roll' | 'creak' | 'drip' | 'swing' | 'stone' | 'flutter' | 'gust' | 'rail' | 'pass' | 'rumble' | 'paws' | 'pant' | 'quake' | 'rattle' | 'snort' | 'whistle' | 'stuck' | 'rap' | 'whisper'
 
 /** 跡が立てる音。pan は左右（-1〜1）、level は大きさ（0〜1） */
 export interface TraceCue {
@@ -19,6 +19,8 @@ export interface TraceStop {
   x: number
   z: number
   yaw: number
+  /** 待っていたものに捕まった場面を写すなら、その秒数 */
+  struck?: number
 }
 
 /** 灯のともる窓1枚 */
@@ -53,6 +55,10 @@ export interface TraceHost {
   mood: TownMood
   /** 後ろから歩く人を写す、道端のテレビ（ANM-43） */
   monitor: Monitor
+  /** 枝道の自販機。普段は動かない（ANM-91） */
+  machine: Group
+  /** 歩く人を待つものと、跡が分け合う様子。歩き始めるたびに戻る */
+  unrest: Unrest
   /** 町全体が変わる跡で、準備のときに写しておく地点 */
   tour: readonly TraceStop[]
   /** ANM-67 の写真。番組の準備が済む前は、まだない */
@@ -61,11 +67,34 @@ export interface TraceHost {
   clear(house: 'lane' | 'beside', gone: boolean): void
 }
 
+/** 帰り道に1つだけある点の灯の、置き所と明るさ */
+export interface Lamp {
+  at: Vec3
+  intensity: number
+  tint?: number
+}
+
+/** 道に起きている、ひとときの乱れ */
+export interface Unrest {
+  /** 地面の揺れ（0〜1） */
+  shake: number
+  /** 街灯が弱まった度合い（0〜1） */
+  dark: number
+  /** 線路が鳴り始めてからの秒数と、電車が来る時刻。鳴っていなければ null（ANM-47） */
+  rail: { since: number; comes: number } | null
+  /** 点の灯を借りるなら、その置き所。跡よりも先に使う */
+  lamp: Lamp | null
+}
+
+export const STILL: Readonly<Unrest> = { shake: 0, dark: 0, rail: null, lamp: null }
+
 /** 1枚分の、歩いている人から見た様子 */
 export interface TraceView {
   x: number
   z: number
   yaw: number
+  /** 見上げる向きが正 */
+  pitch: number
   /** 歩いた長さ（m） */
   distance: number
   delta: number
@@ -90,7 +119,7 @@ export interface Trace {
   show(stage: number): void
   update?(view: TraceView, stage: number): void
   /** 帰り道に1つだけある点の灯を借りるなら、その位置と明るさ */
-  bulb?(x: number, stage: number): { at: Vec3; intensity: number; tint?: number } | null
+  bulb?(x: number, stage: number): Lamp | null
   /** そこには、人や物が立っているか */
   blocks?(x: number, z: number, stage: number): boolean
 }

@@ -589,8 +589,8 @@ export function createOutsideStage(library: SurfaceLibrary, environment: () => T
     },
     balloonPeek() {
       const { object, setCorrupted, setFlame } = createHotAirBalloon(library, { tones: ['#d23a2c', '#e8b23a', '#d23a2c', '#f0e6d2'], band: null, smile: true, basket: 0x7a5a34 }, 2)
-      const size = 0.44
-      object.scale.setScalar(size)
+      // 口に並ぶ歯まで、窓の右半分に収まる大きさ
+      object.scale.setScalar(0.17)
       const peek = new Group()
       peek.add(object)
       markDynamic(peek)
@@ -602,8 +602,8 @@ export function createOutsideStage(library: SurfaceLibrary, environment: () => T
           const risen = age < TIMELINE.yard.show - 0.8 ? 0 : smooth(0, 1.7, t) * (1 - smooth(6.5, 10, t))
           peek.visible = risen > 0
           if (!peek.visible) return
-          // 袋の中心（約11m）が、目の高さより少し上に来る
-          peek.position.set(1.1 + 0.25 * Math.sin(t * 0.7), -12 + risen * 7.7, -14.3 + 0.7 * smooth(1.5, 4, t))
+          // 顔が、目の高さに来る
+          peek.position.set(1.12 + 0.05 * Math.sin(t * 0.7), -2.3 + risen * 4.7, -9.2 + 0.5 * smooth(1.5, 4, t))
           peek.rotation.set(0.05, -0.08 + 0.05 * Math.sin(t * 0.5), 0.05 * Math.sin(t * 0.9))
           setFlame(0.55 + 0.45 * Math.max(0, Math.sin(t * 1.9)))
         },

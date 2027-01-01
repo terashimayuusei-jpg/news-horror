@@ -101,6 +101,9 @@ export interface StarViews {
   monitor: MeshBasicNodeMaterial
 }
 
+/** 望遠鏡の映像の中で、目の開く位置（画面の左下を原点にした割合）と、目頭から目尻までの半分（画面の高さを 1 とした長さ） */
+export const MONITOR_EYE = { at: [0.76, 0.32], half: 0.19 } as const
+
 /** 空と、望遠鏡の映像。どちらにも、同じ目が開く。skyEyeAt は、空の板の上での目の中心（X, Y）と、目頭から目尻までの半分（m）。 */
 export function createStarViews(eye: SkyEye, skyEyeAt: Vec3): StarViews {
   const plain = (node: Node<'vec3'>): MeshBasicNodeMaterial => {
@@ -116,7 +119,7 @@ export function createStarViews(eye: SkyEye, skyEyeAt: Vec3): StarViews {
   const readout = texture(createPicture(w, h, 47, (ctx) => paintReadout(ctx, w, h))).rgb
   const at = uv()
   const framed = smoothstep(0.0745, 0.0755, at.y).mul(smoothstep(0.9155, 0.9145, at.y))
-  const field = eye.over(at.sub(vec2(0.5, 0.49)).mul(vec2(w / h, 1)).div(0.66), stars.mul(1.15))
+  const field = eye.over(at.sub(vec2(...MONITOR_EYE.at)).mul(vec2(w / h, 1)).div(MONITOR_EYE.half), stars.mul(1.15))
   // 周辺がわずかに暗い、望遠鏡の視野
   const vignette = at.sub(0.5).length().mul(1.05).pow(2.4).oneMinus()
   return { sky, monitor: plain(mix(readout, field.mul(vignette), framed).mul(vec3(1.05, 1.05, 1.1))) }

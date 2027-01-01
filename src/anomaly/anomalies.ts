@@ -84,7 +84,7 @@ export interface WorldOutcome {
  * stormRoom: 部屋が暴風で揺れ、紙が舞い、突風が間を空けて繰り返す
  * postcards: 玄関の郵便受けから、この部屋宛てのはがきが差し込まれ、床に積もり続ける
  * wallShadows: 電気スタンドが瞬くたびに、そこにいない人の影が、壁に1人ずつ増える
- * airCrack: テレビの左手前の空中にひびが走り、欠けた穴の奥で目が開く。その後も、間を置いて覗く / needleCeiling: 天井から針の先が突き出し、増え続けて、1本ずつ落ちる
+ * airCrack: テレビの左手前の空中にひびが走り、裂けた隙間の奥から指が掛かる。その後も、間を置いて掴み直す / needleCeiling: 天井から針の先が突き出し、増え続けて、1本ずつ落ちる
  * windowRain: 自室の窓にだけ、雨が降り続ける / loudspeaker: 屋外のスピーカーが、この部屋の住所を読み上げる
  * mirrorGuest: 玄関の姿見の中にだけ、人が立っている / condolence: 供花を抱えた喪服の人が、玄関に立つ
  */
@@ -169,6 +169,19 @@ export type FatalEnding =
 
 /** 専用の見せ場を fatalScenes.ts が描く結末 */
 export type StagedEnding = 'wallEyes' | 'signWorker' | 'lastTrain' | 'ceilingShade' | 'roomFire' | 'sealedFace' | 'drainHair' | 'mannequins' | 'flatline' | 'skyEye' | 'resuscitation' | 'cupboard' | 'darkEyes' | 'bearBurst' | 'abduction' | 'spiritedAway' | 'capybaraFlood' | 'drowned' | 'airRaid'
+
+/**
+ * 帰り道で来る死。放送の夜ではなく、見逃した後の帰り道で、ジャンプスケアとともに来る（scene/wayAmbush.ts）。
+ * roadBeast: 後ろをついて来る4本足の音へ振り向くと、目の前に口がある（ANM-38）
+ * roadGiant: 揺れが来ても道の真ん中にいると、足の裏が落ちてくる（ANM-45）
+ * roadBear: 揺れる自販機の前を通ると、倒して飛び出してくる（ANM-91）
+ * roadNeedle: 風を切る音に空を見上げると、針が目へ落ちてくる（ANM-88）
+ * roadTrain: 鳴り出した線路の上に残っていると、電車が来る（ANM-47）
+ * roadRift: 空中の裂け目の前へ寄ると、中から腕に引き込まれる（ANM-87）
+ * roadPost: 黒い水の溢れるポストへ寄ると、口から腕が出る（ANM-33）
+ * roadMirror: カーブミラーの人を見つめ続けると、真後ろに来ている（ANM-35）
+ */
+export type RoadEnding = 'roadBeast' | 'roadGiant' | 'roadBear' | 'roadNeedle' | 'roadTrain' | 'roadRift' | 'roadPost' | 'roadMirror'
 
 export interface FatalOutcome {
   kind: 'player_fatal'
@@ -271,7 +284,7 @@ export const ANOMALIES: readonly Anomaly[] = [
   {
     id: 'ANM-04',
     name: 'レンズに張り付く手形',
-    difficulty: 'easy',
+    difficulty: 'medium',
     target: 'video',
     effect: 'handprints',
     fits: at('aquarium'),
@@ -297,7 +310,7 @@ export const ANOMALIES: readonly Anomaly[] = [
   {
     id: 'ANM-06',
     name: '逆流する赤い川',
-    difficulty: 'medium',
+    difficulty: 'hard',
     target: 'video',
     effect: 'redRiver',
     fits: at('oldBridge'),
@@ -777,7 +790,7 @@ export const ANOMALIES: readonly Anomaly[] = [
   {
     id: 'ANM-38',
     name: '破られた獣舎の柵',
-    difficulty: 'easy',
+    difficulty: 'hard',
     target: 'video',
     effect: 'brokenCage',
     prop: true,
@@ -825,7 +838,7 @@ export const ANOMALIES: readonly Anomaly[] = [
   {
     id: 'ANM-41',
     name: '火を噴く路面の裂け目',
-    difficulty: 'easy',
+    difficulty: 'medium',
     target: 'video',
     effect: 'burningCrack',
     prop: true,
@@ -887,7 +900,7 @@ export const ANOMALIES: readonly Anomaly[] = [
   {
     id: 'ANM-45',
     name: 'ビルの谷間を歩く巨人',
-    difficulty: 'easy',
+    difficulty: 'hard',
     target: 'video',
     effect: 'giant',
     prop: true,
@@ -935,7 +948,7 @@ export const ANOMALIES: readonly Anomaly[] = [
   {
     id: 'ANM-48',
     name: 'ホームの縁を掴む手',
-    difficulty: 'medium',
+    difficulty: 'hard',
     target: 'video',
     effect: 'edgeHands',
     prop: true,
@@ -1008,7 +1021,7 @@ export const ANOMALIES: readonly Anomaly[] = [
   {
     id: 'ANM-53',
     name: '歯を剥くアドバルーン',
-    difficulty: 'easy',
+    difficulty: 'hard',
     target: 'video',
     effect: 'grinningBalloon',
     prop: true,
@@ -1025,7 +1038,7 @@ export const ANOMALIES: readonly Anomaly[] = [
   {
     id: 'ANM-54',
     name: '顔になった月',
-    difficulty: 'easy',
+    difficulty: 'medium',
     target: 'video',
     effect: 'moonFace',
     prop: true,
@@ -1229,7 +1242,7 @@ export const ANOMALIES: readonly Anomaly[] = [
   {
     id: 'ANM-68',
     name: '白菜に混じる頭',
-    difficulty: 'medium',
+    difficulty: 'hard',
     target: 'video',
     prop: true,
     effect: 'cabbageHead',
@@ -1243,7 +1256,7 @@ export const ANOMALIES: readonly Anomaly[] = [
   {
     id: 'ANM-69',
     name: '本の隙間から覗く顔',
-    difficulty: 'medium',
+    difficulty: 'hard',
     target: 'video',
     prop: true,
     effect: 'shelfFace',
@@ -1271,7 +1284,7 @@ export const ANOMALIES: readonly Anomaly[] = [
   {
     id: 'ANM-71',
     name: '蛇口から垂れる髪',
-    difficulty: 'easy',
+    difficulty: 'hard',
     target: 'video',
     prop: true,
     effect: 'drainHair',
@@ -1285,7 +1298,7 @@ export const ANOMALIES: readonly Anomaly[] = [
   {
     id: 'ANM-72',
     name: '容器の内側から押す手',
-    difficulty: 'medium',
+    difficulty: 'hard',
     target: 'video',
     prop: true,
     effect: 'tankHands',
@@ -1299,7 +1312,7 @@ export const ANOMALIES: readonly Anomaly[] = [
   {
     id: 'ANM-73',
     name: '台を降りて来るマネキン',
-    difficulty: 'medium',
+    difficulty: 'hard',
     target: 'video',
     prop: true,
     effect: 'mannequin',
@@ -1313,7 +1326,7 @@ export const ANOMALIES: readonly Anomaly[] = [
   {
     id: 'ANM-74',
     name: '群れが空に作る顔',
-    difficulty: 'medium',
+    difficulty: 'hard',
     target: 'video',
     prop: true,
     effect: 'flockFace',
@@ -1330,7 +1343,7 @@ export const ANOMALIES: readonly Anomaly[] = [
   {
     id: 'ANM-75',
     name: '抽選器から出る目玉',
-    difficulty: 'easy',
+    difficulty: 'hard',
     target: 'video',
     prop: true,
     effect: 'lotteryEyes',
@@ -1344,7 +1357,7 @@ export const ANOMALIES: readonly Anomaly[] = [
   {
     id: 'ANM-76',
     name: '郵便受けから伸びる腕',
-    difficulty: 'easy',
+    difficulty: 'hard',
     target: 'video',
     prop: true,
     effect: 'slotArms',
@@ -1358,7 +1371,7 @@ export const ANOMALIES: readonly Anomaly[] = [
   {
     id: 'ANM-77',
     name: '値動きの線に混じる脈',
-    difficulty: 'medium',
+    difficulty: 'hard',
     target: 'video',
     prop: true,
     effect: 'pulseChart',
@@ -1372,7 +1385,7 @@ export const ANOMALIES: readonly Anomaly[] = [
   {
     id: 'ANM-78',
     name: '空に開く目',
-    difficulty: 'easy',
+    difficulty: 'hard',
     target: 'video',
     prop: true,
     effect: 'skyEye',
@@ -1386,7 +1399,7 @@ export const ANOMALIES: readonly Anomaly[] = [
   {
     id: 'ANM-79',
     name: '串に刺さった指',
-    difficulty: 'medium',
+    difficulty: 'hard',
     target: 'video',
     prop: true,
     effect: 'fingerSkewers',
@@ -1400,7 +1413,7 @@ export const ANOMALIES: readonly Anomaly[] = [
   {
     id: 'ANM-80',
     name: '曇った窓に書かれる字',
-    difficulty: 'medium',
+    difficulty: 'hard',
     target: 'video',
     prop: true,
     effect: 'fogWriting',
@@ -1414,7 +1427,7 @@ export const ANOMALIES: readonly Anomaly[] = [
   {
     id: 'ANM-81',
     name: '胸の中から掴む手',
-    difficulty: 'medium',
+    difficulty: 'hard',
     target: 'video',
     prop: true,
     effect: 'chestFilm',
@@ -1442,7 +1455,7 @@ export const ANOMALIES: readonly Anomaly[] = [
   {
     id: 'ANM-83',
     name: '洗濯槽で回る顔',
-    difficulty: 'easy',
+    difficulty: 'hard',
     target: 'video',
     prop: true,
     effect: 'drumFace',
@@ -1456,7 +1469,7 @@ export const ANOMALIES: readonly Anomaly[] = [
   {
     id: 'ANM-84',
     name: '戸棚に畳まれた人',
-    difficulty: 'easy',
+    difficulty: 'hard',
     target: 'video',
     prop: true,
     effect: 'foldedMan',
@@ -1470,7 +1483,7 @@ export const ANOMALIES: readonly Anomaly[] = [
   {
     id: 'ANM-85',
     name: '画面へ近づいてくる客',
-    difficulty: 'medium',
+    difficulty: 'hard',
     target: 'video',
     prop: true,
     effect: 'intercomFace',
@@ -1484,7 +1497,7 @@ export const ANOMALIES: readonly Anomaly[] = [
   {
     id: 'ANM-86',
     name: 'シーツに浮く人の形',
-    difficulty: 'medium',
+    difficulty: 'hard',
     target: 'video',
     prop: true,
     effect: 'sheetFigure',
@@ -1498,7 +1511,7 @@ export const ANOMALIES: readonly Anomaly[] = [
   {
     id: 'ANM-87',
     name: '空中へ走るひび',
-    difficulty: 'easy',
+    difficulty: 'hard',
     target: 'video',
     prop: true,
     effect: 'airCrack',
@@ -1512,7 +1525,7 @@ export const ANOMALIES: readonly Anomaly[] = [
   {
     id: 'ANM-88',
     name: '針の雨',
-    difficulty: 'easy',
+    difficulty: 'medium',
     target: 'video',
     prop: true,
     effect: 'needleRain',

@@ -88,6 +88,8 @@ export interface SlotArmPose {
   curl(finger: number): number
   /** 指の開き（倍率） */
   spread: number
+  /** 腕の長さ（倍率）。省くと1。手の大きさは変わらない */
+  stretch?: number
 }
 
 export interface SlotArm {
@@ -96,11 +98,28 @@ export interface SlotArm {
   setPose(pose: SlotArmPose): void
 }
 
-/** ANM-76: 郵便受けから伸びる腕。集合住宅の廊下と、放置した後の自室で同じ物を使う。複数作るときは、形と材質を使い回す。 */
-export function createSlotArms(count: number): SlotArm[] {
+/** ANM-76: 郵便受けから伸びる腕。集合住宅の廊下と、放置した後の自室で同じ物を使う。複数作るときは、形と材質を使い回す。adjust で、材質に手を加えられる。 */
+export function createSlotArms(count: number, adjust?: (skin: MeshStandardNodeMaterial) => void): SlotArm[] {
   const geometry = createArmGeometry()
   const material = new MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.6 })
+  adjust?.(material)
   return Array.from({ length: count }, () => createSlotArm(geometry, material))
+}
+
+/** ANM-48: 線路の下から、ホームの縁に掛かった両手の指先。動かない。縁は X=0 で、-X 側がホーム。原点は縁の上の、両手の間。 */
+export function createEdgeHands(): { object: Group } {
+  const object = markDynamic(new Group())
+  for (const [i, arm] of createSlotArms(2).entries()) {
+    const side = i === 0 ? 1 : -1
+    const path = [[0.2, -1.1], [0.16, -0.45], [0.09, -0.085], [0.035, -0.012]].map(([x, y]) => new Vector3(x, y, 0))
+    arm.setPose({ path, reach: 1, back: new Vector3(0.8, 0.6, 0), curl: (finger) => [0.5, 0.44, 0.48, 0.55, 0.3][finger], spread: 1 })
+    // 左右の手は、鏡に映した形
+    arm.object.scale.z = side
+    arm.object.position.z = side * 0.16
+    object.add(arm.object)
+  }
+  object.scale.setScalar(1.25)
+  return { object }
 }
 
 function createSlotArm(geometry: BufferGeometry, material: MeshStandardNodeMaterial): SlotArm {
@@ -139,14 +158,14 @@ function createSlotArm(geometry: BufferGeometry, material: MeshStandardNodeMater
   const basis = new Matrix4()
   return {
     object,
-    setPose({ path, reach, back, curl, spread }) {
+    setPose({ path, reach, back, curl, spread, stretch = 1 }) {
       const curve = new CatmullRomCurve3([...path])
       curve.arcLengthDivisions = 48
       const total = curve.getLength()
       const start = curve.getPointAt(0)
       const into = curve.getTangentAt(0)
       for (const [i, bone] of chain.entries()) {
-        const s = clamp01(reach) * total - (bones - 1 - i) * pitch
+        const s = clamp01(reach) * total - (bones - 1 - i) * pitch * stretch
         if (s <= 0) {
           // まだ郵便受けの奥にある分は、真っ直ぐ後ろへ続く
           at.copy(start).addScaledVector(into, s)
@@ -159,6 +178,7 @@ function createSlotArm(geometry: BufferGeometry, material: MeshStandardNodeMater
         up.crossVectors(along, side)
         bone.position.copy(at)
         bone.quaternion.setFromRotationMatrix(basis.makeBasis(side, up, along))
+        bone.scale.z = bone === wrist ? 1 : stretch
       }
       for (const [i, joints] of fingers.entries()) {
         const bend = curl(i)

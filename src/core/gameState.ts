@@ -1,5 +1,5 @@
-import { ANOMALIES, type Anomaly, FINALE_OUTCOME, type Outcome } from '../anomaly/anomalies.ts'
-import { ageDamage, applyOutcome, type Damage, type Ending, hasOmen, TIMELINE, tracesOn } from '../anomaly/escalation.ts'
+import { ANOMALIES, type Anomaly, FINALE_OUTCOME, type Outcome, type RoadEnding } from '../anomaly/anomalies.ts'
+import { ageDamage, applyOutcome, type Damage, type Ending, hasOmen, NEXT_DAY, TIMELINE, tracesOn } from '../anomaly/escalation.ts'
 import { HEAD_START, INTERLUDE } from '../broadcast/broadcastConfig.ts'
 import { type CameraIndex, type Cut, cutAt, leadSecondsOf, relaySecondsOf } from '../broadcast/kit.ts'
 import { COMMENTARIES, type CommentaryContent } from '../broadcast/commentary.ts'
@@ -255,6 +255,8 @@ export interface Game {
   toTitle(): void
   /** 帰り道で、自室のドアの前に着いた */
   arrive(): void
+  /** 帰り道で待っていたものに、捕まった */
+  caught(ending: RoadEnding): void
   /** 提げてきた弁当を、机に置く */
   putDown(): void
   /** テレビの前の椅子に座る。弁当を置き終えた後にだけ効く */
@@ -399,7 +401,9 @@ function createNewsSlots(day: number, aired: readonly string[]): ScriptSlot[] {
       .map((item) => ({ item, order: Math.abs(DIFFICULTY_RANK[item.difficulty] - rank) + Math.random() * spread }))
       .sort((a, b) => a.order - b.order)
       .map(({ item }) => item)
-  const drawn = nearest(ANOMALIES.filter(({ id, fits }) => !aired.includes(id) && risky.some(fits)), day, GAME.dayDifficultySpread)
+  // 翌日の帰り道で結末が来る異変は、最後の日には流さない
+  const tooLate: readonly string[] = day + 1 >= GAME.days ? NEXT_DAY : []
+  const drawn = nearest(ANOMALIES.filter(({ id, fits }) => !aired.includes(id) && !tooLate.includes(id) && risky.some(fits)), day, GAME.dayDifficultySpread)
   let leads: readonly Anomaly[] = nearest(drawn.splice(0, plans.filter(({ count }) => count > 0).length), 0, GAME.difficultySpread)
   let fillers: readonly Anomaly[] = shuffle(drawn)
   /** 今日すでに使った映像。同じ映像のニュースは、ほかに選べる限り、同じ日に流さない */
@@ -932,6 +936,11 @@ export function createGame({ onEvent, onFound, log, isReady }: GameOptions): Gam
       if (state.phase !== 'walking') return
       enter('home')
       onEvent('home')
+    },
+    caught(ending) {
+      if (state.phase !== 'walking') return
+      state.lastOutcome = null
+      die(ending)
     },
     putDown() {
       if (state.phase !== 'indoors' || state.supperAt !== null) return

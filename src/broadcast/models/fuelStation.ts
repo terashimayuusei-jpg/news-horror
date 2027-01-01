@@ -1,8 +1,8 @@
-import { Color, CylinderGeometry, DoubleSide, Group, Mesh, MeshStandardNodeMaterial, PlaneGeometry, type Texture } from 'three/webgpu'
+import { BufferGeometry, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshStandardNodeMaterial, PlaneGeometry, type Texture } from 'three/webgpu'
 import { createRelief, pipe, roundedBox, turned } from '../../scene/shapes.ts'
 import { addMesh, glow, loft, type SurfaceLibrary, type Vec3, worldBox } from '../kit.ts'
 import { createPicture } from '../textures.ts'
-import { createPressedHand, pushOf } from './pressedHand.ts'
+import { createPressedHand } from './pressedHand.ts'
 import { type Brush, brush, tinted } from './props.ts'
 
 const JP_FONT = '"Noto Sans JP", "BIZ UDPGothic", "Yu Gothic", sans-serif'
@@ -58,39 +58,41 @@ export function createFuelCans(): { resin: Brush; can: () => Group } {
   }
 }
 
-export interface TankHands {
+export interface TankHand {
   /** 容器と同じ座標。正面の面に重なる */
   object: Group
-  /** 押している両手の範囲を測るための物 */
-  target: Group
-  update(seconds: number): void
 }
 
-/** ANM-72: 容器の樹脂を、内側から押す両手。 */
-export function createTankHands(resin: Brush): TankHands {
+/** ANM-72: 容器の樹脂を、内側から押す片手。角に寄せ、指の形がかろうじて分かるだけ浮かせる。動かない。 */
+export function createTankHand(resin: Brush): TankHand {
   const object = new Group()
-  const target = new Group()
-  const middle = 0.212
-  const hands = ([[-0.064, true, 0.14], [0.064, false, -0.18]] as const).map(([x, left, turn], i) => {
-    const relief = createPressedHand({ cell: 0.0024, left, turn, scale: 0.7 })
-    // 引き伸ばされた樹脂は、薄く白む
-    const [red, thin] = [new Color(), new Color(0xe88a78)]
-    const sample = resin(new Group(), tinted(relief, 0xffffff), (_, y, z) => red.copy(resinAt(y + middle)).lerp(thin, Math.min(z / 0.0138, 1) ** 2 * 0.5).clone())
-    const hand = new Mesh(sample.geometry, sample.material)
-    hand.position.set(x, middle, CAN.depth / 2 + 0.0006 + i * 0.0002)
-    hand.castShadow = true
-    hand.receiveShadow = true
-    target.add(hand)
-    return hand
-  })
-  object.add(target)
-  return {
-    object,
-    target,
-    update(seconds) {
-      for (const [i, hand] of hands.entries()) hand.scale.z = pushOf(seconds + 0.5, i * 2) * 1.7
-    },
+  const [x, y] = [0.052, 0.17]
+  const relief = createPressedHand({ cell: 0.0024, left: false, turn: -0.34, scale: 0.72 }).toNonIndexed()
+  // 平らな所は容器の面に任せ、盛り上がった所だけを重ねる
+  const [position, normal] = [relief.getAttribute('position'), relief.getAttribute('normal')]
+  const [points, normals]: [number[], number[]] = [[], []]
+  for (let i = 0; i < position.count; i += 3) {
+    if (Math.max(position.getZ(i), position.getZ(i + 1), position.getZ(i + 2)) < 0.0005) continue
+    for (let k = i; k < i + 3; k++) {
+      points.push(position.getX(k), position.getY(k), position.getZ(k))
+      normals.push(normal.getX(k), normal.getY(k), normal.getZ(k))
+    }
   }
+  relief.dispose()
+  const raised = new BufferGeometry()
+  raised.setAttribute('position', new Float32BufferAttribute(points, 3))
+  raised.setAttribute('normal', new Float32BufferAttribute(normals, 3))
+  // 胴の広い面は、上下の縁の色をつないだ濃淡になっている。同じ濃淡に揃える
+  const [low, high] = [0.026, CAN.height - 0.026]
+  const [dark, light] = [resinAt(low), resinAt(high)]
+  const sample = resin(new Group(), tinted(raised, 0xffffff), (_, v) => dark.clone().lerp(light, (v + y - low) / (high - low)))
+  const hand = new Mesh(sample.geometry, sample.material)
+  hand.position.set(x, y, CAN.depth / 2 - 0.0001)
+  hand.scale.z = 0.5
+  hand.castShadow = true
+  hand.receiveShadow = true
+  object.add(hand)
+  return { object }
 }
 
 /** 灯油の計量機。原点は島の上面。 */

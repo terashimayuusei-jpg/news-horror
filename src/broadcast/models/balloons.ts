@@ -74,7 +74,10 @@ function paintCloth(ctx: Ctx, w: number, h: number, tones: readonly string[], ba
   ctx.fillRect(0, h * 0.94, w, h * 0.06)
 }
 
-/** 顔。正常なら、にこやかな目と口。corrupted なら、目が見開き、口が耳元まで裂けて歯が並ぶ（ANM-53） */
+/** 口の弧の半径と、正面から端までの角度（ラジアン） */
+const SMILE = { radius: 178, half: Math.PI * 0.34 } as const
+
+/** 顔。corrupted でも、目も頬も笑い方も同じ。口の線だけがわずかに開き、本物の人の歯がのぞく（ANM-53） */
 function paintFace(ctx: Ctx, w: number, h: number, corrupted: boolean): void {
   ctx.save()
   ctx.translate(w / 2, h * 0.41)
@@ -82,71 +85,97 @@ function paintFace(ctx: Ctx, w: number, h: number, corrupted: boolean): void {
   ctx.scale(w / 2048, (h / 1024) * 1.08)
   const ink = '#120904'
   ctx.fillStyle = ink
-  ctx.strokeStyle = ink
-  ctx.lineCap = 'round'
   const oval = (x: number, y: number, rx: number, ry: number): void => {
     ctx.beginPath()
     ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2)
     ctx.fill()
   }
-  if (!corrupted) {
-    for (const s of [-1, 1]) oval(s * 122, -96, 36, 62)
-    ctx.fillStyle = 'rgba(214, 92, 40, 0.55)'
-    for (const s of [-1, 1]) oval(s * 238, 44, 52, 36)
-    ctx.lineWidth = 34
-    ctx.beginPath()
-    ctx.arc(0, 0, 178, Math.PI * 0.16, Math.PI * 0.84)
-    ctx.stroke()
-    ctx.restore()
-    return
+  for (const s of [-1, 1]) oval(s * 122, -96, 36, 62)
+  ctx.fillStyle = 'rgba(214, 92, 40, 0.55)'
+  for (const s of [-1, 1]) oval(s * 238, 44, 52, 36)
+  if (corrupted) paintTeeth(ctx)
+  ctx.strokeStyle = ink
+  ctx.lineCap = 'round'
+  ctx.lineWidth = corrupted ? 20 : 34
+  ctx.beginPath()
+  ctx.arc(0, 0, SMILE.radius, Math.PI / 2 - SMILE.half, Math.PI / 2 + SMILE.half)
+  ctx.stroke()
+  ctx.restore()
+}
+
+/** 笑った口の隙間に並ぶ、人の上の歯。歯ぐきの影から生え、中央の2本がいちばん大きく、奥へ行くほど狭く暗い。 */
+function paintTeeth(ctx: Ctx): void {
+  const random = createRandom(53)
+  const { radius, half } = SMILE
+  const gap = 58
+  // 弧に沿った位置（s は正面から測った長さ、d は弧から下への深さ）を、口の中の点へ移す
+  const at = (s: number, d: number): [number, number] => {
+    const a = s / radius
+    return [Math.sin(a) * (radius + d), Math.cos(a) * (radius + d)]
   }
-  for (const s of [-1, 1]) oval(s * 140, -116, 92, 118)
-  // 見開いた目の縁に、血の筋が走る
-  ctx.strokeStyle = '#4a0c06'
-  for (const s of [-1, 1]) {
-    for (let k = 0; k < 11; k++) {
-      const a = (k / 11) * Math.PI * 2 + 0.2
+  const reach = radius * half
+  // 口の開きは、端へ行くほど狭い
+  const open = (s: number): number => gap * Math.sqrt(Math.max(1 - (s / reach) ** 2, 0))
+  ctx.save()
+  ctx.beginPath()
+  for (let i = 0; i <= 40; i++) ctx.lineTo(...at(-reach + (i / 40) * reach * 2, 0))
+  for (let i = 40; i >= 0; i--) {
+    const s = -reach + (i / 40) * reach * 2
+    ctx.lineTo(...at(s, open(s)))
+  }
+  ctx.closePath()
+  ctx.fillStyle = '#1a0806'
+  ctx.fill()
+  ctx.clip()
+  // 中央の門歯から奥歯まで。幅と長さは、人の歯の比
+  const widths = [38, 30, 33, 29, 28, 30, 28]
+  const lengths = [41, 35, 40, 34, 32, 29, 26]
+  for (const side of [-1, 1]) {
+    let from = 0.8
+    for (const [i, width] of widths.entries()) {
+      const to = from + width * (0.96 + random() * 0.06)
+      const long = lengths[i] * (0.95 + random() * 0.1)
+      const slip = (random() - 0.5) * 2.4
+      const p = (t: number, d: number): [number, number] => at(side * (from + (to - from) * t), d + slip)
+      const shade = 1 - 0.1 * i
+      const tone = (r: number, g: number, b: number): string => `rgb(${Math.round(r * shade)}, ${Math.round(g * shade)}, ${Math.round(b * shade)})`
+      const fill = ctx.createLinearGradient(...p(0.5, 4), ...p(0.5, long))
+      fill.addColorStop(0, tone(128, 98, 62))
+      fill.addColorStop(0.28, tone(180, 158, 118))
+      fill.addColorStop(0.75, tone(206, 190, 156))
+      fill.addColorStop(1, tone(168, 156, 136))
+      ctx.fillStyle = fill
+      ctx.beginPath()
+      ctx.moveTo(...p(0.14, 0))
+      ctx.bezierCurveTo(...p(0.02, long * 0.35), ...p(-0.01, long * 0.7), ...p(0.07, long * 0.95))
+      // 犬歯だけ、先が少し尖る
+      ctx.quadraticCurveTo(...p(0.5, long * (i === 2 ? 1.16 : 1.05)), ...p(0.93, long * 0.95))
+      ctx.bezierCurveTo(...p(1.01, long * 0.7), ...p(0.98, long * 0.35), ...p(0.86, 0))
+      ctx.fill()
+      // 歯の縦の膨らみと、隣の歯との境の影
+      ctx.strokeStyle = 'rgba(232, 222, 196, 0.35)'
       ctx.lineWidth = 4
       ctx.beginPath()
-      ctx.moveTo(s * 140 + Math.cos(a) * 92, -116 + Math.sin(a) * 118)
-      ctx.quadraticCurveTo(s * 140 + Math.cos(a + 0.12) * 118, -116 + Math.sin(a + 0.12) * 142, s * 140 + Math.cos(a) * 136, -116 + Math.sin(a) * 166)
+      ctx.moveTo(...p(0.36, long * 0.4))
+      ctx.quadraticCurveTo(...p(0.32, long * 0.6), ...p(0.36, long * 0.84))
       ctx.stroke()
-    }
-  }
-  ctx.fillStyle = '#fff6dc'
-  for (const s of [-1, 1]) oval(s * 130, -104, 17, 19)
-  const mouth = (): void => {
-    ctx.beginPath()
-    ctx.moveTo(-330, -8)
-    ctx.quadraticCurveTo(-180, 92, 0, 96)
-    ctx.quadraticCurveTo(180, 92, 330, -8)
-    ctx.quadraticCurveTo(236, 330, 0, 344)
-    ctx.quadraticCurveTo(-236, 330, -330, -8)
-  }
-  ctx.fillStyle = '#240202'
-  mouth()
-  ctx.fill()
-  ctx.save()
-  mouth()
-  ctx.clip()
-  // 根元が細く、先の揃わない歯
-  const random = createRandom(53)
-  for (const upper of [true, false]) {
-    for (let i = -9; i <= 9; i++) {
-      const x = i * 34
-      const edge = upper ? 92 - (i / 9) ** 2 * 84 : 342 - Math.abs(i / 9) ** 2.2 * 250
-      const long = (upper ? 88 : 78) * (0.8 + random() * 0.35) * (1 - Math.abs(i / 9) * 0.35)
-      const tip = edge + (upper ? long : -long)
-      ctx.fillStyle = ['#e6dcbc', '#dccfa8', '#eee6cc'][Math.floor(random() * 3)]
+      ctx.strokeStyle = 'rgba(58, 30, 16, 0.75)'
+      ctx.lineWidth = 1.8
       ctx.beginPath()
-      ctx.moveTo(x - 16, edge + (upper ? -26 : 26))
-      ctx.lineTo(x - 15, tip + (upper ? -14 : 14))
-      ctx.quadraticCurveTo(x, tip + (upper ? 5 : -5), x + 15, tip + (upper ? -14 : 14))
-      ctx.lineTo(x + 16, edge + (upper ? -26 : 26))
+      ctx.moveTo(...p(1, 6))
+      ctx.quadraticCurveTo(...p(1.01, long * 0.6), ...p(1, long * 0.96))
+      ctx.stroke()
+      // 歯ぐき。根元を、弓なりに縁取る
+      ctx.fillStyle = `rgb(${Math.round(112 * shade)}, ${Math.round(46 * shade)}, ${Math.round(42 * shade)})`
+      ctx.beginPath()
+      ctx.moveTo(...p(-0.03, -4))
+      ctx.lineTo(...p(-0.03, 15))
+      ctx.quadraticCurveTo(...p(0.5, 5), ...p(1.03, 15))
+      ctx.lineTo(...p(1.03, -4))
       ctx.fill()
+      from = to
     }
   }
-  ctx.restore()
   ctx.restore()
 }
 

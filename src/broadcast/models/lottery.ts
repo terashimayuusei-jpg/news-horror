@@ -73,8 +73,22 @@ export function createLotteryDrum(library: SurfaceLibrary): LotteryDrum {
 /** 玉を受ける皿。原点は底、内側の幅と奥行きは TRAY */
 export const TRAY = { width: 0.44, depth: 0.32, rim: 0.045 } as const
 
+/** 受け皿の奥の列に並ぶ、これまでに出た玉の色。1等の金の玉は、まだない */
+const DRAWN = [0xc8c6bc, 0x2c7a3c, 0xc8c6bc, 0xc8c6bc, 0x2454a4, 0xc8c6bc, 0xb41e1e] as const
+/** そのうち、ANM-75 で目玉に替わる白い玉 */
+const SWAPPED: readonly number[] = [0, 3]
+const drawnAt = (i: number): Vec3 => [-0.176 + i * 0.058, 0.019 + DRUM.ball, -0.122 + (i % 3) * 0.004]
+/** ANM-75: 目玉に替わる玉の位置（皿の座標） */
+export const SWAPPED_BALLS = SWAPPED.map(drawnAt)
+
+export interface BallTray {
+  object: Group
+  /** 目玉に替わる白い玉 */
+  swapped: Group
+}
+
 /** 緋毛氈を敷いた受け皿と、これまでに出た玉。 */
-export function createBallTray(library: SurfaceLibrary): Group {
+export function createBallTray(library: SurfaceLibrary): BallTray {
   const tray = new Group()
   const { width, depth, rim } = TRAY
   const wood = library.material('wood', 0xe6c08a)
@@ -85,10 +99,11 @@ export function createBallTray(library: SurfaceLibrary): Group {
     addMesh(tray, roundedBox([0.015, rim, depth + 0.03], 0.004, 0.5), wood, [(s * (width + 0.015)) / 2, rim / 2, 0])
   }
   const gloss = brush(0.24)
-  // 奥の列に、これまでに出た玉を並べてある。1等の金の玉は、まだない
-  for (const [i, tint] of [0xc8c6bc, 0x2c7a3c, 0xc8c6bc, 0xc8c6bc, 0x2454a4, 0xc8c6bc, 0xb41e1e].entries()) gloss(tray, new SphereGeometry(DRUM.ball, 22, 14), tint, [-0.176 + i * 0.058, 0.019 + DRUM.ball, -0.122 + (i % 3) * 0.004])
-  mergeStatic(tray)
-  return tray
+  const swapped = new Group()
+  for (const [i, tint] of DRAWN.entries()) gloss(SWAPPED.includes(i) ? swapped : tray, new SphereGeometry(DRUM.ball, 22, 14), tint, drawnAt(i))
+  for (const part of [tray, swapped]) mergeStatic(part)
+  tray.add(markDynamic(swapped))
+  return { object: tray, swapped }
 }
 
 const PRIZES = [

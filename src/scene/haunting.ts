@@ -21,7 +21,7 @@ import {
 import { cameraPosition, color, cos, exp, float, max, mix, mx_noise_float, positionWorld, reflect, sin, smoothstep, step, texture, uniform, uv, vec2, vec3 } from 'three/tsl'
 import { type Atmosphere, clawStrokes, crackPeek, drumStare, ESCALATION, footprintCount, intercomCall, isServed, needleDrop, stormGust, TIMELINE, xrayFlash } from '../anomaly/escalation.ts'
 import { addMesh, clamp01, loft, type Ring, smooth, type SurfaceLibrary, type Vec3 } from '../broadcast/kit.ts'
-import { createAirCrack, crackSpread } from '../broadcast/models/airCrack.ts'
+import { createAirCrack } from '../broadcast/models/airCrack.ts'
 import { createClawGouges, type Swipe } from '../broadcast/models/clawGouges.ts'
 import { createBuriedHead, createDoorIntruder, SHELF_PALLOR } from '../broadcast/models/characters.ts'
 import { createDrapedFigure } from '../broadcast/models/drapedFigure.ts'
@@ -37,7 +37,6 @@ import { createNeedleMesh, createPuncture, createRoomSteel, setNeedle } from '..
 import { createPressedHand, pushOf } from '../broadcast/models/pressedHand.ts'
 import { createDropGeometry, createDropMaterial } from '../broadcast/models/phenomena.ts'
 import { createFacelessFigure, createPedestrian, TURNING_PEDESTRIAN } from '../broadcast/models/people.ts'
-import { createSkyEye } from '../broadcast/models/skyEye.ts'
 import { createSlotArms } from '../broadcast/models/slotArm.ts'
 import { createWallBones } from '../broadcast/models/xray.ts'
 import type { ZombieFactory } from '../broadcast/models/zombie.ts'
@@ -175,10 +174,11 @@ const HAUNTING = {
   /** ひとりでに閉まるカーテンの左端・幅と高さ（m）・裏の人の足元までの深さと大きさ・照り返しの強さ */
   curtain: { left: 1.17, size: [0.62, 1.108], top: 2.173, drop: 1.83, scale: 0.9, tint: 0x39465c },
   curtainGlare: [0.34, 0.06],
-  /** 空中のひびの中心・半径（m）・線の太さの半分（m）と、灯を受けない分の明るさ */
+  /** 空中のひびの位置・道筋と、隙間の半分の幅・線の太さの半分（m）と、灯を受けない分の明るさ */
   crackAt: [-0.66, 1.45, -1.05],
-  crackRadius: 0.44,
-  crackLine: 0.0018,
+  crackPath: [[-0.5, 0.25], [-0.28, 0.1], [-0.02, 0.05], [0.2, -0.1], [0.46, -0.17]],
+  crackWidth: 0.026,
+  crackLine: 0.0013,
   crackLevel: 0.34,
   /** 天井を突き抜けた針。出てくる範囲（X と Z の端）・本数・太さの半径（m）。目の前まで伸びる1本の位置と、止まる高さ */
   needleArea: [[-0.75, 0.95], [-1.5, 0.05]],
@@ -502,25 +502,18 @@ function createOwnCurtain(surfaces: RoomSurfaces) {
   }
 }
 
-/** ANM-87: 事故現場の窓から空中へ走ったのと、同じひび。 */
+/** ANM-87: 事故現場の空中を走っていたのと、同じひび。奥から掛かった指が、間を置いて縁を掴み直す。 */
 function createOwnCrack() {
-  const { crackAt, crackRadius, crackLine } = HAUNTING
-  const crack = createAirCrack(createSkyEye(), { radius: crackRadius, seed: 872, line: crackLine })
+  const { crackAt, crackPath, crackWidth, crackLine } = HAUNTING
+  const crack = createAirCrack({ path: crackPath, width: crackWidth, line: crackLine, seed: 872, grip: { at: 0.52, scale: 1.05 } })
   crack.object.position.set(...crackAt)
   crack.object.rotation.set(-0.16, 0.38, 0.1, 'YXZ')
   return {
     object: crack.object,
-    update(age: number, time: number, brightness: number) {
-      const { cracks, fall, eye } = TIMELINE.airCrack
-      const { open } = crackPeek(age)
-      const lids = smooth(0.985, 0.998, Math.sin(time * 1.3))
-      crack.set({
-        spread: crackSpread(cracks, age),
-        fallen: age - fall,
-        span: (eye - fall) * 0.8,
-        eye: { open: open * (1 - lids), gaze: [0.02 * Math.sin(time * 0.9), -0.05 + 0.02 * Math.sin(time * 1.7)], pupil: 0.62 - 0.3 * smooth(eye, eye + 0.5, age) },
-        level: HAUNTING.crackLevel * brightness,
-      })
+    update(age: number, brightness: number) {
+      const { cracks, part } = TIMELINE.airCrack
+      const { grip } = crackPeek(age)
+      crack.set({ spread: crackLevel(cracks, age), gap: smooth(part, part + 0.7, age) * (0.62 + 0.38 * grip), grip, level: HAUNTING.crackLevel * brightness })
     },
   }
 }
@@ -1117,7 +1110,7 @@ export function createHaunting(
       }
       // 目の前を覆う結末の間は、空中に残さない
       ownCrack.object.visible = cracked !== null && atmosphere.crash === null && atmosphere.staged === null
-      if (cracked !== null) ownCrack.update(cracked, elapsedSeconds, Math.min(atmosphere.ambient, 1))
+      if (cracked !== null) ownCrack.update(cracked, Math.min(atmosphere.ambient, 1))
       // 天井から何かが下りてくる結末と、壁の幻覚では、そちらを見せる
       ceilingNeedles.object.visible = pierced !== null && atmosphere.crash === null && atmosphere.staged === null
       if (pierced !== null) ceilingNeedles.update(pierced)

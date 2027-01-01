@@ -2,7 +2,7 @@ import { BufferGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshBa
 import { abs, attribute, cameraPosition, color, cos, exp, max, min, mix, normalGeometry, positionGeometry, positionWorld, reflect, sin, smoothstep, step, uniform, vec3 } from 'three/tsl'
 import { createRandom } from '../broadcast/textures.ts'
 import { ROOM, WINDOW } from './room.ts'
-import { clip, type Point } from './wallBreak.ts'
+import { type Point, shatterPane } from './glassPattern.ts'
 
 /** 窓ガラスの割れ方。長さは m、時刻は割れてからの秒数 */
 const GLASS = {
@@ -14,9 +14,9 @@ const GLASS = {
     { from: WINDOW.x, to: WINDOW.x + WINDOW.width / 2, impact: [1.525, 1.7], late: 0 },
     { from: WINDOW.x - WINDOW.width / 2, to: WINDOW.x, impact: [1.32, 1.5], late: 0.42 },
   ],
-  rays: 15,
-  /** 蜘蛛の巣のように広がる、ひびの輪の半径 */
-  rings: [0.008, 0.02, 0.038, 0.066, 0.11, 0.18, 0.29, 0.47, 1.2],
+  /** 割れ始めの点から走る筋の数と、点のまわりの、白く砕けた細かい傷の数 */
+  rays: 17,
+  splinters: 54,
   /** 枠に刺さったまま残る破片の割合 */
   stuck: 0.45,
   crumbs: 190,
@@ -84,44 +84,43 @@ export function createWindowBreak(): WindowBreak {
     }
   }
 
-  for (const { from, to, impact, late } of GLASS.panes) {
-    const { rays, rings } = GLASS
-    const turns = Array.from({ length: rays }, (_, i) => ((i + between(-0.32, 0.32)) / rays) * Math.PI * 2)
-    const bends = turns.map(() => [between(-0.09, 0.09), between(4, 9), between(0, 6)])
-    /** i 本目の筋の上で、中心から r 離れた点。筋はわずかにうねる */
-    const at = (i: number, r: number): Point => {
-      const [swing, rate, phase] = bends[i % rays]
-      const angle = turns[i % rays] + (i >= rays ? Math.PI * 2 : 0) + swing * Math.sin(r * rate + phase)
-      return [impact[0] + Math.cos(angle) * r, impact[1] + Math.sin(angle) * r]
+  /** ひびの線を1本加える。強さは、根元と先で変えられる */
+  const addCrack = (ends: readonly [Point, Point], width: number, [strong, weak]: readonly [number, number], reach: (p: Point) => number): void => {
+    // 隣り合う破片の縁が重なっても、光る側が揃うよう、向きをそろえる
+    const [a, b] = ends[0][0] < ends[1][0] ? ends : [ends[1], ends[0]]
+    const [sa, sb] = a === ends[0] ? [strong, weak] : [weak, strong]
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1])
+    if (length < 1e-5) return
+    const [nx, ny] = [(-(b[1] - a[1]) / length) * width, ((b[0] - a[0]) / length) * width]
+    for (const [[x, y], side, strength] of [[a, 1, sa], [a, -1, sa], [b, -1, sb], [a, 1, sa], [b, -1, sb], [b, 1, sb]] as const) {
+      crackAt.push(x + nx * side, y + ny * side, plane + 0.001)
+      crackSide.push(side, strength)
+      crackReach.push(reach([x, y]))
     }
-    for (let i = 0; i < rays; i++) {
-      // 輪のひびは所々で途切れ、そこは長い刃のような破片になる
-      const cuts = rings.filter((_, j) => j === 0 || j === rings.length - 1 || random() < 0.72).map((r) => [r * between(0.86, 1.14), r * between(0.86, 1.14)])
-      const inner = [[0, 0], ...cuts]
-      for (let j = 0; j < inner.length - 1; j++) {
-        const [[a0, a1], [b0, b1]] = [inner[j], inner[j + 1]]
-        let cell: Point[] = [at(i, a0), at(i, b0), at(i + 1, b1), at(i + 1, a1)]
-        for (const [nx, ny, d] of [[-1, 0, -from], [1, 0, to], [0, -1, -bottom], [0, 1, top]]) cell = clip(cell, nx, ny, d)
-        if (cell.length < 3) continue
-        const [cx, cy] = [cell.reduce((sum, [x]) => sum + x, 0) / cell.length, cell.reduce((sum, [, y]) => sum + y, 0) / cell.length]
-        const reach = Math.hypot(cx - impact[0], cy - impact[1]) + late
-        const margin = Math.min(cx - from, to - cx, cy - bottom, top - cy)
-        addPiece(cell, impact, reach, margin < 0.06 && a0 > 0.09 && random() < GLASS.stuck, false)
-        for (const [k, a] of cell.entries()) {
-          const b = cell[(k + 1) % cell.length]
-          const onFrame = [from, to].some((x) => Math.abs(a[0] - x) + Math.abs(b[0] - x) < 1e-6) || [bottom, top].some((y) => Math.abs(a[1] - y) + Math.abs(b[1] - y) < 1e-6)
-          const length = Math.hypot(b[0] - a[0], b[1] - a[1])
-          if (onFrame || length < 1e-5) continue
-          const width = Math.max(0.0017 - reach * 0.001, 0.0008) * between(0.6, 1.2)
-          const [nx, ny] = [(-(b[1] - a[1]) / length) * width, ((b[0] - a[0]) / length) * width]
-          const strength = between(0.12, 0.85)
-          for (const [[x, y], side] of [[a, 1], [a, -1], [b, -1], [a, 1], [b, -1], [b, 1]] as const) {
-            crackAt.push(x + nx * side, y + ny * side, plane + 0.001)
-            crackSide.push(side, strength)
-            crackReach.push(Math.hypot(x - impact[0], y - impact[1]) + late)
-          }
-        }
+  }
+
+  for (const { from, to, impact, late } of GLASS.panes) {
+    const reachOf = ([x, y]: Point): number => Math.hypot(x - impact[0], y - impact[1]) + late
+    for (const { outline, reach } of shatterPane([from, bottom, to, top], impact, GLASS.rays, random)) {
+      const onFrame = (a: Point, b: Point): boolean => [from, to].some((x) => Math.abs(a[0] - x) + Math.abs(b[0] - x) < 1e-6) || [bottom, top].some((y) => Math.abs(a[1] - y) + Math.abs(b[1] - y) < 1e-6)
+      const held = outline.some((a, k) => onFrame(a, outline[(k + 1) % outline.length]))
+      addPiece(outline, impact, reach + late, held && reach > 0.12 && random() < GLASS.stuck, false)
+      for (const [k, a] of outline.entries()) {
+        const b = outline[(k + 1) % outline.length]
+        if (onFrame(a, b)) continue
+        const strength = between(0.18, 0.9)
+        // 点から遠い側ほど、細く、淡くなる
+        const fade = (p: Point): number => strength * (0.35 + 0.65 * Math.exp(-(reachOf(p) - late) * 2.6))
+        addCrack([a, b], Math.max(0.0015 - reach * 0.0012, 0.0006) * between(0.7, 1.2), [fade(a), fade(b)], reachOf)
       }
+    }
+    // 打たれた点は、白く粉を吹いたように砕けている
+    for (let i = 0; i < GLASS.splinters; i++) {
+      const [angle, start] = [random() * Math.PI * 2, random() ** 1.7 * 0.03]
+      const end = start + 0.004 + random() ** 2 * 0.026
+      const bend = angle + between(-0.25, 0.25)
+      const [a, b]: [Point, Point] = [[impact[0] + Math.cos(angle) * start, impact[1] + Math.sin(angle) * start], [impact[0] + Math.cos(bend) * end, impact[1] + Math.sin(bend) * end]]
+      addCrack([a, b], between(0.0005, 0.0013), [between(0.6, 1), 0.1], () => late + 0.004)
     }
   }
   // 粉々になった細かい粒
@@ -187,7 +186,7 @@ export function createWindowBreak(): WindowBreak {
   const fissure = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false })
   const side = attribute<'vec2'>('side', 'vec2')
   // 割れ口は、片側が光を拾い、反対側が暗く沈む
-  fissure.colorNode = mix(color(0x05070a), color(GLASS.crack), smoothstep(-0.35, 0.1, side.x)).mul(ambient)
+  fissure.colorNode = mix(color(0x05070a), color(GLASS.crack), smoothstep(-0.35, 0.1, side.x)).mul(sin(positionGeometry.x.mul(37).add(positionGeometry.y.mul(53))).mul(0.3).add(0.7)).mul(ambient)
   fissure.opacityNode = smoothstep(1, 0.5, abs(side.x)).mul(side.y).mul(smoothstep(0, 0.05, spread.mul(1.25).sub(attribute<'float'>('reach', 'float'))))
   const cracks = new Mesh(lines, fissure)
 

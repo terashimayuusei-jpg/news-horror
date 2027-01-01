@@ -127,50 +127,26 @@ export const COMMENTATOR_MOTION = {
 export const ANOMALY_TIMING = {
   /** ANM-68: 葉の間の目が開く時刻と、口が動き出す時刻 */
   headOpen: 2.8,
-  headSpeak: 7.5,
-  /** ANM-69: 顔が本の間へ出てくるまでと、口が動き出す時刻 */
-  peekSeconds: 4.5,
-  peekSpeak: 9,
   /** ANM-70: 足跡が1つ増える間隔 */
   footstepSeconds: 0.62,
-  /** ANM-71: 髪が足元まで伸びきるまでの秒数と、現れたときに既に伸びている割合 */
-  hairSeconds: 24,
-  hairFrom: 0.16,
+  /** ANM-71: 髪が伸びきるまでの秒数と、現れたときに既に伸びている割合 */
+  hairSeconds: 36,
+  hairFrom: 0.5,
   /** ANM-73: マネキンが次の1歩を踏み出すまでの間（秒）と、歩幅（m） */
-  mannequinStepEvery: 2.4,
+  mannequinStepEvery: 6,
   mannequinStep: 0.22,
-  /** ANM-74: 群れが顔の形に集まるまでの秒数と、口が開き始める・開ききる時刻 */
-  flockSeconds: 3.2,
-  flockOpen: 4.6,
-  flockGape: 9,
-  /** ANM-75: 抽選器がひとりでに1回まわり、目玉が1つ出るまでの秒数 */
-  drawSeconds: 1.6,
-  /** ANM-76: 腕が伸びきるまでの秒数と、手探りをやめて、こちらを指さす時刻 */
-  armSeconds: 4,
-  armPoint: 8,
   /** ANM-77: 値動きの線に現れる脈。1秒あたりの拍数・1秒ごとに減る拍数・止まる時刻（秒） */
   pulse: { rate: 1.25, slowing: 0.055, stop: 13.2 },
-  /** ANM-78: 空の目が開き始める・開ききる時刻と、辺りを探した後、カメラを見つける時刻 */
-  skyEye: { open: 0.4, wide: 3, find: 7 },
-  /** ANM-79: 串の肉が、1組ずつ指に替わる間（秒。映像が切り替わる間にだけ替わる）と、揃って手招きを始める時刻 */
-  fingerEvery: 3,
-  fingerBeckon: 14,
+  /** ANM-78: 空の目の瞳が広がりきるまでの秒数と、閉じる間隔 */
+  skyEye: { seconds: 44, blinkEvery: 15 },
   /** ANM-80: 窓に字が書かれ始める時刻と、しずくまで垂れきる時刻 */
   fogWriting: { start: 0.4, end: 10 },
-  /** ANM-81: 写真の中から骨の手が伸びる・肋骨を掴んで揺さぶる・頭骨がせり上がる・口を開ける時刻 */
-  chestFilm: { hands: 0.3, grab: 2.2, skull: 4, gape: 7.2 },
-  /** ANM-82: 人形が息を始める・目を開ける・こちらを向く・手を上げる時刻 */
-  breathingDummy: { breath: 0.2, eyes: 2.2, turn: 4.4, reach: 7.6 },
-  /** ANM-83: 洗濯槽が止まり始める・止まる・顔が窓に貼り付く・目が開く・口が動く時刻 */
-  drumFace: { slow: 2.4, stop: 4.6, press: 5.2, open: 6.6, speak: 7.6 },
-  /** ANM-84: 戸が開ききる・閉じていた目が開く・頭が起きる・手が戸へ伸びる時刻 */
-  foldedMan: { open: 0.7, eyes: 3, raise: 4.6, reach: 7 },
-  /** ANM-85: 通路の奥の顔が、映像の乱れるたびに近づく時刻と、口を開ける時刻 */
-  intercomFace: { steps: [1.2, 3, 4.8, 6.6], open: 8 },
-  /** ANM-86: 影が布に透ける・体の形が浮く・口を開ける・横へ動く時刻 */
-  sheetFigure: { shade: 0.2, press: 2.4, open: 5.4, move: 8 },
-  /** ANM-87: 窓のひびが空中へ伸びる時刻・破片が抜け始める時刻と抜けきるまでの秒数・奥の目が開く時刻 */
-  airCrack: { cracks: [0.3, 1.9, 3.6], fall: 5.6, span: 1.6, eye: 7.6 },
+  /** ANM-82: 人形が息を始める・目を開ける・こちらを向き始める時刻 */
+  breathingDummy: { breath: 0.2, eyes: 2.2, turn: 4.4 },
+  /** ANM-85: 通路の奥の顔が、映像の乱れるたびに近づく時刻 */
+  intercomFace: { steps: [1.2, 3, 4.8, 6.6] },
+  /** ANM-87: 空中のひびが、少しずつ開ききるまでの秒数 */
+  airCrack: 40,
   /** ANM-88: 刺さった針が増えきるまでの秒数 */
   needleSeconds: 16,
   /** ANM-90: 1つの映像の中で、歩いていた物が足を止める時刻と、撮っている窓へ向き直るまでの秒数 */
@@ -189,8 +165,6 @@ export const ANOMALY_TIMING = {
   addressEvery: 1.25,
   /** ANM-100: 炎が上がるたびに、布に映る人影が増えきるまでの秒数 */
   balloonShadows: 28,
-  /** ANM-41: 補修したひびが、裂けて開ききるまでの秒数 */
-  crackSeconds: 3.2,
   /** ANM-42: 看板を抜け出した作業員の足跡が、付き始める時刻と、1歩ごとの間隔 */
   bootsFrom: 2.2,
   bootSeconds: 1.05,
@@ -206,11 +180,11 @@ export const ANOMALY_TIMING = {
   cloudSeconds: 32,
   /** ANM-03: 地表へ達する時刻。放送中には落ちきらず、近づき続ける */
   meteorSeconds: 72,
-  /** ANM-04: 左右の手形が付く時刻と、滴が垂れきるまで */
-  handprintAt: [2.4, 3.7],
-  handprintDripSeconds: 9,
-  /** ANM-04: 水槽の窓に、内側から手形が付く時刻。レンズに付くより前から始まり、その後も増える */
-  glassPrintAt: [0.3, 0.75, 1.35, 1.9, 5.2, 6.1, 6.7, 7.9, 8.4, 9.6, 10.1, 11.3, 12.4, 13],
+  /** ANM-04: レンズの隅に手形が滲む時刻と、滴が垂れきるまで */
+  handprintAt: 0,
+  handprintDripSeconds: 20,
+  /** ANM-04: 水槽の窓に、水の側から手形が付く時刻。初めの3つは映り始めから付いていて、後から少しずつ増える */
+  glassPrintAt: [0, 0, 0, 9, 17, 26],
   /** ANM-34: 補助標識まで書き換わる時刻。次に映像が切り替わったときに替わる */
   signWatched: 5,
   /** ANM-35: 鏡の中の人が、道の奥から目の前へ来るまで */
@@ -221,21 +195,18 @@ export const ANOMALY_TIMING = {
   jizoBreath: 3.4,
   /** ANM-05: 自室の窓へ寄りきるまで */
   ownRoomZoomSeconds: 18,
-  /** ANM-06: 増水が始まる時刻と、橋を飲み込むまで */
-  riverDelay: 2,
-  riverSeconds: 11,
+  /** ANM-06: 赤い水が、上がりきるまでの秒数 */
+  riverSeconds: 34,
   /** ANM-07: 群衆が止まる時刻と、1人が振り向く時間 */
   crowdFreeze: 3.2,
   crowdTurnDelay: 6,
   crowdTurnSeconds: 5.5,
   /** ANM-32: 時計の針が逆に回る速さ（実際の何倍か）。1200 なら長針が3秒で1周する */
   clockRewindRate: 1200,
-  /** ANM-45: 巨人が大通りを歩いてくる時間 */
+  /** ANM-45: 巨人が、少しずつ近づき続ける時間 */
   giantSeconds: 62,
   /** ANM-47: 電車がホームへ入って止まるまで */
   trainSeconds: 11,
-  /** ANM-48: 手が縁へ這い上がるまで */
-  handsSeconds: 2.5,
   /** ANM-50: 川の中の人が胸まで立ち上がる時間 */
   wadersSeconds: 5,
   /** ANM-51: 影が橋の裏から降りてくる時間 */
@@ -288,7 +259,6 @@ export const HEAD_START: Partial<Record<TvEffect, number>> = {
   mushroomCloud: 12,
   meteor: 22,
   handprints: 1.4,
-  redRiver: 5,
   frozenCrowd: 3.3,
   distortedAnchor: 6,
   studioGhost: 2.7,
@@ -302,7 +272,6 @@ export const HEAD_START: Partial<Record<TvEffect, number>> = {
   staringMourner: 2.4,
   burningCrack: 3.2,
   emptySign: 3.4,
-  giant: 20,
   ghostTrain: 4.5,
   edgeHands: 2.5,
   waders: 4,
@@ -317,7 +286,7 @@ export const HEAD_START: Partial<Record<TvEffect, number>> = {
   humanPhoto: 2.2,
   shelfFace: 3.4,
   drainHair: 4,
-  mannequin: 6.6,
+  mannequin: 1,
   flockFace: 2.8,
   slotArms: 1.8,
   pulseChart: 2.4,
@@ -351,9 +320,6 @@ export const FILTER = {
   /** 暗部ほど強く出る粒子 */
   grain: 0.05,
   vignette: 0.34,
-  /** ANM-04 の赤い横ノイズ。ずれの幅（画面幅に対する比率）と赤みの強さ */
-  tearShift: 0.09,
-  tearRed: 0.5,
   /** 侵食（ANM-11）で映像が乱れたときに増える粒子 */
   interferenceGrain: 0.3,
   /** 光の滲み */
