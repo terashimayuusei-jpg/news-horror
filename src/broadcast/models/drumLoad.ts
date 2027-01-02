@@ -13,6 +13,7 @@ import {
   RingGeometry,
   SphereGeometry,
 } from 'three/webgpu'
+import { keepGloss } from '../finish.ts'
 import { abs, attribute, float, mix, positionLocal, sin, smoothstep, uniform, vec3 } from 'three/tsl'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { createRelief, pipe } from '../../scene/shapes.ts'
@@ -83,7 +84,7 @@ export function createWetHair(): Mesh {
     })
     return pipe(points, 0.0022 + (i % 4) * 0.0006, 20, 4)
   })
-  const hair = new Mesh(mergeGeometries(strands), new MeshStandardNodeMaterial({ color: 0x15110f, roughness: 0.28 }))
+  const hair = new Mesh(mergeGeometries(strands), keepGloss(new MeshStandardNodeMaterial({ color: 0x15110f, roughness: 0.28 })))
   for (const strand of strands) strand.dispose()
   return hair
 }

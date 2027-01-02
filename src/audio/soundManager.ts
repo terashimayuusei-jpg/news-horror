@@ -1,6 +1,7 @@
 import { type HauntId, isYardEvent, type WorldOmen, type YardEvent } from '../anomaly/anomalies.ts'
 import { type Atmosphere, cardAt, cardCount, clawStrokes, crackPeek, type Ending, ESCALATION, eyeballCount, footprintCount, gnawCount, GRIP_BEATS, hasOmen, intercomCall, loopDepth, NECK_BEATS, needleDrop, shadowCount, stormGust, TIMELINE, wadersNear, yardBeat, reflectionTurn } from '../anomaly/escalation.ts'
-import { ANOMALY_TIMING, EFFECT_LIMIT, HEAD_START } from '../broadcast/broadcastConfig.ts'
+import { ANOMALY_TIMING, EFFECT_LIMIT, HEAD_START, LIVE_LOOK, ON_AIR } from '../broadcast/broadcastConfig.ts'
+import type { Breakup } from '../broadcast/cameraSignal.ts'
 import { smooth } from '../broadcast/kit.ts'
 import { clingSeconds } from '../broadcast/models/forestSearch.ts'
 import { pulseBeats } from '../broadcast/models/pulse.ts'
@@ -13,7 +14,7 @@ import type { GameEvent, GameState, Slot } from '../core/gameState.ts'
 import type { TraceCue } from '../scene/traceKit.ts'
 import type { Footing } from '../scene/wayHome.ts'
 
-/** 音量の調整値。0 でそれぞれ無音。 */
+/** 音量の調整値。0 でそれぞれ無音。テレビとマイクの音質・スタジオの空調・風・ざわめきは、broadcastConfig.ts の ON_AIR.sound */
 export const SOUND = {
   master: 0.8,
   /** 部屋の空気・冷蔵庫の唸り */
@@ -177,6 +178,53 @@ const FIELD_AMBIENCE: Readonly<Record<SceneId, readonly [frequency: number, leve
   ramenFair: [820, 0.8],
 }
 
+/** マイクに当たる風と、人のざわめきの割合。書いていない現場には入れない */
+const MIC_AIR: Readonly<Partial<Record<SceneId, { wind?: number; murmur?: number }>>> = {
+  cityNight: { wind: 1.2 },
+  residential: { wind: 0.55 },
+  cabbageField: { wind: 0.8 },
+  highland: { wind: 1.2 },
+  backyard: { wind: 0.4 },
+  fuelStation: { wind: 0.5 },
+  saleFloor: { murmur: 0.5 },
+  waterside: { wind: 1 },
+  lotteryHall: { wind: 0.3, murmur: 1 },
+  grillBar: { murmur: 0.8 },
+  rooftop: { wind: 1 },
+  roadwork: { wind: 0.5 },
+  pileup: { wind: 0.9 },
+  snowPass: { wind: 1.4 },
+  jizoRoad: { wind: 0.5 },
+  oldTunnel: { wind: 0.7 },
+  oldBridge: { wind: 1.1 },
+  skyDeck: { murmur: 0.6 },
+  balloonField: { wind: 0.5, murmur: 0.9 },
+  yearMarket: { wind: 0.6, murmur: 1.2 },
+  bonusSeason: { murmur: 0.9 },
+  capybaraYard: { wind: 0.3, murmur: 0.5 },
+  memorialSite: { wind: 0.8 },
+  warehouse: { wind: 0.5 },
+  benchPark: { wind: 0.6 },
+  stargazing: { wind: 0.7 },
+  jubilee: { murmur: 0.8 },
+  popupStore: { murmur: 1 },
+  fishShop: { murmur: 0.7 },
+  liveHouse: { murmur: 1.2 },
+  bakeryShop: { murmur: 0.5 },
+  crashedStore: { wind: 0.5 },
+  rainyTown: { wind: 0.5 },
+  siege: { wind: 0.5, murmur: 0.3 },
+  bearTown: { wind: 0.5 },
+  islandPort: { wind: 1.3 },
+  forestSearch: { wind: 0.5 },
+  dominoHall: { murmur: 0.8 },
+  modelRailway: { murmur: 0.9 },
+  ramenFair: { wind: 0.3, murmur: 1.2 },
+}
+
+/** 聞き慣れた知らせの音。bulletin は緊急速報のチャイム、testTone は放送終了のテスト信号 */
+export type ChimeKind = 'bulletin' | 'testTone'
+
 /** 声に聞こえるための母音の共鳴（Hz）。あ・い・う・え・お */
 const VOWELS = [
   [730, 1090, 2440],
@@ -193,6 +241,12 @@ export interface SoundManager {
   step(footing: Footing, pace: number, index: number): void
   /** 帰り道の、見逃した異変の跡が立てる音 */
   trace(cue: TraceCue): void
+  /** 放送事故。seconds の間、音をプツッと断つ。everything が false なら、部屋とテレビの鳴り続ける音だけを断ち、効果音は残す */
+  triggerAudioDrop(seconds: number, everything?: boolean): void
+  /** 聞き慣れた知らせの音を、テレビから鳴らす。strange なら、音程とテンポがわずかに狂っている */
+  triggerChime(kind: ChimeKind, strange: boolean): void
+  /** 回線の乱れに合わせて、中継の音を途切れさせ、しばらく遅らせる */
+  breakUp(breakup: Breakup): void
   dispose(): void
 }
 
@@ -287,9 +341,12 @@ function createGraph(context: AudioContext) {
 
   const limiter = context.createDynamicsCompressor()
   limiter.connect(context.destination)
-  const master = gain(SOUND.master, limiter)
+  // 放送事故の無音。すべての音を断つ所と、鳴り続ける音だけを断つ所
+  const silence = gain(1, limiter)
+  const master = gain(SOUND.master, silence)
+  const hush = gain(1, master)
   // 鳴り続ける音。耳が聞こえなくなる演出では、残響と一緒にここで断つ
-  const ambience = gain(1, master)
+  const ambience = gain(1, hush)
 
   // 狭い部屋の短い残響。効果音と遠くの音に薄く足す
   const reverb = context.createConvolver()
@@ -312,18 +369,47 @@ function createGraph(context: AudioContext) {
   const windTone = filter('bandpass', 420, 1.4, wind)
   loop(white, windTone)
 
-  // TV のスピーカー。小さな筐体らしく高低を削る
-  const tv = gain(1, filter('highpass', 170, 0.5, filter('lowpass', 5200, 0.5, ambience)))
+  // TV のスピーカー。小さな筐体らしく高低を削り、声の張る所を持ち上げ、軽く圧縮する。効き具合は tuneSpeaker が決める
+  const makeup = gain(1, ambience)
+  const squeeze = context.createDynamicsCompressor()
+  squeeze.connect(makeup)
+  const highCut = filter('lowpass', 5200, 0.5, squeeze)
+  const presence = filter('peaking', ON_AIR.sound.presence.at, 0.8, highCut)
+  const lowCut = filter('highpass', 170, 0.5, presence)
+  const tv = gain(1, lowCut)
 
-  const voice = gain(0, tv)
-  const speaker = gain(1, voice)
+  // 中継の回線。乱れている間は途切れ、戻った後は、しばらく映像より遅れる
+  const line = gain(1, tv)
+  const lag = context.createDelay(1)
+  lag.connect(line)
+  const voice = gain(0, lag)
+  // 声を拾うピンマイク
+  const micLow = filter('highpass', 20, 0.6, voice)
+  const mic = filter('peaking', ON_AIR.sound.mic.at, 0.9, micLow)
+  const speaker = gain(1, mic)
+  /** 音質を、ON_AIR のとおりにするか、素のままにする */
+  const tuneSpeaker = (on: boolean): void => {
+    const { band, presence: lift, squeeze: press, mic: pin } = ON_AIR.sound
+    lowCut.frequency.value = on ? band[0] : 170
+    highCut.frequency.value = on ? band[1] : 5200
+    presence.gain.value = on ? lift.gain : 0
+    squeeze.threshold.value = on ? press.threshold : 0
+    squeeze.ratio.value = on ? press.ratio : 1
+    squeeze.knee.value = on ? 12 : 0
+    squeeze.attack.value = press.attack
+    squeeze.release.value = press.release
+    makeup.gain.value = on ? press.makeup : 1
+    micLow.frequency.value = on ? pin.lowCut : 20
+    mic.gain.value = on ? pin.gain : 0
+  }
+  tuneSpeaker(LIVE_LOOK.on)
   const voices = createVoicePlayer(context, speaker)
   // もう1人のキャスターの声は、同じ声を遅らせて作る
   const twinVoice = gain(0, tv)
-  const lag = context.createDelay(1)
-  lag.delayTime.value = ANOMALY_TIMING.twinLag
-  voice.connect(lag)
-  lag.connect(twinVoice)
+  const twinLag = context.createDelay(1)
+  twinLag.delayTime.value = ANOMALY_TIMING.twinLag
+  voice.connect(twinLag)
+  twinLag.connect(twinVoice)
 
   // 音声異変: 逆再生して歪ませた読み上げと、変調した鋸波と、金属的な唸り
   const distortion = gain(0, tv)
@@ -362,9 +448,27 @@ function createGraph(context: AudioContext) {
   for (const frequency of [183, 261.7, 431.1, 632.9]) oscillator('triangle', frequency, drone)
 
   // 中継現場の環境音
-  const field = gain(0, tv)
+  const field = gain(0, line)
   const fieldTone = filter('bandpass', 500, 0.5, field)
   loop(white, fieldTone)
+  // マイクの膜を風が叩く、低くくぐもった音
+  const micWind = gain(0, line)
+  const micWindTone = filter('lowpass', 420, 0.9, micWind)
+  loop(white, micWindTone)
+  // 聞き取れない、大勢の話し声。1人ずつ違う速さで途切れる
+  const murmur = gain(0, line)
+  for (const [i, [low, high]] of VOWELS.entries()) {
+    const talker = gain(0.5, murmur)
+    loop(white, filter('bandpass', low * 0.9, 8, talker))
+    loop(white, filter('bandpass', high, 11, gain(0.5, talker)))
+    oscillator('sine', 2.7 + i * 0.71, gain(0.3, talker.gain))
+    oscillator('sine', 0.31 + i * 0.13, gain(0.2, talker.gain))
+  }
+  // スタジオの空調と、機材のハム。小さなスピーカーでも聞こえるよう、50Hz の倍音で作り、低い所を削る前には通さない
+  const studioAir = gain(0, presence)
+  loop(white, filter('bandpass', 260, 0.5, gain(ON_AIR.sound.aircon, studioAir)))
+  const hums = gain(ON_AIR.sound.hum, studioAir)
+  for (const [frequency, level] of [[100, 1], [150, 0.5], [300, 0.34], [450, 0.12]]) oscillator('sine', frequency, gain(level, hums))
 
   const snow = gain(0, tv)
   loop(white, filter('highpass', 900, 0.5, snow))
@@ -443,7 +547,7 @@ function createGraph(context: AudioContext) {
   }
 
   return {
-    context, ambience, echo, room, fridge, night, wind, windTone, tv, alarm, alarmTones, whisperTv, whisperEar, whisperFormants, earSide, voice, voices, warped, effects, twinVoice, crowd, distortion, reversed, drone, field, fieldTone, snow, hum, siren, rain, sirenTone,
+    context, ambience, echo, room, fridge, night, wind, windTone, tv, alarm, alarmTones, whisperTv, whisperEar, whisperFormants, earSide, voice, voices, warped, effects, twinVoice, crowd, distortion, reversed, drone, field, fieldTone, micWind, micWindTone, murmur, studioAir, silence, hush, line, lag, tuneSpeaker, snow, hum, siren, rain, sirenTone,
     tone, burst, stopEffects,
   }
 }
@@ -2575,6 +2679,51 @@ function ringBulletin({ tone }: Graph): void {
   }
 }
 
+/** 速報と同じ音が、わずかに狂っている。半音に満たないずれと、つまずくような間。最後の音だけ、沈み続ける */
+function ringStrangeBulletin({ tone }: Graph): void {
+  const notes = [[622, 1, 0], [466, 0.958, 0.27], [622, 1.034, 0.48], [466, 0.941, 0.83], [349, 0.972, 1.16]] as const
+  for (const [i, [note, ratio, delay]] of notes.entries()) {
+    const from = note * ratio
+    const last = i === notes.length - 1
+    const seconds = last ? 2.6 : 0.36
+    tone({ bus: 'tv', type: 'triangle', from, to: last ? from * 0.84 : from * 0.992, attack: 0.003, seconds, gain: SOUND.bulletin, delay })
+    // 倍音が合っていないので、うなる
+    tone({ bus: 'tv', from: from * 2.93, to: last ? from * 2.5 : from * 2.93, attack: 0.002, seconds: seconds * 0.4, gain: SOUND.bulletin * 0.4, delay })
+  }
+}
+
+/** 放送終了のテスト信号。strange なら、音の高さが少しずつ下がりながら揺れ、途中で一度、息をつくように途切れる */
+function playTestTone({ tone }: Graph, strange: boolean): void {
+  const gain = ON_AIR.sound.testTone / SOUND.relay
+  if (!strange) {
+    tone({ bus: 'tv', from: 1000, attack: 0.004, hold: 2.95, seconds: 3, gain })
+    return
+  }
+  const pitches = [1000, 996, 1004, 989, 995, 976, 981, 952]
+  for (const [i, from] of pitches.entries()) {
+    const at = i * 0.42 + (i >= 5 ? 0.31 : 0)
+    tone({ bus: 'tv', from, to: pitches[i + 1] ?? 870, attack: 0.012, hold: 0.41, seconds: 0.43, gain, delay: at })
+    tone({ bus: 'tv', from: from * 1.0065, attack: 0.05, hold: 0.38, seconds: 0.43, gain: gain * 0.5, delay: at })
+  }
+}
+
+const CHIMES: Readonly<Record<ChimeKind, (graph: Graph, strange: boolean) => void>> = {
+  bulletin: (graph, strange) => (strange ? ringStrangeBulletin : ringBulletin)(graph),
+  testTone: playTestTone,
+}
+
+/** 変な緊急速報。見逃したときに、狂ったチャイムが鳴る */
+const STRANGE_BULLETINS: ReadonlySet<string> = new Set(['ANM-61', 'ANM-62', 'ANM-63'])
+
+/** node の音を、seconds の間だけ断つ。断っている間にもう一度呼ぶと、そこから数え直す */
+function cutSound({ context }: Graph, { gain }: GainNode, seconds: number): void {
+  const now = context.currentTime
+  gain.cancelScheduledValues(now)
+  gain.setTargetAtTime(0, now, 0.0012)
+  gain.setValueAtTime(0, now + Math.max(seconds - 0.004, 0.02))
+  gain.linearRampToValueAtTime(1, now + Math.max(seconds, 0.03))
+}
+
 /** 青い画面。途切れる音に始まり、文が書き換わる瞬間に跳ねる。 */
 function playBlueScreen({ tone, burst }: Graph): void {
   const { turn } = TIMELINE.blueScreen
@@ -2793,6 +2942,9 @@ export function createSoundManager(): SoundManager {
   let voiced: readonly Slot[] = []
   /** 緊急速報の知らせを鳴らし終えたか */
   let alerted = false
+  /** テレビの音は、番組の場面が替わると止まる。替わった後に鳴らすため、次の update の終わりまで待たせる */
+  let waiting: (() => void)[] = []
+  let tunedLook = LIVE_LOOK.on
 
   const reportError = (error: unknown): void => console.error('音声を操作できませんでした', error)
 
@@ -2817,7 +2969,7 @@ export function createSoundManager(): SoundManager {
   document.addEventListener('visibilitychange', handleVisibility)
 
   /** 映像の異変が進む時刻に合わせて、現場の音を鳴らす。ニュース以外のパートでは音楽を鳴らす。 */
-  const updateRelay = (g: Graph, frame: BroadcastFrame, airing: boolean): void => {
+  const updateRelay = (g: Graph, time: number, frame: BroadcastFrame, airing: boolean): void => {
     const { effects, interlude } = frame
     const onAir = frame.signal === 'on'
     // 指摘された・枠が変わった・電源が切れたら、鳴りかけの音も止める
@@ -2842,10 +2994,16 @@ export function createSoundManager(): SoundManager {
     if (airing) alerted = alert !== null
 
     // スタジオだけが映っている間は、現場の空気の音を切る
+    const look = LIVE_LOOK.on ? 1 : 0
+    const studioMic = (open: number): void => glide(g, g.studioAir.gain, onAir ? open * look : 0, 0.05)
     if (frame.interlude || frame.commentary || frame.cut.studio) {
-      glide(g, g.field.gain, 0, 0.05)
+      // タイトルが画面を覆っている間は、音楽だけにする
+      studioMic(interlude && cardLevel(interlude) > 0.5 ? 0 : 1)
+      for (const { gain } of [g.field, g.micWind, g.murmur]) glide(g, gain, 0, 0.05)
       return
     }
+    // ワイプにキャスターが出ている間は、スタジオのマイクも開いている
+    studioMic(frame.presented ? 0.5 : 0.18)
     // 貼りつく音は、捜索の映像に替わるたびに鳴る。異変の経過ではなく、カットの経過に合わせる
     const { cut } = frame
     const cling = onAir && effects.video === 'clingingGod' && cut.camera === 0 && cut.insert === null ? clingSeconds(cut, effectSeconds) : -9
@@ -2860,6 +3018,14 @@ export function createSoundManager(): SoundManager {
     if (effects.video === 'midnightSun') presence *= 0.4
     glide(g, g.fieldTone.frequency, frequency, 0.05)
     glide(g, g.field.gain, presence * SOUND.fieldAmbience, 0.05)
+    // 差し込み映像は別の場所で撮ってあるので、現場の風とざわめきは入らない
+    const { wind = 0, murmur = 0 } = MIC_AIR[frame.news.scene] ?? {}
+    const live = presence > 0 && cut.insert === null ? look : 0
+    // 吹いてはやむ。強い風ほど、音が割れる
+    const gust = Math.max(0, 0.34 + 0.4 * Math.sin(time * 0.53) + 0.3 * Math.sin(time * 1.27 + 2) + 0.22 * Math.sin(time * 3.1 + 1))
+    glide(g, g.micWind.gain, live * wind * ON_AIR.sound.wind * gust ** 1.6, 0.06)
+    glide(g, g.micWindTone.frequency, 240 + 260 * gust, 0.08)
+    glide(g, g.murmur.gain, live * murmur * ON_AIR.sound.murmur * (0.85 + 0.15 * Math.sin(time * 0.37)), 0.1)
   }
 
   /** いまの枠と次の枠で流れうる読み上げを、先に読み込んでおく */
@@ -3203,6 +3369,14 @@ export function createSoundManager(): SoundManager {
     }
   }
 
+  const chimeSoon = (g: Graph, kind: ChimeKind, strange: boolean): void => void waiting.push(() => CHIMES[kind](g, strange))
+
+  /** 見逃した瞬間。部屋とテレビの音が一瞬途切れ、結果の音だけが残る */
+  const answerMiss = (g: Graph, { misses }: Readonly<GameState>): void => {
+    if (LIVE_LOOK.on) cutSound(g, g.hush, ON_AIR.sound.missedDrop)
+    if (STRANGE_BULLETINS.has(misses.at(-1)?.id ?? '')) chimeSoon(g, 'bulletin', true)
+  }
+
   return {
     update(elapsedSeconds, state, atmosphere, frame) {
       if (!graph) return
@@ -3210,11 +3384,17 @@ export function createSoundManager(): SoundManager {
       if (graph.context.state !== 'running') return
       const time = Math.max(elapsedSeconds, 0)
       tuneSpeech(frame.speech, time)
-      updateRelay(graph, frame, state.phase === 'airing' || state.phase === 'checking' || state.phase === 'resolved')
+      if (tunedLook !== LIVE_LOOK.on) {
+        tunedLook = LIVE_LOOK.on
+        graph.tuneSpeaker(tunedLook)
+      }
+      updateRelay(graph, time, frame, state.phase === 'airing' || state.phase === 'checking' || state.phase === 'resolved')
       updateTv(graph, time, atmosphere, frame)
       updateIntrusion(graph, time, state, frame)
       const urgentSeconds = !frame.interlude && !frame.commentary && frame.urgent && frame.signal === 'on' ? frame.slotSeconds : 0
       updateRoom(graph, time, state, smooth(8, 34, urgentSeconds), atmosphere.outside, atmosphere.outside && atmosphere.traces['ANM-52'] !== undefined)
+      for (const play of waiting) play()
+      waiting = []
     },
     play(event, state) {
       if (!graph) return
@@ -3292,12 +3472,14 @@ export function createSoundManager(): SoundManager {
           break
         case 'world':
           if (state.lastOutcome?.kind === 'world') playOmen(graph, state.lastOutcome.omen)
+          answerMiss(graph, state)
           break
         case 'erode':
           burst({ filter: 'bandpass', from: 300, to: 2400, q: 2, attack: 1, seconds: 1.15, gain: 0.45 })
           tone({ type: 'sawtooth', from: 73, to: 55, delay: 1.05, seconds: 1.8, gain: 0.4, lowpass: 500 })
           tone({ type: 'sawtooth', from: 77.5, to: 58, delay: 1.05, seconds: 1.8, gain: 0.4, lowpass: 500 })
           if (state.lastOutcome?.kind === 'player_erode') playHaunt(graph, state.lastOutcome.haunt)
+          answerMiss(graph, state)
           break
         case 'dying':
           graph.stopEffects()
@@ -3305,6 +3487,8 @@ export function createSoundManager(): SoundManager {
           break
         case 'finished':
           for (const [i, from] of [392, 330, 262].entries()) tone({ from, seconds: 1.8, gain: 0.1, delay: i * 0.45 })
+          // 放送が終わると、テスト信号だけが残る。何かを見逃した夜は、その音が狂っている
+          chimeSoon(graph, 'testTone', state.damage.scars.length + state.damage.haunts.length > 0)
           break
         case 'sleep':
           playSleep(graph)
@@ -3312,6 +3496,37 @@ export function createSoundManager(): SoundManager {
         case 'blue':
           playBlueScreen(graph)
           break
+      }
+    },
+    triggerAudioDrop(seconds, everything = true) {
+      if (graph) cutSound(graph, everything ? graph.silence : graph.hush, seconds)
+    },
+    triggerChime(kind, strange) {
+      if (graph) chimeSoon(graph, kind, strange)
+    },
+    breakUp({ intensity, freeze, burst, lag }) {
+      if (!graph) return
+      const now = graph.context.currentTime
+      const { gain } = graph.line
+      const { delayTime } = graph.lag
+      gain.cancelScheduledValues(now)
+      delayTime.cancelScheduledValues(now)
+      // 絵が崩れている間は細かく途切れ、止まっている間は聞こえない
+      const resume = now + burst + freeze
+      for (let at = now, open = false; at < now + burst; at += 0.018 + Math.random() * 0.03, open = !open) gain.setValueAtTime(open ? 1 : 1 - intensity, at)
+      gain.setValueAtTime(intensity > 0.4 ? 0 : 1 - intensity, now + burst)
+      delayTime.setValueAtTime(lag, now + burst + 0.01)
+      gain.setValueAtTime(1, resume)
+      // 遅れを取り戻す所は、一瞬だけ途切れる
+      const caught = resume + ON_AIR.glitch.lagSeconds
+      gain.setValueAtTime(0, caught)
+      delayTime.setValueAtTime(0, caught + 0.01)
+      gain.setValueAtTime(1, caught + 0.03)
+      // 符号の壊れた音が、小さく弾ける
+      const count = Math.round(3 + intensity * 7)
+      for (let i = 0; i < count; i++) {
+        const delay = (i / count) * (burst + freeze) * (0.7 + Math.random() * 0.3)
+        graph.burst({ bus: 'tv', filter: 'bandpass', from: 900 + Math.random() * 2800, q: 3, attack: 0.001, seconds: 0.03, gain: 0.5 * intensity, delay })
       }
     },
     step(footing, pace, index) {

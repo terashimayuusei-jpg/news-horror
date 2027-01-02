@@ -1,4 +1,5 @@
 import { type BufferGeometry, Color, DoubleSide, Group, InstancedMesh, Matrix4, MeshLambertNodeMaterial, MeshStandardNodeMaterial, Quaternion, SphereGeometry, Vector3, Euler } from 'three/webgpu'
+import { keepGloss } from '../finish.ts'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { createRelief, pipe, roundedBox, sheet } from '../../scene/shapes.ts'
 import { addMesh, markDynamic, smooth, type SurfaceLibrary, type Vec3, worldBox } from '../kit.ts'
@@ -125,7 +126,7 @@ export function createBerryBed(library: SurfaceLibrary, [from, to]: readonly [nu
     tinted(new SphereGeometry(0.0055, 6, 4).translate(0, 0.002, 0), 0xb08c24),
   ].map(plain))
   const leafy = new MeshLambertNodeMaterial({ vertexColors: true, side: DoubleSide })
-  const juicy = fine ? new MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.3, side: DoubleSide }) : leafy
+  const juicy = fine ? keepGloss(new MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.3, side: DoubleSide })) : leafy
   for (const [shape, material, list] of [[createLeafSpray(fine), leafy, leaves], [createHangingStem(fine), leafy, stems], [createBerryGeometry(fine), juicy, ripe], [createBerryGeometry(fine, 0), juicy, green], [petals, leafy, flowers]] as const) {
     const mesh = new InstancedMesh(shape, material, list.length)
     list.forEach((matrix, i) => {
@@ -190,7 +191,7 @@ export function createBerryPack(seed: number, columns = 4, rows = 3): Group {
     addMesh(pack, roundedBox([w + 0.006, 0.034, 0.002], 0.0008), clear, [0, 0.018, (s * d) / 2]).castShadow = false
     addMesh(pack, roundedBox([0.002, 0.034, d], 0.0008), clear, [(s * w) / 2, 0.018, 0]).castShadow = false
   }
-  const juicy = new MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.26, side: DoubleSide })
+  const juicy = keepGloss(new MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.26, side: DoubleSide }))
   const berry = createBerryGeometry(true)
   for (let i = 0; i < columns * rows; i++) {
     const [x, z] = [((i % columns) - (columns - 1) / 2) * 0.041, (Math.floor(i / columns) - (rows - 1) / 2) * 0.045]

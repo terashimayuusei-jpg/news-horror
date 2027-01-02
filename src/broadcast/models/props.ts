@@ -5,6 +5,7 @@ import {
   Color,
   type ColorRepresentation,
   ConeGeometry,
+  CustomBlending,
   CylinderGeometry,
   DoubleSide,
   ExtrudeGeometry,
@@ -16,6 +17,8 @@ import {
   MeshBasicNodeMaterial,
   MeshStandardNodeMaterial,
   type Object3D,
+  OneFactor,
+  OneMinusSrcAlphaFactor,
   PlaneGeometry,
   type PointLight,
   Shape,
@@ -27,7 +30,8 @@ import {
   Vector2,
   Vector3,
 } from 'three/webgpu'
-import { color, float, mix, normalView, smoothstep, step, texture, uniform, uv, vec2 } from 'three/tsl'
+import { keepGloss } from '../finish.ts'
+import { color, float, mix, normalView, positionViewDirection, smoothstep, step, texture, uniform, uv, vec2 } from 'three/tsl'
 import { ANOMALY_TIMING } from '../broadcastConfig.ts'
 import { addMesh, clamp01, glow, loft, markDynamic, mergeStatic, type Ring, smooth, type SurfaceLibrary, type Vec3, worldBox } from '../kit.ts'
 import { createRelief, roundedBox, sheet, turned } from '../../scene/shapes.ts'
@@ -82,9 +86,22 @@ type Tone = Parameters<typeof tinted>[1]
 export type Brush = (parent: Object3D, geometry: BufferGeometry, tone: Tone, at?: Vec3, rotation?: Vec3) => Mesh
 
 /** 塗り分けを頂点の色で行う材質。何色で作っても、描画は1回にまとまる。 */
-export function brush(roughness: number, metalness = 0): Brush {
+export function brush(roughness: number, metalness = 0, wet = false): Brush {
   const material = new MeshStandardNodeMaterial({ vertexColors: true, roughness, metalness })
+  if (wet) keepGloss(material)
   return (parent, geometry, tone, at, rotation) => addMesh(parent, tinted(geometry, tone), material, at, rotation)
+}
+
+/**
+ * 向こう側が透けるガラスと樹脂。正面は透け、縁ほど濃くなり、つやだけは透けずに残る（普通の半透明では、つやまで薄くなる）。
+ * body と edge は、正面と縁の濃さ（0〜1）
+ */
+export function createClear(tint: ColorRepresentation, body: number, edge: number, roughness = 0.05): MeshStandardNodeMaterial {
+  const material = new MeshStandardNodeMaterial({ roughness, transparent: true, depthWrite: false, fog: false, blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor })
+  const cover = mix(float(body), float(edge), float(1).sub(normalView.dot(positionViewDirection).abs()).pow(2.5)).toVar()
+  material.colorNode = color(new Color(tint)).mul(cover)
+  material.opacityNode = cover
+  return material
 }
 
 const BOOK_TITLES = ['海の地図', '冬の庭', '町の歴史', '星の図鑑', '小さな駅', '旅の手帖', '川と暮らし', '料理の基本', '山の便り', '昔ばなし', '植物の世界', '日本の祭り', '朝の散歩', '古い時計', '森の音', '鉄道の旅', '手紙', '季節の花', '鳥の観察', '短編集', '港町', '工作入門', '天気の話', '詩集']
@@ -894,7 +911,7 @@ export function createCagePanel(library: SurfaceLibrary, intact: Group, width: n
   furred([slab(0.6, -1.1, 0.14, 0.16), slab(0.64, -1.02, 0.34, 0.34), slab(0.7, -0.88, 0.42, 0.42), slab(0.79, -0.68, 0.33, 0.31), slab(0.83, -0.5, 0.21, 0.2), slab(0.86, -0.38, 0.15, 0.145)], 24, 1100, 0.11)
   furred([slab(0.86, -0.46, 0.12, 0.12), slab(0.88, -0.34, 0.148, 0.132), slab(0.855, -0.23, 0.122, 0.106), slab(0.81, -0.13, 0.076, 0.068), slab(0.792, -0.06, 0.06, 0.05), slab(0.79, -0.03, 0.036, 0.03), slab(0.79, -0.024, 0.004, 0.004)], 22, 420, 0.036)
   furred([slab(0.79, -0.32, 0.09, 0.05), slab(0.745, -0.2, 0.066, 0.034), slab(0.712, -0.09, 0.048, 0.022), slab(0.704, -0.055, 0.012, 0.01)], 14, 90, 0.03)
-  const wet = new MeshStandardNodeMaterial({ color: 0x050404, roughness: 0.2 })
+  const wet = keepGloss(new MeshStandardNodeMaterial({ color: 0x050404, roughness: 0.2 }))
   addMesh(beast, new SphereGeometry(1, 12, 8).scale(0.028, 0.02, 0.02), wet, [0, 0.812, -0.028])
   const eye = glow(0x8a6c34, 0.9)
   for (const s of [-1, 1]) {

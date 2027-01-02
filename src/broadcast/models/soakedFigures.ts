@@ -1,4 +1,5 @@
 import { type BufferGeometry, Color, CylinderGeometry, DoubleSide, Group, HalfFloatType, HemisphereLight, LinearFilter, LinearMipmapLinearFilter, LinearSRGBColorSpace, Mesh, MeshStandardNodeMaterial, type Node, type Object3D, OrthographicCamera, RenderTarget, Scene, SphereGeometry, SpotLight, type WebGPURenderer } from 'three/webgpu'
+import { keepGloss } from '../finish.ts'
 import { color, float, max, mix, mx_noise_float, positionGeometry, smoothstep, vec2 } from 'three/tsl'
 import { createRelief, sheet } from '../../scene/shapes.ts'
 import { addMesh, loft, markDynamic, mergeStatic, type Ring, smooth, type SurfaceLibrary, type Vec3 } from '../kit.ts'
@@ -156,9 +157,9 @@ function buildSoakedKit(library: SurfaceLibrary): SoakedKit {
   // 水を含んだ布と肌。街灯をわずかに照り返す
   const robe = library.material('cloth', SOAKED.robe).clone()
   Object.assign(robe, { roughnessMap: null, roughness: 0.42 })
-  const skin = new MeshStandardNodeMaterial({ color: SOAKED.skin, roughness: 0.36 })
-  const scalp = new MeshStandardNodeMaterial({ color: 0x090808, roughness: 0.3 })
-  const locks = new MeshStandardNodeMaterial({ color: 0x0c0b0b, roughness: 0.34, side: DoubleSide })
+  const skin = keepGloss(new MeshStandardNodeMaterial({ color: SOAKED.skin, roughness: 0.36 }))
+  const scalp = keepGloss(new MeshStandardNodeMaterial({ color: 0x090808, roughness: 0.3 }))
+  const locks = keepGloss(new MeshStandardNodeMaterial({ color: 0x0c0b0b, roughness: 0.34, side: DoubleSide }))
   // 耳は髪に隠れる
   const visage = new Mesh(createFaceGeometry(56), createDrownedFace())
   const cap = new SphereGeometry(1, 28, 20)

@@ -22,7 +22,7 @@ import {
   Vector3,
 } from 'three/webgpu'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { CAMERA, QUALITY } from './broadcastConfig.ts'
+import { CAMERA, LIVE_LOOK, ON_AIR, QUALITY } from './broadcastConfig.ts'
 import type { NewsContent } from './newsFeed.ts'
 import { createPhotoSurface } from './photoSurfaces.ts'
 import { type Surface, type SurfaceId, SURFACES } from './textures.ts'
@@ -308,6 +308,43 @@ export function createSpot(
  */
 export const FOOTAGE_FRAME = { x: 0, y: 0, w: 880, h: 495 } as const
 
+const hash = (n: number): number => {
+  const v = Math.sin(n * 127.1) * 43758.5453
+  return v - Math.floor(v)
+}
+
+/** 滑らかにつながる、繰り返しのない揺れ（-1〜1） */
+function wander(time: number, seed: number): number {
+  const step = Math.floor(time)
+  const t = time - step
+  const [from, to] = [hash(step + seed * 57.3), hash(step + 1 + seed * 57.3)]
+  return (from + (to - from) * t * t * (3 - 2 * t)) * 2 - 1
+}
+
+/** 肩に担いだカメラの揺れ。体の重心が流れ、ときどき足を踏み替えて、すぐに構え直す。time だけで決まるので、カットをまたいでもつながる */
+function shoulderSway(time: number, seed: number): number {
+  const { tremor, jolt, joltEvery } = ON_AIR.shoulder
+  const beat = Math.floor(time / joltEvery + seed * 0.37)
+  const since = time - (beat - seed * 0.37 + hash(beat + 3.7) * 0.5) * joltEvery
+  const kick = since > 0 ? (hash(beat * 3.1 + seed) * 2 - 1) * (1 - Math.exp(-since * 14)) * Math.exp(-since * 3.2) * Math.cos(since * 7) : 0
+  return wander(time * 0.45, seed) + wander(time * 1.25, seed + 11) * 0.42 + wander(time * 7.5, seed + 23) * tremor + kick * jolt
+}
+
+/** 電動ズームの進み（0〜1）。急に動き出して急に止まり、歯車の刻みで、わずかにカクつく */
+function servoZoom(progress: number): number {
+  const { from, to, steps, jerk } = ON_AIR.servo
+  const t = clamp01((progress - from) / (to - from))
+  return t - (Math.sin(t * steps * Math.PI * 2) * jerk) / (steps * Math.PI * 2)
+}
+
+/** オートフォーカスの迷い（0〜1）。始まりでぼけていて、行き過ぎては戻りながら合う */
+function huntFocus(seconds: number): number {
+  const { seconds: length, hunt } = ON_AIR.focus
+  if (seconds < 0 || seconds > length) return 0
+  const left = 1 - seconds / length
+  return left * left * Math.abs(Math.cos(seconds * hunt))
+}
+
 /** 中継カメラ。被写体がワイプと帯を避けた左上寄りに来るよう、光軸をずらす。 */
 export class FieldCamera {
   readonly camera: PerspectiveCamera
@@ -317,6 +354,10 @@ export class FieldCamera {
   private readonly handheld: number
   private readonly zoomIn: number
   private readonly zoomSeconds: number
+  /** カメラごとに違う揺れにするための種 */
+  private readonly seed: number
+  /** ピントのぼけ（0〜1） */
+  defocus = 0
 
   constructor(
     fov: number,
@@ -332,6 +373,7 @@ export class FieldCamera {
     this.handheld = handheld
     this.zoomIn = zoomIn
     this.zoomSeconds = zoomSeconds
+    this.seed = Math.floor(hash(position[0] * 3.1 + position[1] * 7.7 + position[2] * 1.3 + fov) * 40)
     this.camera = new PerspectiveCamera(fov, 16 / 9, 0.1, 900)
     this.setFilling(false)
     this.update(0, 0)
@@ -354,11 +396,20 @@ export class FieldCamera {
     camera.position.x += wave(0.61, 1.13, 1) * p
     camera.position.y += (Math.sin(time * 1.45) * 0.7 + wave(0.9, 2.1, 2) * 0.3) * p
     camera.lookAt(this.target)
-    const angle = CAMERA.shakeAngle * handheld
-    camera.rotation.x += (wave(1.1, 2.7, 3) + wave(6.3, 9.1, 4) * 0.18) * angle
-    camera.rotation.y += (wave(0.8, 2.2, 5) + wave(5.7, 8.3, 6) * 0.18) * angle
-    camera.rotation.z += wave(0.7, 1.7, 7) * angle * 0.5
-    camera.fov = this.fov * (1 - this.zoomIn * smooth(0, this.zoomSeconds, cutSeconds))
+    if (LIVE_LOOK.on) {
+      // 望遠では、揺れが大きく見えすぎないよう、脇を締める。1を超える揺れは、もともと大きく作ってある分なので控えめに足す
+      const angle = ON_AIR.shoulder.angle * (handheld > 1 ? 1 + (handheld - 1) * 0.5 : handheld) * Math.min(Math.sqrt(this.fov / 40), 1)
+      camera.rotation.x += shoulderSway(time, this.seed + 1) * angle
+      camera.rotation.y += shoulderSway(time, this.seed + 2) * angle
+      camera.rotation.z += shoulderSway(time * 0.8, this.seed + 3) * angle * 0.6
+    }
+    const progress = cutSeconds / this.zoomSeconds
+    camera.fov = this.fov * (1 - this.zoomIn * (LIVE_LOOK.on ? servoZoom(progress) : smooth(0, 1, progress)))
+    // 画が切り替わった直後と、ズームの回り始め・止まり際に、ピントを探す。三脚に据えた映像では迷わない
+    const { from, to } = ON_AIR.servo
+    const moved = Math.min(this.zoomIn / 0.1, 1) * 0.6
+    const hunting = Math.max(huntFocus(cutSeconds), huntFocus(cutSeconds - (from + 0.06) * this.zoomSeconds) * moved, huntFocus(cutSeconds - to * this.zoomSeconds) * moved)
+    this.defocus = hunting * smooth(0.25, 0.6, handheld)
     camera.updateProjectionMatrix()
   }
 }

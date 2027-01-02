@@ -161,7 +161,7 @@ export function createGrillBar(library: SurfaceLibrary): Group {
   addMesh(bar, new CylinderGeometry(0.16, 0.16, 0.4, 24), hood, [0, 2.55, -0.08])
 
   // 奥の棚の酒瓶・徳利・重ねた皿
-  const [gloss, matte] = [brush(0.28), brush(0.75)]
+  const [glassy, gloss, matte] = [brush(0.1), brush(0.28), brush(0.75)]
   const bottle = turned([[0, 0], [0.044, 0], [0.046, 0.008], [0.046, 0.19], [0.04, 0.225], [0.019, 0.27], [0.0165, 0.33], [0.019, 0.334], [0.019, 0.348], [0, 0.35]], 18)
   const labels = [0xb0a88e, 0x8c2a22, 0x9c8c52, 0x2e4a72, 0xa49c8a]
   for (const [row, y] of [1.22, 1.62].entries()) {
@@ -174,7 +174,7 @@ export function createGrillBar(library: SurfaceLibrary): Group {
         const glass = [0x2c3a1e, 0x4a2a14, 0x24361f, 0x1d2c44, 0x38281a][Math.floor(random() * 5)]
         const wrap = labels[Math.floor(random() * labels.length)]
         const cap = random() < 0.5 ? 0x9a8a4a : 0x7a2620
-        gloss(bar, bottle.clone(), (_, py) => new Color(py > 0.31 ? cap : py > 0.055 && py < 0.165 ? wrap : glass), [x, y + 0.015, BAR.wall + 0.13 + (random() - 0.5) * 0.03])
+        glassy(bar, bottle.clone(), (_, py) => new Color(py > 0.31 ? cap : py > 0.055 && py < 0.165 ? wrap : glass), [x, y + 0.015, BAR.wall + 0.13 + (random() - 0.5) * 0.03])
       } else if (kind < 0.82) {
         gloss(bar, turned([[0, 0], [0.03, 0], [0.038, 0.03], [0.037, 0.075], [0.016, 0.115], [0.017, 0.14], [0.023, 0.15], [0, 0.146]], 18), [0x8f8a7c, 0x3c4a58, 0x5a4434][i % 3], [x, y + 0.015, BAR.wall + 0.14])
       } else if (row === 0) {

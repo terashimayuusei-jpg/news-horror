@@ -49,7 +49,7 @@ export function createWholeSalmon(seed: number): Group {
 export function createFishShop(library: SurfaceLibrary): Group {
   const shop = new Group()
   const random = createRandom(521)
-  const [matte, wet, steel] = [brush(0.85), brush(0.3), brush(0.35, 0.7)]
+  const [matte, wet, steel] = [brush(0.85), brush(0.3, 0, true), brush(0.35, 0.7)]
   const [w, deep, high] = [5.6, 4.2, 2.75]
   // 奥と横の壁は、白いタイル張り
   const tiles = createPicture(512, 512, 522, (ctx, pw, ph, roll) => {

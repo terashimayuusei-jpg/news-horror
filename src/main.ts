@@ -14,7 +14,7 @@ import {
 import { ANOMALIES, effectsOf, type FatalEnding, FINALE_OUTCOME, type HauntId, isYardEvent, type YardEvent } from './anomaly/anomalies.ts'
 import { ambushAhead, type Atmosphere, computeAtmosphere, createTicker, ESCALATION, hasOmen, TIMELINE, tracesAhead, tracesOn } from './anomaly/escalation.ts'
 import { createSoundManager } from './audio/soundManager.ts'
-import { QUALITY, REALISM } from './broadcast/broadcastConfig.ts'
+import { LIVE_LOOK, ON_AIR, QUALITY, REALISM } from './broadcast/broadcastConfig.ts'
 import { finishMaterials } from './broadcast/finish.ts'
 import { disposeSceneResources, nextFrame } from './broadcast/kit.ts'
 import { createBroadcastProgram } from './broadcast/program.ts'
@@ -240,6 +240,20 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
   /** 最後に足音を鳴らした歩数 */
   let steps = 0
 
+  /** 放送事故。映像が崩れて一瞬止まり、音もしばらくずれる。intensity は 0〜1 */
+  const triggerBroadcastGlitch = (intensity: number): void => sound.breakUp(program.triggerBroadcastGlitch(intensity))
+  /** 次に回線が乱れるまでの秒数。異変の手がかりにならないよう、乱数だけで決める */
+  let calm = ON_AIR.glitch.every ? MathUtils.randFloat(...ON_AIR.glitch.every) : Infinity
+  const breakUpSometimes = (delta: number, frame: BroadcastFrame): void => {
+    const { every, strength: [least, most] } = ON_AIR.glitch
+    // 現場の映像が出ている間だけ。「確認中」や結果を見せる間は待つ
+    if (!every || !LIVE_LOOK.on || game.state.phase !== 'airing' || frame.interlude || frame.commentary || frame.urgent || frame.cut.studio || frame.cut.insert !== null) return
+    calm -= delta
+    if (calm > 0) return
+    triggerBroadcastGlitch(MathUtils.randFloat(least, most))
+    calm = MathUtils.randFloat(...every)
+  }
+
   const encyclopedia = createEncyclopedia()
   const game = createGame({
     isReady,
@@ -257,6 +271,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
         walker.begin(ROOM_WALK)
       }
       sound.play(event, game.state)
+      if ((event === 'world' || event === 'erode') && LIVE_LOOK.on) triggerBroadcastGlitch(ON_AIR.glitch.missed)
     },
     onFound(id, inPicture) {
       encyclopedia.record(id)
@@ -643,6 +658,20 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
       })
   }
 
+  /** DEV 専用: 放送事故と音の演出を、数字のキーで試す。Shift を押しながらだと、3 と 4 は正常版になる */
+  const handleTestKey = ({ code, shiftKey, repeat }: KeyboardEvent): void => {
+    if (repeat) return
+    if (code === 'Digit1') triggerBroadcastGlitch(shiftKey ? 0.35 : 0.9)
+    if (code === 'Digit2') sound.triggerAudioDrop(1.5)
+    if (code === 'Digit3') sound.triggerChime('bulletin', !shiftKey)
+    if (code === 'Digit4') sound.triggerChime('testTone', !shiftKey)
+    if (code === 'Digit0') LIVE_LOOK.on = !LIVE_LOOK.on
+  }
+  if (import.meta.env.DEV) {
+    window.addEventListener('keydown', handleTestKey)
+    Object.assign(window, { triggerBroadcastGlitch, triggerAudioDrop: sound.triggerAudioDrop, triggerChime: sound.triggerChime })
+  }
+
   const timer = new Timer()
   timer.connect(document)
   let drawnAt = -Infinity
@@ -683,6 +712,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     hud.update(atmosphere)
     debugPanel?.update()
     sound.update(elapsed, game.state, atmosphere, frame)
+    breakUpSometimes(delta, frame)
     // 振り向くなどして TV が映らない間は、番組を撮らない
     if (!atmosphere.tvHidden && frames++ % QUALITY.shotEvery === 0 && tv.isInView(camera)) program.render(elapsed, frame)
     if (!atmosphere.outside) renderer.render(scene, camera)
@@ -737,6 +767,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     await Promise.allSettled([preparing, gathering])
     await renderer.setAnimationLoop(null)
     window.removeEventListener('resize', resize)
+    window.removeEventListener('keydown', handleTestKey)
     timer.dispose()
     input.dispose()
     walker.dispose()

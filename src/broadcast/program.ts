@@ -17,9 +17,11 @@ import {
   QuadMesh,
   RenderTarget,
   Scene,
+  SpotLight,
   SRGBColorSpace,
   type Texture,
   Vector2,
+  Vector3,
   type WebGPURenderer,
 } from 'three/webgpu'
 import {
@@ -42,7 +44,8 @@ import {
 import { bloom } from 'three/addons/tsl/display/BloomNode.js'
 import { markLoad, PROFILING } from '../core/profiler.ts'
 import type { OwnRoomPhoto } from '../scene/ownRoomPhoto.ts'
-import { ANOMALY_TIMING, FILTER, PROP_HIT, QUALITY, REALISM } from './broadcastConfig.ts'
+import { ANOMALY_TIMING, FILTER, LIVE_LOOK, ON_AIR, PROP_HIT, QUALITY, REALISM } from './broadcastConfig.ts'
+import { type Breakup, breakupAt, createCameraSignal, planBreakup, throughLens } from './cameraSignal.ts'
 import { COMMENTARIES } from './commentary.ts'
 import { createContactShade } from './contactShade.ts'
 import type { FieldScene } from './fieldKit.ts'
@@ -81,6 +84,8 @@ export interface BroadcastProgram {
   /** TV 画面に貼る完成映像。左上が原点（V が下向き）。 */
   texture: Texture
   render(elapsedSeconds: number, frame: BroadcastFrame): void
+  /** 回線の乱れ（放送事故）を起こす。intensity は 0〜1。音も合わせるため、起きることの中身を返す */
+  triggerBroadcastGlitch(intensity: number): Breakup
   /** TV が画面に映る幅（px）に合わせて、3D 映像の解像度を決める */
   setDisplayWidth(pixels: number): void
   /** その点に、いま異変が起きている小物が映っているか */
@@ -122,6 +127,9 @@ interface Shot {
   saturation: number
   /** 番組UIの帯に隠れず、映像が見える範囲の下端（番組画面の座標） */
   bottom: number
+  /** 中継と取材のカメラだけが持つ。樽型の歪みと、ピントのぼけ（0〜1） */
+  distortion?: number
+  defocus?: number
 }
 
 /** スタジオの映像の明るさ。ワイプと全画面で揃える */
@@ -134,7 +142,8 @@ interface Sets {
   /** ANM-12 の後、どの中継にも立つ同じ顔のリポーター。1体を使い回し、撮影するシーンへ移す */
   reporter: AnchorModel
   fields: Map<SceneId, FieldScene>
-  crewLights: Map<SceneId, PointLight>
+  /** 撮影用の灯。普段は、夜の現場の LED（ON_AIR.led）。リポーターが立つ間は、その顔を照らす */
+  crewLights: Map<SceneId, CrewLight>
   footage: InsertFootage
   /** ANM-67 の写真に写る人物の舞台。準備のときに1枚だけ撮る */
   humanPhoto: HumanPhoto
@@ -146,8 +155,24 @@ interface Sets {
  */
 const REPORTER = { faceHeight: 1.45, distance: 0.45, light: 0.45 } as const
 
-/** 覆いの内側の余白（番組画面の px）。ワイプの縁に、覆いが見えないようにする */
-const COVER_INSET = 4
+/** 覆いの内側の余白（番組画面の px）。映像が歪んでも、ワイプの縁に、覆いが見えないようにする */
+const COVER_INSET = 8
+
+type CrewLight = PointLight | SpotLight
+
+/** カメラのすぐ横から照らす LED。レンズの向きへ、手ブレごと付いていく。level は明るさ */
+function aimLed(light: CrewLight, camera: PerspectiveCamera, level: number): void {
+  light.intensity = level
+  if (!(light instanceof SpotLight)) return
+  const { offset, color, angle, penumbra, decay, reach } = ON_AIR.led
+  light.color.setHex(color)
+  light.angle = angle
+  light.penumbra = penumbra
+  light.decay = decay
+  light.distance = reach
+  light.position.set(...offset).applyQuaternion(camera.quaternion).add(camera.position)
+  light.target.position.set(0, 0, -6).applyQuaternion(camera.quaternion).add(camera.position)
+}
 
 /**
  * ワイプに隠れる所を、奥の物まで計算しないよう最初に塞ぐ、見えない覆い。
@@ -256,8 +281,9 @@ export function createBroadcastProgram(
     field.scene.add(createCover())
     fields.set(id, field)
     // 照明の数が変わらないよう、普段は明るさ 0 で置いておく
-    const crewLight = new PointLight(0xfff0e0, 0, 1.5, 1.6)
+    const crewLight = ON_AIR.led.scenes[id] ? new SpotLight(0xfff0e0, 0, 1.5, 1.2, 0.5, 1.6) : new PointLight(0xfff0e0, 0, 1.5, 1.6)
     field.scene.add(crewLight)
+    if (crewLight instanceof SpotLight) field.scene.add(crewLight.target)
     crewLights.set(id, crewLight)
     unshotFields.add(id)
     return field
@@ -268,6 +294,8 @@ export function createBroadcastProgram(
   uiTexture.colorSpace = SRGBColorSpace
   uiTexture.flipY = false
 
+  /** ON_AIR の効果を掛けるか（LIVE_LOOK） */
+  const look = uniform(1)
   // ---- 現像 ----
   const createGrade = (shot: RenderTarget, shade: Node<'float'> | null = null) => {
     const exposure = uniform(1)
@@ -275,8 +303,13 @@ export function createBroadcastProgram(
     const source = texture(shot.texture)
     const haze = bloom(source, FILTER.bloomStrength, FILTER.bloomRadius, FILTER.bloomThreshold)
     const lit = acesFilmicToneMapping((shade ? source.rgb.mul(shade) : source.rgb).add(haze.rgb), exposure) as Node<'vec3'>
+    // 報道の画らしく、色を少し抜き、黒を締める。明暗の差は、見た目の明るさに近いガンマ空間で付ける
+    const { black, contrast } = ON_AIR.lens
+    const toned = mix(vec3(luminance(lit)), lit, saturation).max(0).pow(1 / 2.2).toVar()
+    const firm = toned.sub(black).max(0).div(1 - black).min(1).toVar()
+    const graded = mix(firm, firm.mul(firm).mul(float(3).sub(firm.mul(2))), contrast)
     const material = new NodeMaterial()
-    material.fragmentNode = vec4(mix(vec3(luminance(lit)), lit, saturation), 1)
+    material.fragmentNode = vec4(mix(toned, graded, look).pow(2.2), 1)
     return { material, quad: new QuadMesh(material), exposure, saturation, haze }
   }
   const fieldGrade = createGrade(fieldShot, contact?.level)
@@ -287,7 +320,8 @@ export function createBroadcastProgram(
   const at = uv()
   const local = at.mul(vec2(TV_CANVAS_SIZE.width, TV_CANVAS_SIZE.height)).sub(vec2(wipe.x, wipe.y)).div(vec2(wipe.w, wipe.h))
   const inside = local.x.greaterThan(0).and(local.x.lessThan(1)).and(local.y.greaterThan(0)).and(local.y.lessThan(1))
-  const relay = texture(fieldGraded.texture, at).rgb
+  const signalIn = createCameraSignal(fieldGraded.texture)
+  const relay = signalIn.color
   // スタジオを全画面で映す間は、ワイプを出さない
   const wipeShown = uniform(1)
   const picture = inside.and(wipeShown.greaterThan(0.5)).select(texture(studioGraded.texture, local.clamp(0, 1)).rgb, relay)
@@ -301,7 +335,10 @@ export function createBroadcastProgram(
   const interference = uniform(0)
   const flicker = uniform(1)
   const centered = at.sub(0.5)
-  const shift = centered.mul(FILTER.chromaShift * 2)
+  const { chroma, grain, grainFloor, grainTint, vignette } = ON_AIR.lens
+  // 中央は全くずれず、端へ向かうほど急にずれる。0.5 は、中心から角までの長さの2乗
+  const edge = dot(centered, centered).div(0.5)
+  const shift = centered.mul(edge).mul(chroma * 2).mul(look)
   const split = vec3(
     texture(composed.texture, at.sub(shift)).r,
     texture(composed.texture, at).g,
@@ -310,13 +347,16 @@ export function createBroadcastProgram(
   // 走査線や粒子は、見た目の明るさに近いガンマ空間で掛ける
   let signal = split.max(0).pow(1 / 2.2)
   const pixel = at.mul(vec2(TV_CANVAS_SIZE.width, TV_CANVAS_SIZE.height)).floor()
-  const noise = fract(sin(dot(pixel, vec2(12.9898, 78.233)).add(seed)).mul(43758.5453)).sub(0.5)
-  const darkness = float(1).sub(luminance(signal)).pow(1.5)
-  signal = signal.add(noise.mul(FILTER.grain).mul(darkness.mul(0.85).add(0.15))).add(noise.mul(interference))
+  const noiseOf = (phase: number) => fract(sin(dot(pixel, vec2(12.9898, 78.233)).add(seed.add(phase))).mul(43758.5453)).sub(0.5)
+  const noise = noiseOf(0).toVar()
+  // 感度を上げて撮った映像のノイズ。暗い所ほど強く、わずかに色が付く
+  const darkness = float(1).sub(luminance(signal)).max(0).pow(2)
+  const speckle = vec3(noise).add(vec3(noiseOf(3.7), 0, noiseOf(8.3)).mul(grainTint))
+  signal = signal.add(speckle.mul(look.mul(grain)).mul(darkness.mul(1 - grainFloor).add(grainFloor))).add(noise.mul(interference))
   const line = sin(at.y.mul(FILTER.scanlineCount * Math.PI * 2)).mul(0.5).add(0.5)
   signal = signal.mul(float(1).sub(line.mul(FILTER.scanlineAlpha)))
-  const corner = smoothstep(0.38, 0.78, centered.mul(vec2(1.08, 0.94)).length())
-  signal = signal.mul(float(1).sub(corner.mul(FILTER.vignette))).mul(flicker)
+  const corner = smoothstep(0.3, 0.84, centered.mul(vec2(1.08, 0.94)).length())
+  signal = signal.mul(float(1).sub(corner.mul(look.mul(vignette)))).mul(flicker)
   const filterMaterial = new NodeMaterial()
   filterMaterial.fragmentNode = vec4(signal.max(0).pow(2.2), 1)
   const filterQuad = new QuadMesh(filterMaterial)
@@ -326,7 +366,7 @@ export function createBroadcastProgram(
   const windowSize = new Vector2()
 
   /** 手ブレに関わらず、画面の決まった位置に上半身が映るよう立たせる。 */
-  const placeReporter = (camera: PerspectiveCamera, light: PointLight): void => {
+  const placeReporter = (camera: PerspectiveCamera, light: CrewLight): void => {
     const { reporter } = onSet()
     const { faceHeight, distance } = REPORTER
     const metersPerPixel = (Math.tan((camera.fov * Math.PI) / 360) * 2 * distance) / TV_CANVAS_SIZE.height
@@ -341,6 +381,13 @@ export function createBroadcastProgram(
       .add(camera.position)
     reporter.object.quaternion.copy(camera.quaternion)
     light.position.set(-0.03, 0.075, -0.135).applyQuaternion(camera.quaternion).add(camera.position)
+    if (!(light instanceof SpotLight)) return
+    // LED の狭い光ではなく、顔の前の小さな灯にする
+    light.distance = 1.5
+    light.decay = 1.6
+    light.angle = 1.2
+    light.color.setHex(0xfff0e0)
+    light.target.position.copy(reporter.object.position).add(new Vector3(0, faceHeight * scale, 0))
   }
 
   const insertOf = ({ inserts }: NewsContent, order: number): InsertId => inserts[order % inserts.length]
@@ -360,9 +407,10 @@ export function createBroadcastProgram(
     if (!crewLight) throw new Error(`準備されていない中継シーン: ${frame.news.scene}`)
     const present = frame.lookalike && frame.news.caption.kind === 'live'
     reporter.object.visible = present
-    crewLight.intensity = present ? REPORTER.light : 0
+    aimLed(crewLight, field.view.camera, LIVE_LOOK.on ? (ON_AIR.led.scenes[frame.news.scene] ?? 0) : 0)
     if (present) {
       field.scene.add(reporter.object)
+      crewLight.intensity = REPORTER.light
       placeReporter(field.view.camera, crewLight)
       // キャスターと同じ口の動きで、こちらへ話している
       reporter.setPose({ ...pose, warp: 0, soak: 0, gazeY: 0 })
@@ -370,10 +418,14 @@ export function createBroadcastProgram(
     return field
   }
 
+  /** 放送に出ている映像の、レンズの歪みとピントのぼけ */
+  let optics = { distortion: 0, defocus: 0 }
+
   /** 本線の映像を撮って現像する。 */
-  const shootMain = ({ scene, camera, exposure, saturation, bottom }: Shot): void => {
+  const shootMain = ({ scene, camera, exposure, saturation, bottom, distortion = 0, defocus = 0 }: Shot): void => {
     fieldGrade.exposure.value = exposure * REALISM.exposure.broadcast
-    fieldGrade.saturation.value = saturation
+    fieldGrade.saturation.value = saturation * (LIVE_LOOK.on ? ON_AIR.lens.saturation : 1)
+    optics = { distortion, defocus }
     fieldShot.scissor.set(0, 0, fieldShot.width, Math.ceil((bottom / TV_CANVAS_SIZE.height) * fieldShot.height))
     fieldShot.scissorTest = true
     renderer.setRenderTarget(fieldShot)
@@ -425,11 +477,21 @@ export function createBroadcastProgram(
     const { scene, view, exposure, saturation } = cut.insert === null ? cueField(field, frame, time, cut, pose) : cueInsert(frame.news, cut.insert, time, cut)
     view.setFilling(!frame.presented)
     covered = !frame.presented ? null : view.camera
-    return { scene, camera: view.camera, exposure, saturation, bottom: frame.presented ? REGIONS.headline.y : TV_CANVAS_SIZE.height }
+    // 貼りつく神（ANM-96）は、替わった瞬間の顔が命なので、ピントを迷わせない
+    const defocus = frame.effects.video === 'clingingGod' ? 0 : view.defocus
+    return { scene, camera: view.camera, exposure, saturation, bottom: frame.presented ? REGIONS.headline.y : TV_CANVAS_SIZE.height, distortion: ON_AIR.lens.distortion, defocus }
   }
 
   /** 直前に撮ったワイプ。同じ映像が続く間は、ワイプと路面の反射を1フレームおきに、交互に撮り直す */
   let lastWipe: { view: string; pose: AnchorPose; fresh: boolean } | null = null
+
+  const shootWipe = (): void => {
+    const { studio } = onSet()
+    renderer.setRenderTarget(studioShot)
+    renderer.render(studio.scene, studio.cameras.wipe)
+    renderer.setRenderTarget(studioGraded)
+    studioGrade.quad.render(renderer)
+  }
 
   const shootNews = (field: FieldScene, frame: NewsFrame, time: number, cut: Cut): void => {
     if (cut.studio) {
@@ -445,12 +507,17 @@ export function createBroadcastProgram(
     field.holdReflection?.(steady !== null && held === null)
     shootMain(cueNews(field, frame, time, cut, pose))
     field.holdReflection?.(false)
-    if (held || !frame.presented) return
-    const { studio } = onSet()
-    renderer.setRenderTarget(studioShot)
-    renderer.render(studio.scene, studio.cameras.wipe)
-    renderer.setRenderTarget(studioGraded)
-    studioGrade.quad.render(renderer)
+    if (!held && frame.presented) shootWipe()
+  }
+
+  // 回線の乱れ。止まっている間は、直前の映像を出したままにする。画面の構成が替わったら、すぐに動き出す
+  let breakup: { plan: Breakup; from: number | null } | null = null
+  let lastPicture = ''
+  /** picture は、いまの映像の見分け */
+  const isHeld = (time: number, picture: string): boolean => {
+    const same = picture === lastPicture
+    lastPicture = picture
+    return same && breakup !== null && breakup.from !== null && breakupAt(breakup.plan, time - breakup.from).frozen
   }
 
   /** DEV でカメラを固定していれば、そのカメラに差し替えたカット割り。 */
@@ -504,6 +571,15 @@ export function createBroadcastProgram(
     drawUi(time, { ...frame, news: { ...news, caption, speaker } }, `${news.id}/${ui.layout}/${cut.insert}/${speaker?.name ?? ''}/${caption.place}`)
     if (frame.signal !== 'on') return
     const field = fieldOf(news.scene)
+    if (isHeld(time, `${news.id}/${ui.layout}/${cut.insert}/${cut.camera}/${frame.effects.video ?? ''}`)) {
+      // 乱れるのは中継の回線だけなので、ワイプのスタジオは動き続ける
+      if (!cut.studio && presented) {
+        poseStudio(frame, time)
+        shootWipe()
+      }
+      lastWipe = null
+      return
+    }
     shootNews(field, frame, time, cut)
     trackProp(field, frame, cut)
   }
@@ -519,14 +595,14 @@ export function createBroadcastProgram(
     ui.layout = 'commentary'
     ui.debug.layout = 'commentary'
     drawUi(time, frame, frame.commentary.id)
-    if (frame.signal === 'on') shootMain(cueCommentary(frame, time))
+    if (frame.signal === 'on' && !isHeld(time, frame.commentary.id)) shootMain(cueCommentary(frame, time))
   }
 
   const renderInterlude = (time: number, frame: InterludeFrame): void => {
     ui.debug.layout = null
     forgetProp()
     drawUi(time, frame, frame.interlude.kind)
-    if (frame.signal === 'on' && cardLevel(frame.interlude) < 1) shootMain(cueStudio(frame, time, 'wide'))
+    if (frame.signal === 'on' && cardLevel(frame.interlude) < 1 && !isHeld(time, frame.interlude.kind)) shootMain(cueStudio(frame, time, 'wide'))
   }
 
   const setDisplayWidth = (pixels: number): void => {
@@ -537,6 +613,7 @@ export function createBroadcastProgram(
     contact?.setSize(fieldShot.width, fieldShot.height)
     // 大きさを変えると中身が消えるため、ワイプは次のフレームで必ず撮り直す
     lastWipe = null
+    lastPicture = ''
     const wipeScale = scale * QUALITY.studioScale
     for (const target of [studioShot, studioGraded]) target.setSize(Math.round(wipe.w * wipeScale), Math.round(wipe.h * wipeScale))
     renderer.initRenderTarget(studioShot)
@@ -549,6 +626,13 @@ export function createBroadcastProgram(
     if (frame.interlude) renderInterlude(elapsedSeconds, frame)
     else if (frame.commentary) renderCommentary(elapsedSeconds, frame)
     else renderNews(elapsedSeconds, frame)
+    if (breakup) {
+      breakup.from ??= elapsedSeconds
+      if (elapsedSeconds - breakup.from > breakup.plan.freeze + breakup.plan.burst * 2) breakup = null
+    }
+    // 崩れ方は、1秒に15回だけ替わる。毎回替わると、ただの砂嵐に見える
+    signalIn.set({ ...optics, breakup: breakup?.from != null ? breakupAt(breakup.plan, elapsedSeconds - breakup.from).level : 0, seed: Math.floor(elapsedSeconds * 15) % 61 })
+    look.value = LIVE_LOOK.on ? 1 : 0
     interference.value = frame.interference * FILTER.interferenceGrain
     seed.value = (elapsedSeconds * 61.7) % 97
     flicker.value =
@@ -776,7 +860,14 @@ export function createBroadcastProgram(
     prepareNews,
     render,
     setDisplayWidth,
-    isOnProp(point) {
+    triggerBroadcastGlitch(intensity) {
+      const plan = planBreakup(intensity)
+      breakup = { plan, from: null }
+      return plan
+    },
+    isOnProp(shown) {
+      // 範囲は歪む前の映像で測ってあるので、押した点のほうを直す
+      const point = LIVE_LOOK.on ? throughLens(shown, optics.distortion) : shown
       if (propRect && containsPoint(propRect, point)) return true
       const justCut = lastCut !== null && lastCut.seconds < PROP_HIT.cutGraceSeconds
       return justCut && formerPropRect !== null && containsPoint(formerPropRect, point)

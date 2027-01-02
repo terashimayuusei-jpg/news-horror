@@ -53,7 +53,7 @@ import { createSignalPost } from './models/railMemorial.ts'
 import { createDisplayCar } from './models/modelRailway.ts'
 import { createBerryGeometry, createBerryPack } from './models/strawberries.ts'
 import { createPavementCore } from './models/roadwork.ts'
-import { type Brush, brush, createBookbinder, createDuck, createPlatformBench, tinted } from './models/props.ts'
+import { type Brush, brush, createBookbinder, createClear, createDuck, createPlatformBench, tinted } from './models/props.ts'
 import { addRod, createTrafficCone } from './models/street.ts'
 import { createUmbrellaMaker } from './models/umbrellaShop.ts'
 import { createDetergent, createLaundryBasket, createWashingMachine } from './models/washer.ts'
@@ -1092,10 +1092,22 @@ function createDucks(): InsertSet {
   }
 }
 
+/** 透けるボトルと、その中の水。profile は外側の半径と高さ、level は水面の高さ */
+function fillBottle(parent: Group, profile: readonly (readonly [number, number])[], level: number, plastic: Material, content: Material, at: Vec3): void {
+  const below = profile.findLastIndex(([, y]) => y < level)
+  const [[r0, y0], [r1, y1]] = [profile[below], profile[below + 1]]
+  const surface = r0 + ((r1 - r0) * (level - y0)) / (y1 - y0) - 0.0012
+  const inner = [...profile.slice(0, below + 1).map(([r, y]) => [Math.max(r - 0.0012, 0), y + 0.001] as const), [surface, level] as const, [0, level] as const]
+  addMesh(parent, turned(inner, 40), content, at).renderOrder = 1
+  const shell = addMesh(parent, turned(profile, 40), plastic, at)
+  shell.renderOrder = 2
+  shell.castShadow = false
+}
+
 /** 備蓄の水・缶詰と消火器。 */
 function createSupplies(library: SurfaceLibrary): InsertSet {
   const object = createTable(library, library.material('paintedMetal', 0xc9c6bb), 0xc8ccc8)
-  const clear = brush(0.12)
+  const [plastic, content] = [createClear(0xa8c4d0, 0.06, 0.55), createClear(0x5c8aa4, 0.16, 0.7)]
   const matte = brush(0.6)
   const metal = brush(0.3, 0.6)
   const water = printed(createPicture(512, 128, 41, (ctx, w, h) => {
@@ -1119,7 +1131,7 @@ function createSupplies(library: SurfaceLibrary): InsertSet {
   profile.push([0.0595, 0.145], [0.0595, 0.245], [0.056, 0.265], [0.04, 0.3], [0.02, 0.335], [0.016, 0.35], [0.016, 0.36])
   for (let i = 0; i < 6; i++) {
     const [x, z] = [-0.85 + (i % 3) * 0.15, -0.25 + Math.floor(i / 3) * 0.17]
-    clear(object, turned(profile, 24), (_, y) => new Color(0x9cc6de).multiplyScalar(0.8 + y * 0.8), [x, 0, z])
+    fillBottle(object, profile, 0.318, plastic, content, [x, 0, z])
     addWrap(object, 0.0605, 0.092, water, [x, 0.195, z], 0.15)
     matte(object, new CylinderGeometry(0.019, 0.019, 0.024, 16), 0xf0f2f2, [x, 0.367, z])
     matte(object, new CylinderGeometry(0.021, 0.021, 0.004, 16), 0xf0f2f2, [x, 0.35, z])
@@ -1384,9 +1396,9 @@ function createPub(library: SurfaceLibrary): InsertSet {
   const matte = brush(0.8)
   const gloss = brush(0.3)
   // 厚いガラスのジョッキ。飲み干した分だけ、透けたガラスが残る
-  const glass = new MeshStandardNodeMaterial({ color: 0xdfe8ec, roughness: 0.08, transparent: true, opacity: 0.07, depthWrite: false, side: DoubleSide })
-  const rim = new MeshStandardNodeMaterial({ color: 0xe6eef0, roughness: 0.1, transparent: true, opacity: 0.5, depthWrite: false })
-  const handle = new MeshStandardNodeMaterial({ color: 0xb8c4c8, roughness: 0.12, transparent: true, opacity: 0.34, depthWrite: false })
+  const glass = createClear(0xc4d0d4, 0.05, 0.5)
+  const rim = createClear(0xe6eef0, 0.3, 0.7)
+  const handle = createClear(0x9cacb2, 0.16, 0.7)
   for (const [x, z, level] of [[-0.5, 0, 0.17], [-0.16, -0.22, 0.13], [0.2, 0.02, 0.17], [0.62, -0.25, 0.09]] as const) {
     // 縦に面を取った胴なので、面ごとに濃さの違うビール
     const beer = new CylinderGeometry(0.071, 0.067, level, 40, 6)
@@ -5026,8 +5038,8 @@ function createBabyScale(library: SurfaceLibrary): InsertSet {
   }))
   addMesh(object, new PlaneGeometry(0.216, 0.304), record, [0.62, 0.0115, 0.125], [-Math.PI / 2, 0, -0.3])
   steel(object, roundedBox([0.08, 0.014, 0.03], 0.005), 0x8a8e90, [0.575, 0.017, -0.022], [0, -0.3, 0])
-  const glass = new MeshStandardNodeMaterial({ color: 0xb4b2a8, roughness: 0.18 })
-  addMesh(object, turned([[0, 0], [0.036, 0.002], [0.04, 0.012], [0.04, 0.12], [0.03, 0.142], [0.026, 0.15], [0, 0.15]], 36), glass, [-0.56, 0, -0.1])
+  matte(object, turned([[0, 0.003], [0.034, 0.004], [0.0375, 0.013], [0.0375, 0.094], [0, 0.094]], 36), 0xb8b2a4, [-0.56, 0, -0.1])
+  addMesh(object, turned([[0, 0], [0.036, 0.002], [0.04, 0.012], [0.04, 0.12], [0.03, 0.142], [0.026, 0.15]], 36), createClear(0xa8b4b8, 0.08, 0.5), [-0.56, 0, -0.1]).castShadow = false
   gloss(object, new CylinderGeometry(0.031, 0.031, 0.026, 28), 0x4a7898, [-0.56, 0.161, -0.1])
   gloss(object, turned([[0.024, 0.174], [0.02, 0.182], [0.009, 0.19], [0.008, 0.208], [0, 0.213]], 24), 0xa88060, [-0.56, 0, -0.1])
   const random = createRandom(414)
@@ -5314,7 +5326,7 @@ function createStormKit(library: SurfaceLibrary): InsertSet {
   matte(object, turned([[0.0365, 0], [0.0385, 0], [0.0385, 0.05], [0.0365, 0.05], [0.0365, 0]], 48), 0x9c8560, [-0.27, 0.0004, 0.09])
   matte(object, sheet(12, 3, [0.09, 0.05], 0.1, (u, v) => [-0.27 + 0.0562 * Math.cos(1.1 - u * 0.5) + u * 0.02, 0.0002 + v * 0.05, 0.09 + 0.0562 * Math.sin(1.1 - u * 0.5) + u * u * 0.03]), 0x588a60)
   // 飲み水
-  const water = new MeshStandardNodeMaterial({ color: 0x8fa8b4, roughness: 0.12, transparent: true, opacity: 0.34, depthWrite: false })
+  const [plastic, content] = [createClear(0x90a4ac, 0.06, 0.55), createClear(0x44606c, 0.16, 0.7)]
   const label = createPicture(1560, 300, 495, (ctx, w, h) => {
     ctx.fillStyle = '#3c6484'
     ctx.fillRect(0, 0, w, h)
@@ -5326,7 +5338,7 @@ function createStormKit(library: SurfaceLibrary): InsertSet {
   })
   for (const [i, [x, z]] of ([[-0.29, -0.2], [-0.165, -0.25]] as const).entries()) {
     const bottle = new Group()
-    addMesh(bottle, turned([[0, 0.002], [0.044, 0], [0.049, 0.008], [0.0475, 0.09], [0.0495, 0.1], [0.0475, 0.112], [0.049, 0.2], [0.034, 0.25], [0.0155, 0.272], [0.0155, 0.284]], 44), water).castShadow = false
+    fillBottle(bottle, [[0, 0.002], [0.044, 0], [0.049, 0.008], [0.0475, 0.09], [0.0495, 0.1], [0.0475, 0.112], [0.049, 0.2], [0.034, 0.25], [0.0155, 0.272], [0.0155, 0.284]], 0.244, plastic, content, [0, 0, 0])
     addWrap(bottle, 0.0497, 0.06, printed(label), [0, 0.158, 0], 0.32 - i * 0.05)
     resin(bottle, new CylinderGeometry(0.0172, 0.0172, 0.019, 32), 0x9ca6aa, [0, 0.292, 0])
     bottle.position.set(x, 0, z)

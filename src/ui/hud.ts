@@ -1,5 +1,6 @@
 import { AMBUSH_ENDINGS, type Atmosphere, type Ending, TIMELINE } from '../anomaly/escalation.ts'
 import { ANOMALIES } from '../anomaly/anomalies.ts'
+import { LIVE_LOOK } from '../broadcast/broadcastConfig.ts'
 import { COMMENTARIES } from '../broadcast/commentary.ts'
 import { CAMERA_INDEXES } from '../broadcast/kit.ts'
 import { BLUE_SCREENS, BULLETINS, FINALE } from '../broadcast/interruptions.ts'
@@ -388,7 +389,7 @@ export function createDebugPanel(
       const targets = anomalies.map((anomaly, index) => `${anomaly.id}:${anomaly.target}${index < state.solvedCount ? '(済)' : anomaly === game.activeAnomaly() ? '(出現中)' : ''}`)
       setText(
         info,
-        `${name} [${targets.join(' ') || '正常'}] ${state.phase} ${state.phaseSeconds.toFixed(1)}s\n${clickText}\n[H] 領域枠の表示切替`,
+        `${name} [${targets.join(' ') || '正常'}] ${state.phase} ${state.phaseSeconds.toFixed(1)}s\n${clickText}\n[H] 領域枠の表示切替\n[1] 通信の乱れ（Shift で弱く） [2] 突然の無音\n[3] 狂った速報音 [4] 狂ったテスト信号（Shift で正常）\n[0] 放送機材の効果: ${LIVE_LOOK.on ? 'あり' : 'なし'}`,
       )
     },
     dispose() {

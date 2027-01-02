@@ -16,17 +16,24 @@ import {
 import { createRelief, pipe, roundedBox, sheet, turned } from '../../scene/shapes.ts'
 import { addMesh, clamp01, glow, markDynamic, mergeStatic, smooth, type SurfaceLibrary, type Vec3, worldBox } from '../kit.ts'
 import { createPicture } from '../textures.ts'
-import { type Brush, brush, tinted } from './props.ts'
+import { type Brush, brush, createClear, tinted } from './props.ts'
 
 const JP_FONT = '"Noto Sans JP", "BIZ UDPGothic", "Yu Gothic", sans-serif'
 const SNOW = 0xc4ccd6
 
 /** どの車も同じ材質で描く。色は頂点に塗り、描画をまとめる。 */
 export interface VehiclePaints {
+  /** 車体の塗装。周りの景色が、くっきり映る */
   gloss: Brush
+  /** 荷台などの、つやの鈍い塗装 */
+  satin: Brush
   matte: Brush
   steel: Brush
-  /** 窓。上ほど空を映して明るい */
+  /** 乗用車の窓。暗い車内と、反対側の窓の外が透ける */
+  window: MeshStandardNodeMaterial
+  /** 大きく潰れた車の窓。波打った車内が見えないよう濃くする */
+  crushedWindow: MeshStandardNodeMaterial
+  /** トラックの窓。中は作っていないので、透けない。上ほど、わずかに明るい */
   glass: Brush
   pane: (x: number, y: number, z: number) => Color
   /** ひびの入った前の窓 */
@@ -90,12 +97,15 @@ export function createVehiclePaints(sky: number): VehiclePaints {
   const hazard = glow(0xff8a14, 0)
   const beacon = glow(0xff9a14, 0)
   return {
-    gloss: brush(0.16, 0.25),
+    gloss: brush(0.07),
+    satin: brush(0.5),
     matte: brush(0.82),
     steel: brush(0.36, 0.6),
-    glass: brush(0.12, 0.2),
-    pane: (x, y, z) => new Color(0x12181c).lerp(new Color(sky), 0.1 + 0.5 * smooth(0.95, 1.45, y + 0.16 * reflection(x * 0.7 + z * 0.5, z * 0.9 + y))),
-    cracked: new MeshStandardNodeMaterial({ map: cracked, roughness: 0.3, metalness: 0.2 }),
+    window: createClear(0x14191b, 0.5, 0.82),
+    crushedWindow: createClear(0x14191b, 0.9, 0.94),
+    glass: brush(0.05),
+    pane: (x, y, z) => new Color(0x0c1013).lerp(new Color(sky), 0.03 + 0.14 * smooth(0.95, 1.45, y + 0.16 * reflection(x * 0.7 + z * 0.5, z * 0.9 + y))),
+    cracked: new MeshStandardNodeMaterial({ map: cracked, roughness: 0.12 }),
     plate: new MeshStandardNodeMaterial({ map: plate, roughness: 0.5 }),
     hazard,
     lens: new MeshStandardNodeMaterial({ color: 0xa8601a, roughness: 0.3 }),
@@ -144,7 +154,7 @@ function addWheel(parent: Group, { matte, steel }: VehiclePaints, [x, y, z]: Vec
 /** 乗用車。前が +X、原点は中央の地面。front と rear で、ぶつかって潰れた姿になる。 */
 export function createCar(paints: VehiclePaints, { shape, paint, seed, front = 0, rear = 0, hazard = false, snow = 0 }: CarLook): Group {
   const car = new Group()
-  const { gloss, matte, steel, glass, pane, cracked, plate } = paints
+  const { gloss, matte, steel, window, crushedWindow, cracked, plate } = paints
   const { length, high, cabin, roof } = SHAPES[shape]
   const relief = createRelief(seed)
   const axles = [length / 2 - WHEEL.front, -length / 2 + WHEEL.rear]
@@ -258,15 +268,32 @@ export function createCar(paints: VehiclePaints, { shape, paint, seed, front = 0
   }
   const patch = (columns: number, rows: number, [u0, u1]: readonly [number, number], [s0, s1]: readonly [number, number], lift: number): BufferGeometry =>
     shaped(sheet(columns, rows, [1, 1], 1, (u, v) => cabinAt(u0 + (u1 - u0) * u, s0 + (s1 - s0) * v, lift)))
-  glass(car, patch(30, 40, [0, 1], cabin, 0), pane)
-  gloss(car, patch(14, 14, [0.225, 0.775], [roof[0] - 0.012, roof[1] + 0.014], 0.012), coat)
+  addMesh(car, patch(30, 40, [0, 1], cabin, 0), front > 0.5 ? crushedWindow : window)
+  // 車内。窓の下の暗い面から、座席の背もたれと枕・計器盤・ハンドルが出ている
+  const [dark, cloth] = [0x0a0b0c, 0x1c1d20]
+  matte(car, shaped(sheet(24, 54, [1, 1], 1, (u, v) => body(0.3 + u * 0.4, cabin[0] + (cabin[1] - cabin[0]) * v, front || rear ? 0.022 : 0.004))), dark)
+  for (const [s, top] of [[0.49, 1.19], [0.25, 1.12]] as const) for (const z of [-0.37, 0.37]) {
+    matte(car, shaped(roundedBox([0.11, top - 0.93, 0.46], 0.04), [span(s), (top + 0.93) / 2, z], [0, 0, 0.16]), cloth)
+    matte(car, shaped(roundedBox([0.07, 0.11, 0.24], 0.03), [span(s) - 0.035, top + 0.055, z], [0, 0, 0.16]), cloth)
+  }
+  matte(car, shaped(roundedBox([0.34, 0.07, 1.34], 0.03), [span(cabin[1]) - 0.52, 0.965, 0]), 0x131416)
+  matte(car, shaped(new TorusGeometry(0.165, 0.014, 8, 28), [span(cabin[1]) - 0.76, 1.03, 0.37], [0, Math.PI / 2, 0.35]), 0x101113)
+  /** 屋根と柱。外は塗装、車内から見える裏は内張り */
+  const panel = (...area: Parameters<typeof patch>): void => {
+    gloss(car, patch(...area), coat)
+    const lining = patch(area[0], area[1], area[2], area[3], area[4] - 0.008)
+    lining.setIndex([...lining.index!.array].reverse())
+    lining.computeVertexNormals()
+    matte(car, lining, 0x26282a).castShadow = false
+  }
+  panel(14, 14, [0.225, 0.775], [roof[0] - 0.012, roof[1] + 0.014], 0.012)
   for (const mirror of [false, true]) {
     const across = (from: number, to: number): readonly [number, number] => (mirror ? [1 - to, 1 - from] : [from, to])
-    gloss(car, patch(3, 14, across(0.2, 0.262), [roof[1], cabin[1] + 0.004], 0.012), coat)
-    gloss(car, patch(4, 12, across(shape === 'sedan' ? 0.12 : 0.16, 0.29), [cabin[0] - 0.004, roof[0]], 0.012), coat)
+    panel(3, 14, across(0.2, 0.262), [roof[1], cabin[1] + 0.004], 0.012)
+    panel(4, 12, across(shape === 'sedan' ? 0.12 : 0.16, 0.29), [cabin[0] - 0.004, roof[0]], 0.012)
     const pillars = shape === 'sedan' ? [0.43] : [0.42, 0.2]
     for (const at of pillars) matte(car, patch(8, 1, across(0, 0.25), [at - 0.011, at + 0.011], 0.009), 0x121314)
-    gloss(car, patch(3, 14, across(0.19, 0.24), [roof[0], roof[1]], 0.0125), coat)
+    panel(3, 14, across(0.19, 0.24), [roof[0], roof[1]], 0.0125)
   }
   if (front > 0) {
     const pane = patch(16, 12, [0.29, 0.71], [roof[1] + 0.012, cabin[1] - 0.012], 0.008)
@@ -349,7 +376,7 @@ export const RECOVERY = { tilt: 0.2, length: 5.2 } as const
 /** 中型のトラック。箱の荷室・車を載せる荷台・砂をまく荷台の3通りがある。 */
 export function createTruck(library: SurfaceLibrary, paints: VehiclePaints, paint: ColorRepresentation, kind: TruckBed): Truck {
   const object = new Group()
-  const { gloss, matte, steel, glass, plate } = paints
+  const { gloss, satin, matte, steel, glass, plate } = paints
   const base = new Color(paint)
   const relief = createRelief(33)
   const coat = (x: number, y: number, z: number): Color => base.clone().multiplyScalar(0.62 + 0.38 * smooth(0.55, 1.15, y + 0.15 * relief(x * 3, z * 3 + y * 4)))
@@ -400,19 +427,19 @@ export function createTruck(library: SurfaceLibrary, paints: VehiclePaints, pain
     // 波板の荷室。後ろの扉は、合わせ目と、縦の留め棒が付く
     const [from, to, tall] = [back, 1.6, 2.15]
     const mid = (from + to) / 2
-    gloss(object, roundedBox([to - from, tall, wide * 2 + 0.06], 0.02), (x, y, z) => new Color(0x9aa0a2).multiplyScalar(0.82 + 0.16 * smooth(-1, -0.5, y) + 0.06 * relief(x * 2 + z, y * 2)), [mid, TRUCK.bed + tall / 2, 0])
+    satin(object, roundedBox([to - from, tall, wide * 2 + 0.06], 0.02), (x, y, z) => new Color(0x9aa0a2).multiplyScalar(0.82 + 0.16 * smooth(-1, -0.5, y) + 0.06 * relief(x * 2 + z, y * 2)), [mid, TRUCK.bed + tall / 2, 0])
     for (const z of [-1, 1]) for (let x = from + 0.15; x < to; x += 0.28) steel(object, worldBox(0.05, tall - 0.2, 0.02), 0x8a9093, [x, TRUCK.bed + tall / 2, z * (wide + 0.036)])
     for (const y of [0.05, tall - 0.05]) steel(object, worldBox(to - from + 0.02, 0.09, wide * 2 + 0.1), 0x74797c, [mid, TRUCK.bed + y, 0])
     matte(object, worldBox(0.006, tall - 0.2, 0.02), 0x1c1e1f, [from - 0.003, TRUCK.bed + tall / 2, 0])
     for (const z of [-0.78, -0.2, 0.2, 0.78]) steel(object, new CylinderGeometry(0.015, 0.015, tall - 0.16, 10), 0xa0a6a8, [from - 0.025, TRUCK.bed + tall / 2, z])
     for (const z of [-0.78, 0.78]) steel(object, roundedBox([0.03, 0.05, 0.26], 0.008), 0xa0a6a8, [from - 0.04, TRUCK.bed + 0.62, z * 0.86])
     // 潰れて外れかけた、左の扉
-    gloss(object, sheet(10, 14, [1, 2], 1, (u, v) => [from - 0.02 - 0.3 * u ** 2 - 0.06 * Math.max(0, relief(u * 3, v * 4)), TRUCK.bed + 0.08 + v * (tall - 0.18), 0.06 + u * (wide - 0.1)]), 0x90969a)
+    satin(object, sheet(10, 14, [1, 2], 1, (u, v) => [from - 0.02 - 0.3 * u ** 2 - 0.06 * Math.max(0, relief(u * 3, v * 4)), TRUCK.bed + 0.08 + v * (tall - 0.18), 0.06 + u * (wide - 0.1)]), 0x90969a)
   } else if (kind === 'recovery') {
     const { length } = RECOVERY
     addMesh(bed, worldBox(length, 0.09, wide * 2 + 0.04, 1), deck, [-length / 2, 0, 0])
     for (const z of [-1, 1]) {
-      gloss(bed, roundedBox([length, 0.16, 0.06], 0.015), base, [-length / 2, 0.05, z * (wide + 0.03)])
+      satin(bed, roundedBox([length, 0.16, 0.06], 0.015), base, [-length / 2, 0.05, z * (wide + 0.03)])
       for (let i = 0; i < 9; i++) addMesh(bed, roundedBox([0.14, 0.04, 0.02], 0.006), i % 2 ? paints.hazard : library.material('paintedMetal', 0x9a2018), [-0.3 - i * 0.55, 0.05, z * (wide + 0.066)]).castShadow = false
       matte(bed, worldBox(length - 0.3, 0.12, 0.1), 0x1d2022, [-length / 2, -0.1, z * 0.42])
       // 押し上げる油圧の棒
@@ -420,7 +447,7 @@ export function createTruck(library: SurfaceLibrary, paints: VehiclePaints, pain
     }
     for (let i = 0; i < 11; i++) steel(bed, worldBox(0.05, 0.02, wide * 2 - 0.2), 0x6d7376, [-0.25 - i * 0.46, 0.055, 0])
     // 前の枠と、綱を巻く機械
-    gloss(bed, roundedBox([0.08, 0.6, wide * 2], 0.02), base, [0.02, 0.34, 0])
+    satin(bed, roundedBox([0.08, 0.6, wide * 2], 0.02), base, [0.02, 0.34, 0])
     steel(bed, new CylinderGeometry(0.11, 0.11, 0.42, 24).rotateX(Math.PI / 2), 0x5e6467, [-0.22, 0.2, 0])
     for (const z of [-0.24, 0.24]) matte(bed, new CylinderGeometry(0.17, 0.17, 0.03, 24).rotateX(Math.PI / 2), 0x202325, [-0.22, 0.2, z])
     mergeStatic(bed)
@@ -429,10 +456,10 @@ export function createTruck(library: SurfaceLibrary, paints: VehiclePaints, pain
   } else {
     // 砂と薬剤を積む、口の開いた荷台
     for (const z of [-1, 1]) {
-      gloss(object, roundedBox([4.8, 0.75, 0.07], 0.015), coat, [-0.85, TRUCK.bed + 0.48, z * wide])
-      for (let i = 0; i < 6; i++) gloss(object, roundedBox([0.07, 0.7, 0.05], 0.012), coat, [-3.1 + i * 0.9, TRUCK.bed + 0.48, z * (wide + 0.045)])
+      satin(object, roundedBox([4.8, 0.75, 0.07], 0.015), coat, [-0.85, TRUCK.bed + 0.48, z * wide])
+      for (let i = 0; i < 6; i++) satin(object, roundedBox([0.07, 0.7, 0.05], 0.012), coat, [-3.1 + i * 0.9, TRUCK.bed + 0.48, z * (wide + 0.045)])
     }
-    for (const x of [-3.22, 1.52]) gloss(object, roundedBox([0.07, 0.8, wide * 2], 0.015), coat, [x, TRUCK.bed + 0.5, 0])
+    for (const x of [-3.22, 1.52]) satin(object, roundedBox([0.07, 0.8, wide * 2], 0.015), coat, [x, TRUCK.bed + 0.5, 0])
     addMesh(object, worldBox(4.8, 0.08, wide * 2), deck, [-0.85, TRUCK.bed + 0.06, 0])
     matte(object, sheet(14, 24, [2, 5], 1, (u, v) => {
       const heap = Math.sin(Math.PI * u) ** 0.7 * Math.sin(Math.PI * v) ** 0.6

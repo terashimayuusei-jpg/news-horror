@@ -1,4 +1,5 @@
 import { BufferGeometry, CylinderGeometry, ExtrudeGeometry, Float32BufferAttribute, Group, LatheGeometry, MeshStandardNodeMaterial, PlaneGeometry, Shape, SphereGeometry, TorusGeometry, Vector2, Vector3 } from 'three/webgpu'
+import { keepGloss } from '../finish.ts'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { projectUv, roundedBox, sheet } from '../../scene/shapes.ts'
 import { addMesh, glow, loft, mergeStatic, type Ring, sampleRings, type SurfaceLibrary, type Vec3, worldBox } from '../kit.ts'
@@ -214,7 +215,7 @@ export function createCapybaras(library: SurfaceLibrary, count: number, furry = 
   const thick = 0.0026 / Math.sqrt(furry)
   const random = createRandom(29)
   const fur = library.material('fur', 0x7a5530)
-  const dark = new MeshStandardNodeMaterial({ color: 0x0d0907, roughness: 0.16 })
+  const dark = keepGloss(new MeshStandardNodeMaterial({ color: 0x0d0907, roughness: 0.16 }))
   const skin = new MeshStandardNodeMaterial({ color: 0x2a201a, roughness: 0.62 })
   const slab = (z: number, y: number, rx: number, rz: number): Ring => ({ center: [0, y, z], rx, rz })
   const post = (x: number, y: number, z: number, rx: number, rz: number): Ring => ({ center: [x, y, z], rx, rz })

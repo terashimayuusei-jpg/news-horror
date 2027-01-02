@@ -24,7 +24,7 @@ import {
   Vector2,
   Vector3,
 } from 'three/webgpu'
-import { ANCHOR_MOTION, ANOMALY_TIMING, COMMENTATOR_MOTION, QUALITY } from './broadcastConfig.ts'
+import { ANCHOR_MOTION, ANOMALY_TIMING, COMMENTATOR_MOTION, ON_AIR, QUALITY } from './broadcastConfig.ts'
 import { type Chart, CHART_SIZE, drawChart } from './commentary.ts'
 import { addMesh, clamp01, createSpot, freezeShadows, glow, mergeStatic, smooth, type SurfaceLibrary, type Vec3, worldBox } from './kit.ts'
 import { type CommentatorModel, createLoadedCommentator, DETAIL_LAYER } from './models/characters.ts'
@@ -344,15 +344,18 @@ export function createStudio(library: SurfaceLibrary, aspect: number): Studio {
   censor.castShadow = false
   scene.add(twin.object, ghost.object, drips.mesh)
 
-  // 三点照明: 正面やや上の主光源、反対側の補助光、背後からの縁取り
-  scene.add(new HemisphereLight(0xbcd0ff, 0x3a3430, 0.75))
-  const key = createSpot(scene, 0xfff1e2, 19, [-1.5, 2.9, 2.7], [0, 1.25, 0], 0.5, 12)
+  // 天井一面の蛍光灯。四方から回り込む白い光で、影は薄い。正面やや上の主光源と、反対側の補助光・背後からの縁取りで、形だけを残す
+  const { color: tube, ground, ambient, key: keyLevel, fill: fillLevel, shadow } = ON_AIR.fluorescent
+  const ceiling = new HemisphereLight(tube, ground, ambient)
+  scene.add(ceiling)
+  const key = createSpot(scene, tube, keyLevel, [-1.5, 2.9, 2.7], [0, 1.25, 0], 0.5, 12)
   key.shadow.radius = 6
-  const fill = createSpot(scene, 0xdce8ff, 8, [2.1, 2.2, 2.6], [0, 1.25, 0], 0.55, 12, false)
+  key.shadow.intensity = shadow
+  const fill = createSpot(scene, tube, fillLevel, [2.1, 2.2, 2.6], [0, 1.25, 0], 0.55, 12, false)
   const rim = createSpot(scene, 0xb8ccff, 13, [1.3, 3, -1.6], [0, 1.35, 0], 0.5, 9)
   createSpot(scene, 0xffffff, 8, [-1.5, 3, -1.5], [0, 1.35, 0], 0.5, 9, false)
   // 天板からの照り返し。顎の下の影を和らげる
-  const bounce = new PointLight(0xffeedd, 1.1, 4)
+  const bounce = new PointLight(tube, 1.1, 4)
   bounce.position.set(0, 0.95, 1.3)
   scene.add(bounce)
   // 背面の壁だけを青く染める。前へ漏れると、体をすり抜けてキャスターの顎の下まで青く照らす
@@ -362,7 +365,7 @@ export function createStudio(library: SurfaceLibrary, aspect: number): Studio {
   // 影は1フレームに1灯ずつ、交互に描き直す
   const shadowed = freezeShadows(scene)
   let turn = 0
-  const lights = [key, fill, rim, bounce, wash].map((light) => ({ light, intensity: light.intensity }))
+  const lights = [key, fill, rim, bounce, wash, ceiling].map((light) => ({ light, intensity: light.intensity }))
 
   const { width, height } = TV_CANVAS_SIZE
   const cameras = {
@@ -425,7 +428,8 @@ export function createStudio(library: SurfaceLibrary, aspect: number): Studio {
       ghost.setReach(touching)
       const cut = haunted && [ghostAppear, ghostTouch].some((at) => Math.abs(effectSeconds - at) < ghostFlickerSeconds / 2)
       const dim = cut ? 0.05 : haunted && effectSeconds > ghostAppear ? 0.78 + 0.08 * Math.sin(time * 31) * Math.sin(time * 7) : 1
-      for (const { light, intensity } of lights) light.intensity = intensity * dim
+      // 天井の灯が落ちても、机とモニターの明かりは残る
+      for (const { light, intensity } of lights) light.intensity = light === ceiling ? intensity * (0.5 + 0.5 * dim) : intensity * dim
 
       drips.update(effect === 'soakedAnchor' ? time : null)
 

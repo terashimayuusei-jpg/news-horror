@@ -243,7 +243,7 @@ export function createLivingJizo(library: SurfaceLibrary): LivingJizo {
   const neck = addJizo(target, stuff, 9, { bib: false, snowy: false })
   neck.removeFromParent()
   mergeStatic(target)
-  const wet = brush(0.18)
+  const wet = brush(0.18, 0, true)
   const eyes = [-1, 1].map((s) => {
     const eye = new Group()
     wet(eye, new SphereGeometry(1, 20, 14).scale(0.0215, 0.0125, 0.012), 0xb9b2a2)

@@ -80,14 +80,23 @@ function bakeGrain(): Data3DTexture {
 }
 
 /**
- * 金属でない物の、半端なつやを抑えた粗さ。どの面も同じようにてかると、プラスチックに見える。
- * 塗装・ガラス・陶器のように、もとから滑らかな物は、そのまま残す
+ * てかりを抑えた粗さ。どの面も同じようにてかると、プラスチックに見える。
+ * 滑らかな塗装や樹脂は鈍いつやに、半端なつやの物は、つや消しにする。水・ガラス・車の塗装（粗さ 0.13 以下）は、そのまま残す
  */
-const materialRoughness = mix(
-  givenRoughness,
-  givenRoughness.max(REALISM.plain.matte),
-  smoothstep(REALISM.plain.polished, REALISM.plain.polished + 0.25, givenRoughness).mul(materialMetalness.oneMinus()),
-).mul(REALISM.roughness).clamp(0, 1) as Node<'float'>
+const { satin, polished, matte, metal } = REALISM.plain
+const calmed = mix(
+  mix(givenRoughness, givenRoughness.max(satin), smoothstep(0.13, 0.2, givenRoughness)),
+  givenRoughness.max(matte),
+  smoothstep(polished, polished + 0.25, givenRoughness),
+)
+const calmedMetal = mix(givenRoughness, givenRoughness.max(metal), smoothstep(0.17, 0.28, givenRoughness))
+const materialRoughness = mix(calmed, calmedMetal, smoothstep(0.15, 0.6, materialMetalness)).mul(REALISM.roughness).clamp(0, 1) as Node<'float'>
+
+/** 濡れた物・目・果物など、つやが要る材質。てかりを抑える仕上げの対象から外す */
+export function keepGloss<T extends MeshStandardNodeMaterial>(material: T): T {
+  material.roughnessNode = givenRoughness
+  return material
+}
 /** 絵の具のような鮮やかさを、少し抑えた色 */
 const calmColor = mix(vec3(luminance(materialColor.rgb)), materialColor.rgb, REALISM.plain.saturation)
 

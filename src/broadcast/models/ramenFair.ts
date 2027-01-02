@@ -83,7 +83,7 @@ export function createNoodleStation(library: SurfaceLibrary): Group {
   const station = new Group()
   const random = createRandom(741)
   const relief = createRelief(741)
-  const [matte, steel, wet] = [brush(0.85), brush(0.32, 0.7), brush(0.3)]
+  const [matte, steel, wet] = [brush(0.85), brush(0.32, 0.7), brush(0.3, 0, true)]
   const top = 0.86
   steel(station, roundedBox([2.8, top, 0.9], 0.02), 0x6c7276, [0, top / 2, 0])
   addMesh(station, roundedBox([2.86, 0.03, 0.96], 0.008, 1.2), library.material('paintedMetal', 0x8c9294, 0.7), [0, top, 0])

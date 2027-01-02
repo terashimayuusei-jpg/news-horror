@@ -1,4 +1,5 @@
 import { BufferGeometry, CatmullRomCurve3, Float32BufferAttribute, Mesh, MeshBasicNodeMaterial, MeshStandardNodeMaterial, Vector3 } from 'three/webgpu'
+import { keepGloss } from '../finish.ts'
 import { attribute, color, mix, normalView, smoothstep, uniform, vec3 } from 'three/tsl'
 import { markDynamic } from '../kit.ts'
 
@@ -58,7 +59,7 @@ export function createLongHair(strands: readonly (readonly Vector3[])[], radius:
   geometry.setAttribute('strand', new Float32BufferAttribute(strand, 1))
   geometry.setIndex(index)
   const grown = uniform(0)
-  const material = lit ? new MeshStandardNodeMaterial({ color: 0x0d0b0a, roughness: 0.3 }) : new MeshBasicNodeMaterial({ fog: false })
+  const material = lit ? keepGloss(new MeshStandardNodeMaterial({ color: 0x0d0b0a, roughness: 0.3 })) : new MeshBasicNodeMaterial({ fog: false })
   if (!lit) {
     // 濡れた束に、部屋のわずかな光が横縞の艶になって並ぶ。縞の高さは、束ごとにずれる
     const along = attribute<'float'>('along', 'float')

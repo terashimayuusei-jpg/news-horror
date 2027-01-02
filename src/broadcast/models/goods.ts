@@ -11,7 +11,7 @@ export type PlushBears = (parent: Group, at: Vec3, size: number, tone: number, s
 /** 首に布を巻いた、くまのぬいぐるみ。高さは size × 約0.31m。原点は足元で、正面は +Z。 */
 export function createPlushBears(): PlushBears {
   const fluffy = brush(0.95)
-  const gloss = brush(0.2)
+  const gloss = brush(0.2, 0, true)
   const relief = createRelief(65)
   const furry = (radius: number, scale: Vec3): BufferGeometry => {
     const ball = new SphereGeometry(radius, 26, 18)
@@ -59,7 +59,7 @@ export function createSalmonTray(): Group {
   const object = new Group()
   const random = createRandom(61)
   const relief = createRelief(61)
-  const wet = brush(0.3)
+  const wet = brush(0.3, 0, true)
   const steel = brush(0.35, 0.7)
   // 砕いた氷と、それを受ける浅い箱
   wet(object, sheet(96, 56, [1, 1], 1, (u, v) => {
@@ -185,7 +185,7 @@ export function createRamenBowls(): () => Group {
   const random = createRandom(68)
   const relief = createRelief(68)
   const glaze = brush(0.18)
-  const wet = brush(0.32)
+  const wet = brush(0.32, 0, true)
   const matte = brush(0.75)
   const soup = new MeshStandardNodeMaterial({ roughness: 0.12, map: createPicture(512, 512, 68, (ctx, w, h, roll) => {
     ctx.fillStyle = '#6a3410'

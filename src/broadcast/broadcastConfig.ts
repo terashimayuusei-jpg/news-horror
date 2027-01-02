@@ -3,7 +3,92 @@
  * 重いときは QUALITY の値を、番組・自室それぞれ上から順に下げる。スマートフォンでは、PHONE_QUALITY の値に差し替える。
  */
 import { PHONE } from '../core/device.ts'
+import type { SceneId } from './newsFeed.ts'
 import type { TvEffect } from './tvCanvas.ts'
+
+/**
+ * 放送機材を通した映像と音の調整値。カメラのノイズ・レンズ・照明・手ブレ・ピント・回線の乱れ・スピーカーの音質は、まずここを動かす。
+ * 強さを 0 にすると、その効果だけが消える。開発中は、キーボードの 0 で全部を切り替えて見比べられる（LIVE_LOOK）
+ */
+export const ON_AIR = {
+  // ---- レンズとノイズ ----
+  lens: {
+    /** 暗い所ほど強く出る粒子。floor は、明るい所に残る割合。tint は、色の付いたノイズの割合 */
+    grain: 0.085,
+    grainFloor: 0.1,
+    grainTint: 0.4,
+    /** 四隅の暗さ */
+    vignette: 0.42,
+    /** 画面の端だけに出る色収差（角でのずれ。画面幅に対する比率）。中央は、ずれない */
+    chroma: 0.0024,
+    /** 中継と取材の映像に付く、樽型の歪み。0.05 を超えると、ワイプの縁に裏が見える */
+    distortion: 0.035,
+    /** 彩度の倍率・暗部を締める量・中間の明暗の差 */
+    saturation: 0.88,
+    black: 0.008,
+    contrast: 0.2,
+  },
+  // ---- 照明 ----
+  /** 夜の現場で、カメラのすぐ横から照らす LED。明るさは現場ごと。書いていない現場には付けない。灯は、リポーターを照らす灯と兼ねる */
+  led: {
+    color: 0xf1f6ff,
+    scenes: { residential: 52, roadwork: 20, memorialSite: 9, lastRun: 7, balloonField: 7, stargazing: 5 } as Partial<Record<SceneId, number>>,
+    /** 照らす角度（ラジアン）と縁のぼけ・距離での減り方（2 が実物）・届く限り（m） */
+    angle: 0.5,
+    penumbra: 0.85,
+    decay: 2,
+    reach: 16,
+    /** レンズから見た位置（m）。右上 */
+    offset: [0.16, 0.13, 0],
+  },
+  /** ニューススタジオの、白くて影の薄い蛍光灯。ambient: 回り込む光 / shadow: 影の濃さ（1 で真っ黒） */
+  fluorescent: { color: 0xeaf2ff, ground: 0x8e98a6, ambient: 1.35, key: 13, fill: 11, shadow: 0.5 },
+  // ---- カメラの動き ----
+  /** 肩に担いだ揺れ（ラジアン）。jolt は、ときどき足を踏み替える揺れの割合 */
+  shoulder: { angle: 0.0042, tremor: 0.1, jolt: 0.8, joltEvery: 5.5 },
+  /** 電動ズームの、回り始めと止まるまで（全体に対する割合）と、刻みの数・カクつき（1 で、刻みごとに止まる） */
+  servo: { from: 0.1, to: 0.92, steps: 9, jerk: 0.6 },
+  /** オートフォーカスの迷い。blur: ぼけの半径（px、1280x720 基準） / seconds: 合い直すまで / hunt: 行き過ぎて戻る速さ */
+  focus: { blur: 8, seconds: 0.75, hunt: 11 },
+  // ---- 回線の乱れ ----
+  glitch: {
+    /** 映像が止まる長さ（秒）。強さ 0〜1 に応じて、この間を動く */
+    freeze: [0.2, 0.5],
+    /** 止まる前と、戻るときに、絵が崩れる長さ */
+    burst: 0.16,
+    /** 戻った後、音が映像から遅れる秒数と、遅れたままの長さ */
+    lag: 0.24,
+    lagSeconds: 1.4,
+    /** 放送中に、異変と関係なく起きる間隔（秒）と強さ。every を null にすると、起きない */
+    every: [80, 160] as readonly [number, number] | null,
+    strength: [0.25, 0.5],
+    /** 異変を見逃した瞬間に起きる強さ */
+    missed: 0.9,
+  },
+  // ---- 音 ----
+  sound: {
+    /** テレビのスピーカーの音質。この間の高さ（Hz）だけを通し、声の張る所を持ち上げる（dB） */
+    band: [290, 4300],
+    presence: { at: 1750, gain: 4 },
+    /** ピンマイク。胸元で拾うので、低い所がなく、子音が立つ */
+    mic: { lowCut: 190, at: 3000, gain: 3.5 },
+    /** 軽い圧縮。makeup は、音質を変える前と大きさを揃える倍率 */
+    squeeze: { threshold: -24, ratio: 3.5, attack: 0.004, release: 0.16, makeup: 0.8 },
+    /** スタジオの空調と、機材のハム（50Hz の倍音） */
+    aircon: 0.045,
+    hum: 0.011,
+    /** 屋外のマイクに当たる風と、人の多い現場のざわめき。現場ごとの割合は soundManager.ts の MIC_AIR */
+    wind: 0.13,
+    murmur: 0.05,
+    /** 放送終了のテスト信号音 */
+    testTone: 0.045,
+    /** 異変を見逃した瞬間に、テレビと部屋の音が途切れる長さ（秒） */
+    missedDrop: 0.4,
+  },
+} as const
+
+/** ON_AIR の効果を掛けるか。開発中の見比べにだけ書き換える */
+export const LIVE_LOOK = { on: true }
 
 /**
  * 見た目の写実さの調整値。まずここを動かす。どれも 1 が標準で、全場面に同じ割合で掛かる
@@ -17,8 +102,11 @@ export const REALISM = {
   roughness: 1,
   /** 夜の街の HDRI（public/hdri）。level: 映り込みの明るさ / tint: 写真の色を残す割合 / ambient: 空の光のうち、写真から取る割合 / lampLimit: 街灯の明るさの上限（平均に対する比。高いと、面に光の斑が出る） */
   hdri: { level: 1, tint: 0.6, ambient: 0.5, lampLimit: 40 },
-  /** 絵を貼っていない、金属でない物。matte: 半端なつやを、この粗さまで上げる / polished: これより滑らかな物（塗装・ガラス・陶器）は、つやを残す / saturation: 鮮やかさ */
-  plain: { matte: 0.8, polished: 0.3, saturation: 0.9 },
+  /**
+   * 絵を貼っていない物のてかり。上げるほど、鈍くなる（0〜1）。濡れた物・水・ガラス・車の塗装には効かない
+   * satin: 塗装・樹脂・陶器など、滑らかな物の粗さの下限 / polished: 粗さがこれを超える物は、matte まで上げる / metal: 金属の下限 / saturation: 鮮やかさ
+   */
+  plain: { satin: 0.5, polished: 0.3, matte: 0.8, metal: 0.4, saturation: 0.9 },
 } as const
 
 const PC_QUALITY = {
@@ -83,8 +171,7 @@ export const QUALITY: Readonly<typeof PC_QUALITY> = { ...PC_QUALITY, ...(PHONE ?
 
 /** 中継カメラ（手持ち風）の動き。 */
 export const CAMERA = {
-  /** 手ブレの角度（ラジアン）と位置（m） */
-  shakeAngle: 0.0022,
+  /** 手ブレの位置（m）。角度は ON_AIR.shoulder */
   shakePosition: 0.012,
   /** 各ニュースの冒頭に、スタジオを全画面で映す長さ（秒、最短・最長）。本文の1文（GAME.pageSeconds）より短くする */
   leadSeconds: [5, 6.5],
@@ -356,7 +443,7 @@ export const FINISH = {
   /** きめの深さ。つやのある材質と、つやのない材質。waves は、面の大きなうねりの割合（強いと、紙粘土に見える） */
   relief: { glossy: 0.03, matte: 0.2, waves: 0.12 },
   /** 映り込みの明るさ。現場の空の光に対する比。磨いた面と、つやのない面 */
-  reflection: { polished: 1.5, dull: 0.6 },
+  reflection: { polished: 1.1, dull: 0.6 },
   /** 室内は、照明や窓が近くにある分だけ、映り込みを強める */
   indoorReflection: 1.6,
 } as const
@@ -387,17 +474,12 @@ export const CONTACT = {
   edge: 60,
 } as const
 
-/** 放送画質フィルター。0 でそれぞれ無効。 */
+/** 放送画質フィルター。0 でそれぞれ無効。粒子・周辺減光・色収差は ON_AIR.lens。 */
 export const FILTER = {
-  /** 画面端での色ズレ（画面幅に対する比率。中央ほど小さい） */
-  chromaShift: 0.0014,
   scanlineAlpha: 0.07,
   /** 縦方向の走査線の本数 */
   scanlineCount: 360,
   flicker: 0.025,
-  /** 暗部ほど強く出る粒子 */
-  grain: 0.05,
-  vignette: 0.34,
   /** 侵食（ANM-11）で映像が乱れたときに増える粒子 */
   interferenceGrain: 0.3,
   /** 光の滲み */

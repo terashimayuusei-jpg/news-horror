@@ -1121,8 +1121,8 @@ export const SURFACES = {
       mottling: 0.035,
       grain: 0.05,
       bump: 0.02,
-      roughness: 0.42,
-      roughnessVariation: 0.05,
+      roughness: 0.56,
+      roughnessVariation: 0.08,
     }),
 
   /** スーツ生地の細かい綾織り。服だけに使う */
