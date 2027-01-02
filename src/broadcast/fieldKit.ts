@@ -11,6 +11,7 @@ import {
   SphereGeometry,
 } from 'three/webgpu'
 import { color, float, fract, mix, mx_cell_noise_float, mx_fractal_noise_float, positionLocal, smoothstep, time as timeNode, uniform, vec3 } from 'three/tsl'
+import { REALISM } from './broadcastConfig.ts'
 import type { Cut, FieldCamera, Vec3 } from './kit.ts'
 import type { TvEffect } from './tvCanvas.ts'
 
@@ -88,7 +89,7 @@ export function addSky(scene: Object3D, zenith: number, horizon: number, cloud: 
 export function baseScene(fogColor: number, density: number): Scene {
   const scene = new Scene()
   scene.background = new Color(fogColor)
-  scene.fog = new FogExp2(fogColor, density)
+  scene.fog = new FogExp2(fogColor, density * REALISM.fog)
   return scene
 }
 

@@ -90,7 +90,7 @@ export function createVehiclePaints(sky: number): VehiclePaints {
   const hazard = glow(0xff8a14, 0)
   const beacon = glow(0xff9a14, 0)
   return {
-    gloss: brush(0.32, 0.25),
+    gloss: brush(0.16, 0.25),
     matte: brush(0.82),
     steel: brush(0.36, 0.6),
     glass: brush(0.12, 0.2),

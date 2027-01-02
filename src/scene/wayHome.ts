@@ -14,11 +14,12 @@ import {
   PointLight,
   type SpotLight,
   type Scene,
-  type Texture,
 } from 'three/webgpu'
 import { QUALITY } from '../broadcast/broadcastConfig.ts'
 import { addSky, baseScene, place } from '../broadcast/fieldKit.ts'
 import { addCable, addMesh, clamp01, createSpot, disposeSceneResources, markDynamic, mergeStatic, type SurfaceLibrary, type Vec3, worldBox } from '../broadcast/kit.ts'
+import { finishMaterials, UNFINISHED } from '../broadcast/finish.ts'
+import type { Reflections } from '../broadcast/reflections.ts'
 import { type AmbushId, AMBUSH_ENDINGS, type Atmosphere, type Traces } from '../anomaly/escalation.ts'
 import type { RoadEnding } from '../anomaly/anomalies.ts'
 import { createConvenienceStore } from '../broadcast/models/convenienceStore.ts'
@@ -348,10 +349,10 @@ function buildFlats(library: SurfaceLibrary, { deadEnd, rear }: Town): Apartment
   return apartment
 }
 
-export function createWayHome(library: SurfaceLibrary, environment: Texture, soakedKit: () => SoakedKit, humanPhoto: () => HTMLCanvasElement | null): WayHome {
+export function createWayHome(library: SurfaceLibrary, reflections: Reflections, soakedKit: () => SoakedKit, humanPhoto: () => HTMLCanvasElement | null): WayHome {
   const scene = baseScene(0x0c0f16, 0.019)
-  scene.environment = environment
-  scene.environmentIntensity = 0.5
+  // 強さは、町の明るさと一緒に townMood.ts が決める
+  reflections.apply(scene, 'night')
   // 冬晴れの夜。雨の中継とは違い、道は乾いている
   const sky = addSky(scene, 0x03050a, 0x222938, 0.18)
   const ambient = new HemisphereLight()
@@ -527,6 +528,8 @@ export function createWayHome(library: SurfaceLibrary, environment: Texture, soa
   const bag = createCarriedBag().object
   bag.traverse((part) => {
     part.castShadow = false
+    // 目の前にあるので、きめが袖の毛羽に見える
+    part.userData[UNFINISHED] = true
   })
   scene.add(bag)
 
@@ -555,8 +558,9 @@ export function createWayHome(library: SurfaceLibrary, environment: Texture, soa
     { x: WAY_HOME.goal[0] - 5, z: WAY_HOME.goal[1] - 0.7, yaw: -Math.PI / 2 },
     { x: WAY_HOME.goal[0] - 3, z: WAY_HOME.goal[1] - 0.7, yaw: 0 },
   ]
+  finishMaterials(scene, 'outdoor')
   const mood: TownMood = { ...CALM }
-  const dress = createTownDress(scene, [land, ...Object.values(town)], skyline.object, sky, ambient, apartment.setScreenLight)
+  const dress = createTownDress(scene, [land, ...Object.values(town)], skyline.object, sky, ambient, reflections.nightAmbient, apartment.setScreenLight)
   const unrest: Unrest = { ...STILL }
   const host: TraceHost = { library, scene, town, machine, unrest, post, nobori, mirror, mood, tour: stops, soaked: soakedKit, humanPhoto, ...built }
   const traced = createWayTraces(host)
@@ -591,7 +595,9 @@ export function createWayHome(library: SurfaceLibrary, environment: Texture, soa
     camera,
     stops,
     async buildTraces(traces, ambush) {
-      return [...traced.build(traces), ...(await lurking.build(ambush))]
+      const stages = [...traced.build(traces), ...(await lurking.build(ambush))]
+      finishMaterials(scene, 'outdoor')
+      return stages
     },
     blocks: traced.blocks,
     update(time, deltaSeconds, walker, turning, { traces, ambush, struck }) {

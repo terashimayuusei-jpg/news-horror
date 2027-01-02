@@ -2,6 +2,7 @@ import { type AnimationClip, AnimationMixer, Bone, BufferAttribute, BufferGeomet
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import { markDynamic } from '../kit.ts'
+import { noteSurface } from '../softSurface.ts'
 import { loadModel } from './loadModel.ts'
 import type { PedestrianModel } from './people.ts'
 
@@ -61,6 +62,7 @@ function materialOf(mesh: Mesh): MeshStandardNodeMaterial {
     const [from] = [mesh.material].flat()
     if (!(from instanceof MeshStandardMaterial)) throw new Error(`${FILE} の材質が違います`)
     material = new MeshStandardNodeMaterial({ map: from.map, alphaTest: from.alphaTest, roughness: from.roughness, vertexColors: true })
+    noteSurface(material, 'citizen')
   }
   return material
 }

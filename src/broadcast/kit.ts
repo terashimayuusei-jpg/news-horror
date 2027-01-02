@@ -24,6 +24,7 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { CAMERA, QUALITY } from './broadcastConfig.ts'
 import type { NewsContent } from './newsFeed.ts'
+import { createPhotoSurface } from './photoSurfaces.ts'
 import { type Surface, type SurfaceId, SURFACES } from './textures.ts'
 
 export type Vec3 = readonly [number, number, number]
@@ -40,12 +41,13 @@ export function smooth(edge0: number, edge1: number, value: number): number {
 /** 番組内のシーンで共有する素材置き場。dispose で全テクスチャを解放する。 */
 export class SurfaceLibrary {
   private readonly cache = new Map<SurfaceId, Surface>()
+  private readonly photoParts = new Map<string, Texture>()
   private readonly materials = new Map<string, MeshStandardNodeMaterial>()
 
   get(id: SurfaceId): Surface {
     let surface = this.cache.get(id)
     if (!surface) {
-      surface = SURFACES[id]()
+      surface = createPhotoSurface(id, this.photoParts) ?? SURFACES[id]()
       this.cache.set(id, surface)
     }
     return surface
@@ -70,6 +72,7 @@ export class SurfaceLibrary {
     }
     this.materials.clear()
     this.cache.clear()
+    this.photoParts.clear()
   }
 }
 

@@ -7,6 +7,9 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { YardEvent } from '../anomaly/anomalies.ts'
 import { ESCALATION, meatFall, TIMELINE, yardFlicker, yardPass } from '../anomaly/escalation.ts'
 import { addCable, addMesh, clamp01, markDynamic, mergeStatic, smooth, type SurfaceLibrary, type Vec3, worldBox } from '../broadcast/kit.ts'
+import { finishMaterials } from '../broadcast/finish.ts'
+import { REALISM } from '../broadcast/broadcastConfig.ts'
+import type { Reflections } from '../broadcast/reflections.ts'
 import { createHotAirBalloon } from '../broadcast/models/balloons.ts'
 import { castFigure } from '../broadcast/models/castShadow.ts'
 import { createLivingJizo } from '../broadcast/models/jizo.ts'
@@ -462,7 +465,7 @@ export function createOutsideTarget(): RenderTarget {
   return target
 }
 
-export function createOutsideStage(library: SurfaceLibrary, environment: () => Texture, target: RenderTarget): OutsideStage {
+export function createOutsideStage(library: SurfaceLibrary, reflections: () => Reflections, target: RenderTarget): OutsideStage {
   let scene: Scene | null = null
   let lamp: ReturnType<typeof createStreetLamp> | null = null
   let building: ReturnType<typeof createBuilding> | null = null
@@ -480,10 +483,9 @@ export function createOutsideStage(library: SurfaceLibrary, environment: () => T
 
   const build = (): Scene => {
     const made = new Scene()
-    made.fog = new FogExp2(0x0b0e15, 0.012)
-    made.environment = environment()
-    made.environmentIntensity = 0.32
+    made.fog = new FogExp2(0x0b0e15, 0.012 * REALISM.fog)
     made.add(new HemisphereLight(0x5a6c90, 0x2a2620, 1.5), spill)
+    reflections().apply(made, 'night')
     const ground = new Group()
     const [near, far] = road
     addMesh(ground, worldBox(60, 0.1, near - far, 3), library.material('asphalt', 0x77757a), [0, -0.05, (near + far) / 2])
@@ -1004,6 +1006,7 @@ export function createOutsideStage(library: SurfaceLibrary, environment: () => T
         acts.set(id, act)
         scene.add(act.object)
       }
+      finishMaterials(scene, 'outdoor')
       // 途中で現れる物まで、一度ずつ映しておく。画面の外にある部品も、準備の間だけは描く（通り過ぎる電車の、後ろの部品など）
       const culled: Object3D[] = []
       for (const id of fresh) {

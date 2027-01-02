@@ -14,9 +14,12 @@ import {
 import { ANOMALIES, effectsOf, type FatalEnding, FINALE_OUTCOME, type HauntId, isYardEvent, type YardEvent } from './anomaly/anomalies.ts'
 import { ambushAhead, type Atmosphere, computeAtmosphere, createTicker, ESCALATION, hasOmen, TIMELINE, tracesAhead, tracesOn } from './anomaly/escalation.ts'
 import { createSoundManager } from './audio/soundManager.ts'
-import { QUALITY } from './broadcast/broadcastConfig.ts'
+import { QUALITY, REALISM } from './broadcast/broadcastConfig.ts'
+import { finishMaterials } from './broadcast/finish.ts'
 import { disposeSceneResources, nextFrame } from './broadcast/kit.ts'
 import { createBroadcastProgram } from './broadcast/program.ts'
+import { loadPhotos } from './broadcast/photoSurfaces.ts'
+import { loadNightPhoto } from './broadcast/reflections.ts'
 import { DETAIL_LAYER, loadCharacters } from './broadcast/models/characters.ts'
 import { receivedBytes } from './broadcast/models/loadModel.ts'
 import { loadZombieFactory } from './broadcast/models/zombie.ts'
@@ -40,6 +43,7 @@ import { createTv } from './scene/tv.ts'
 import { createHomecoming, type HomeStep, ROOM_WALK, type Stand } from './scene/homecoming.ts'
 import { createSoakedKit, shootSoaked, type SoakedKit } from './broadcast/models/soakedFigures.ts'
 import { createWayHome, WAY_HOME, type WayHome, type WayMood } from './scene/wayHome.ts'
+import { createWayView } from './scene/wayView.ts'
 import { createDebugPanel, createHud, type DebugPanel } from './ui/hud.ts'
 
 const RENDER = {
@@ -162,7 +166,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     await markLoad('ページと描画装置の初期化')
   }
   renderer.toneMapping = ACESFilmicToneMapping
-  renderer.toneMappingExposure = RENDER.exposure
+  renderer.toneMappingExposure = RENDER.exposure * REALISM.exposure.view
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = PCFShadowMap
   container.append(renderer.domElement)
@@ -171,8 +175,10 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
   const camera = new PerspectiveCamera(RENDER.fov, 1, 0.05, RENDER.far)
   camera.position.set(...RENDER.eye)
   camera.layers.enable(DETAIL_LAYER)
-  const room = createRoom(scene)
   const hideLoading = showLoading(container)
+  const [nightPhoto] = await Promise.all([loadNightPhoto(), loadPhotos()])
+  if (PROFILING) await markLoad('写真の質感と HDRI')
+  const room = createRoom(scene)
   if (PROFILING) await markLoad('自室 生成')
   const [createZombie] = await Promise.all([loadZombieFactory(), loadCharacters()])
   if (PROFILING) await markLoad('人物の .glb')
@@ -180,6 +186,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
   const ownRoom = createOwnRoomPhoto()
   const program = createBroadcastProgram(
     renderer,
+    nightPhoto,
     [
       ...[...NEWS, ...LIGHT_NEWS, FINALE, { ...FINALE, ...FINALE_TARGET }].map((news) => ({ news, effects: {} })),
       ...ANOMALIES.flatMap((anomaly) => {
@@ -191,10 +198,11 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     ownRoom,
     cancel.signal,
   )
+  program.reflections.apply(scene, 'lateNight')
   const reflection = createReflection()
   const tv = createTv(scene, program.texture, program.handprint, reflection.pictures[0], room.surfaces)
   const haunting = createHaunting(scene, program.library, createZombie, room.surfaces, tv.screen, program.texture, ownRoom)
-  const outsideStage = createOutsideStage(program.library, () => program.environment(), room.yard)
+  const outsideStage = createOutsideStage(program.library, () => program.reflections, room.yard)
   const homecoming = createHomecoming(scene, room.surfaces)
   if (PROFILING) await markLoad('自室の怪異・結末 生成')
   const sound = createSoundManager()
@@ -228,6 +236,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
   }
   /** 帰り道。番組と材質を共有するので、番組のセットができてから作る */
   let wayHome: WayHome | null = null
+  const wayView = createWayView(renderer)
   /** 最後に足音を鳴らした歩数 */
   let steps = 0
 
@@ -344,6 +353,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
   // タイトルに映る部屋だけを、先に描けるようにする
   const opening = computeAtmosphere(game.state, 0)
   stage(opening, 0)
+  finishMaterials(scene, 'indoor')
   await renderer.compileAsync(scene, camera)
   program.render(0, toBroadcastFrame(game, opening, input.gaze()))
   renderer.render(scene, camera)
@@ -468,7 +478,11 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
   /** 部屋を動かし終えたら返す。返した準備は、番組の準備と重ねて進む */
   const compileRoom = async (shots: typeof previews): Promise<Promise<void>[]> => {
     const compiling: Promise<void>[] = []
-    await visitPreviews(shots, () => compiling.push(renderer.compileAsync(scene, camera)))
+    await visitPreviews(shots, () => {
+      // 怪異や結末で、後から作られる物にも仕上げを掛ける
+      finishMaterials(scene, 'indoor')
+      compiling.push(renderer.compileAsync(scene, camera))
+    })
     return compiling
   }
   /** 画面に出さないよう、同じ形式の小さな撮影先へ描いて、残りの準備を済ませる */
@@ -538,10 +552,14 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
 
   /** 帰り道を作り、道の途中の何か所かから写して、歩いている間に止まらないようにする。 */
   const prepareWalk = async (): Promise<void> => {
-    const way = createWayHome(program.library, program.environment(), kitOfSoaked, () => program.humanPhoto())
+    const way = createWayHome(program.library, program.reflections, kitOfSoaked, () => program.humanPhoto())
     wayHome = way
     way.resize(camera.aspect)
     await visitWay(way, way.stops, { traces: tracesOn(0, []), ambush: null })
+    // 現像のシェーダーも、歩き出す前に作る。画面には、すぐ後に描く部屋が出る
+    await nextFrame()
+    wayView.render(way.scene, way.camera)
+    renderer.render(scene, camera)
   }
   /** 道の途中の何か所かから写す */
   const visitWay = async (way: WayHome, stops: WayHome['stops'], mood: Omit<WayMood, 'struck'>): Promise<void> => {
@@ -672,8 +690,9 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
       const { cues, caught } = wayHome.update(elapsed, delta, walker, atmosphere.facingDoor, atmosphere)
       for (const cue of cues) sound.trace(cue)
       if (caught) game.caught(caught)
-      renderer.render(wayHome.scene, wayHome.camera)
+      wayView.render(wayHome.scene, wayHome.camera)
     }
+    if (!atmosphere.outside) wayView.release()
   }
   await renderer.setAnimationLoop(loop)
   const preparing = prepare()
@@ -722,6 +741,7 @@ async function start(container: HTMLElement): Promise<() => Promise<void>> {
     input.dispose()
     walker.dispose()
     wayHome?.dispose()
+    wayView.dispose()
     hud.dispose()
     sound.dispose()
     debugPanel?.dispose()

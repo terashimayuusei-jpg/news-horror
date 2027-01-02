@@ -168,6 +168,8 @@ export function createTv(scene: Scene, picture: Texture, handprint: Texture, ref
   spot.castShadow = true
   spot.shadow.mapSize.set(QUALITY.roomShadowMapSize, QUALITY.roomShadowMapSize)
   spot.shadow.camera.near = 0.05
+  // テレビの画面は広い光源なので、影の縁はぼける
+  spot.shadow.radius = 3
   spot.shadow.bias = -0.0005
   spot.shadow.normalBias = 0.02
   const bounce = new PointLight(TV_LIGHT.color, TV_LIGHT.bounceIntensity, 4, 2)

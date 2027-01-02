@@ -28,7 +28,7 @@ import {
 } from 'three/webgpu'
 import { createRelief, pipe, projectUv, roundedBox, sheet, turned } from '../scene/shapes.ts'
 import { lights, uniform } from 'three/tsl'
-import { ANOMALY_TIMING, QUALITY } from './broadcastConfig.ts'
+import { ANOMALY_TIMING, QUALITY, REALISM } from './broadcastConfig.ts'
 import { addSky, baseScene, boundsOf, type FieldScene, place, track } from './fieldKit.ts'
 import { addCable, addMesh, CAMERA_INDEXES, type CameraIndex, type CameraSet, createSpot, FieldCamera, FOOTAGE_FRAME, freezeShadows, glow, markDynamic, mergeStatic, smooth, type SurfaceLibrary, type Vec3, worldBox } from './kit.ts'
 import { createAirCrack } from './models/airCrack.ts'
@@ -161,6 +161,8 @@ function addSun(scene: Scene, tint: number, intensity: number, from: Vec3, to: V
   sun.castShadow = true
   sun.shadow.mapSize.set(QUALITY.shadowMapSize, QUALITY.shadowMapSize)
   Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 40 })
+  // 冬の低い日差しの影は、離れるほど縁がぼける
+  sun.shadow.radius = 2.5
   sun.shadow.bias = -0.0005
   sun.shadow.normalBias = 0.02
   scene.add(sun, sun.target)
@@ -2528,8 +2530,6 @@ export function createOldBridgeScene(library: SurfaceLibrary): FieldScene {
       const risen = red ? MathUtils.clamp(effectSeconds / ANOMALY_TIMING.riverSeconds, 0, 1) : 0
       water.setFlow(time * (red ? -1.2 : 1.1), risen * 0.5)
       water.object.position.y = BRIDGE.flood * risen
-      // 赤い水が、空の映り込みで白く霞まないようにする
-      scene.environmentIntensity = 0.5 - 0.38 * smooth(0, 0.6, risen)
       work.intensity = [120, 170, 90][camera]
     },
     dispose() {},
@@ -2693,7 +2693,7 @@ const DECK_VIEW = { tower: [-15, 0, -82], size: [18.4, 71, 17], antenna: [14, 0,
 /** NRM-35・ANM-08 / 44 / 45: 開業を前にした夜の展望台。窓の並ぶ展望台の中・夜景・電波塔の見える窓辺をつなぐ。人は映さない。 */
 export function createSkyDeckScene(library: SurfaceLibrary): FieldScene {
   const scene = baseScene(0x1a2030, 0.0032)
-  const fog = new FogExp2(0x1a2030, 0.0032)
+  const fog = new FogExp2(0x1a2030, 0.0032 * REALISM.fog)
   scene.fog = fog
   const sky = addSky(scene, 0x04060d, 0x3c3c50, 0.9)
   const ambient = new HemisphereLight(0x6478a8, 0x6a5038, 1.9)
@@ -2736,6 +2736,7 @@ export function createSkyDeckScene(library: SurfaceLibrary): FieldScene {
   sun.castShadow = true
   sun.shadow.mapSize.set(QUALITY.shadowMapSize, QUALITY.shadowMapSize)
   Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 9, bottom: -9, near: 0.5, far: 40 })
+  sun.shadow.radius = 2.5
   sun.shadow.bias = -0.0006
   sun.shadow.normalBias = 0.03
   scene.add(sun, sun.target)
@@ -4758,8 +4759,8 @@ const RAIN_AT: Vec3 = [-8, 4, -0.6]
  */
 export function createIslandPort(library: SurfaceLibrary): FieldScene {
   const { x: tx, top, edge } = STORM_TOWN
-  const night = new FogExp2(0x2c3438, 0.016)
-  const morning = new FogExp2(0xa8b0b0, 0.0052)
+  const night = new FogExp2(0x2c3438, 0.016 * REALISM.fog)
+  const morning = new FogExp2(0xa8b0b0, 0.0052 * REALISM.fog)
   const scene = baseScene(0xa8b0b0, 0.0052)
   const [darkSky, paleSky] = [markDynamic(new Group()), markDynamic(new Group())]
   addSky(darkSky, 0x1c2428, 0x343e42, 1.1).set({ day: 0 })
@@ -4914,7 +4915,7 @@ const CLING = { eye: 1.53, face: 0.27, gap: 0.31 } as const
 
 /** NRM-44・ANM-96: 行方の分からない少女を捜す森・足跡の途切れた祠・母親の話。母親は、首から下だけを映す。 */
 export function createForestSearch(library: SurfaceLibrary): FieldScene {
-  const haze = new FogExp2(0x7e8c8a, 0.034)
+  const haze = new FogExp2(0x7e8c8a, 0.034 * REALISM.fog)
   const scene = baseScene(0x7e8c8a, 0.034)
   const ambient = new HemisphereLight(0xa4b4bc, 0x4a4434, 1.5)
   scene.add(ambient)

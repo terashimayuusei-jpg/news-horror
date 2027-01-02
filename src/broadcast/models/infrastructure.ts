@@ -424,6 +424,8 @@ export function createRiverWater(width: number, length: number, bridgeZ: number,
   // 赤い水は、空を映すと薄紫に見えるため、つやを抑える
   material.roughnessNode = mix(mix(float(0.16), float(0.72), stain), float(0.65), foam)
   material.normalNode = normalMap(vec3(slope, 1).normalize().mul(0.5).add(0.5), vec2(1, 1))
+  // 空は上の mirrored で映す。現場の映り込みも重ねると、水面が白い雪のようになり、赤い水も霞む
+  material.envNode = vec3(0)
   material.positionNode = positionLocal.add(vec3(0, swell.mul(surge.mul(0.45).add(0.06)), 0))
   const geometry = new PlaneGeometry(width, length, 90, 160).rotateX(-Math.PI / 2)
   addMesh(object, geometry, material).castShadow = false

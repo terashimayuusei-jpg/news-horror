@@ -17,6 +17,11 @@
 | `public/models/giant.glb` | 巨人。岩の体だけで、飾りはない（骨・アニメーション付き） | 自作（形・質感・動きのすべてをコードで生成。外部素材は使っていない） | なし | なし |
 | `public/models/beast.glb` | 長い首と、片腕だけ巨大な獣（骨・アニメーション付き） | 自作（形・質感・動きのすべてをコードで生成。外部素材は使っていない） | なし | なし |
 | `public/models/citizens.glb` | 冬服の一般の人々6人（骨・アニメーション付き） | Microsoft（Microsoft Rocketbox Avatar Library） | https://github.com/microsoft/Microsoft-Rocketbox | MIT License（Copyright (c) 2020 Microsoft）。著作権表示と許諾文の同梱が条件。全文は `public/models/citizens.LICENSE.txt` にあり、ビルドすると配布物に入る |
+| `public/textures/polyhaven/asphalt_01_{diff,nor_gl,arm}_1k.jpg` | アスファルトの路面（Asphalt 01。色・法線・陰と粗さ。1024px） | Charlotte Baglioni・Dario Barresi（Poly Haven） | https://polyhaven.com/a/asphalt_01 | CC0 1.0 |
+| `public/textures/polyhaven/concrete_floor_worn_001_{diff,nor_gl,arm}_1k.jpg` | コンクリート（Concrete Floor Worn 001。色・法線・陰と粗さ。1024px） | Dimitrios Savva・Rico Cilliers（Poly Haven） | https://polyhaven.com/a/concrete_floor_worn_001 | CC0 1.0 |
+| `public/textures/polyhaven/painted_plaster_wall_{diff,nor_gl,arm}_1k.jpg` | 外壁と屋内の塗り壁（Painted Plaster Wall。色・法線・陰と粗さ。1024px） | Amal Kumar（Poly Haven） | https://polyhaven.com/a/painted_plaster_wall | CC0 1.0 |
+| `public/textures/polyhaven/oak_veneer_01_{diff,nor_gl,arm}_1k.jpg` | 木の家具・床板（Oak Veneer 01。色・法線・陰と粗さ。1024px） | Jenelle van Heerden（Poly Haven） | https://polyhaven.com/a/oak_veneer_01 | CC0 1.0 |
+| `public/hdri/cobblestone_street_night_1k.hdr` | 夜の街の環境光（Cobblestone Street Night。1K） | Greg Zaal（Poly Haven） | https://polyhaven.com/a/cobblestone_street_night | CC0 1.0 |
 | `public/audio/voices/*.mp3` | 番組の読み上げ・取材相手・部屋で聞く声（合成音声） | VOICEVOX Nemo（音声合成エンジン 0.26.0。原稿は自作） | https://github.com/VOICEVOX/voicevox_nemo_engine | VOICEVOX Nemo の利用規約。「VOICEVOX Nemo」と表記すれば商用可（ゲームのクレジットの画面に表記）。公序良俗に著しく反する利用と、機械学習への利用は不可 |
 
 `zombie.glb` の作者・配布元・ライセンスは、ファイルに埋め込まれた情報の転記。素材単体の再配布を避けるため、このリポジトリには含めていない（無い場合はコードで作った仮モデルで動く）。

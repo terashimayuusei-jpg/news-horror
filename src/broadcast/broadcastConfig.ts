@@ -5,6 +5,22 @@
 import { PHONE } from '../core/device.ts'
 import type { TvEffect } from './tvCanvas.ts'
 
+/**
+ * 見た目の写実さの調整値。まずここを動かす。どれも 1 が標準で、全場面に同じ割合で掛かる
+ */
+export const REALISM = {
+  /** 露出。映像（中継・スタジオ）と、画面に直接描く場面（自室・帰り道） */
+  exposure: { broadcast: 1, view: 1 },
+  /** 霧の濃さ。濃くすると、遠くに映る異変が見えにくくなる */
+  fog: 1,
+  /** 粗さの倍率。上げるほど、てかりが減る */
+  roughness: 1,
+  /** 夜の街の HDRI（public/hdri）。level: 映り込みの明るさ / tint: 写真の色を残す割合 / ambient: 空の光のうち、写真から取る割合 / lampLimit: 街灯の明るさの上限（平均に対する比。高いと、面に光の斑が出る） */
+  hdri: { level: 1, tint: 0.6, ambient: 0.5, lampLimit: 40 },
+  /** 絵を貼っていない、金属でない物。matte: 半端なつやを、この粗さまで上げる / polished: これより滑らかな物（塗装・ガラス・陶器）は、つやを残す / saturation: 鮮やかさ */
+  plain: { matte: 0.8, polished: 0.3, saturation: 0.9 },
+} as const
+
 const PC_QUALITY = {
   // ---- 番組映像 ----
   /** 番組の文字と、完成映像の解像度倍率。1 で 1280x720 */
@@ -29,6 +45,8 @@ const PC_QUALITY = {
   pictureSize: 4096,
   /** アンチエイリアス。0 または 4 */
   msaa: 4,
+  /** 物の境目や隙間に付ける、接地の陰 */
+  contactShade: true,
   /** 斜めから見たテクスチャの鮮明さ。1〜16 */
   anisotropy: 8,
   /** 何フレームに1度、番組を撮るか。2 なら、画面の更新の半分になる */
@@ -56,6 +74,7 @@ const PHONE_QUALITY: Partial<typeof PC_QUALITY> = {
   pictureSize: 512,
   anisotropy: 4,
   shotEvery: 2,
+  contactShade: false,
   roomPixelRatio: 1.5,
   roomShadowMapSize: 512,
 }
@@ -311,6 +330,62 @@ export const HEAD_START: Partial<Record<TvEffect, number>> = {
   floodedHall: 3,
   sameAddress: 3,
 }
+
+/** 材質の仕上げ（finish.ts）と映り込み（reflections.ts）。物がプラスチックに見えないようにする。 */
+export const FINISH = {
+  /** 模様1枚分の長さ（m）。broad: 汚れのむら / middle: 手の跡や塗りのむら / fine: きめ */
+  tiles: { broad: 1.9, middle: 0.57, fine: 0.021 },
+  /** grime: 点の汚れの濃さ / streaks: 雨だれの筋 / splash: 地面から 40cm までの泥はね */
+  places: {
+    outdoor: { grime: 0.5, streaks: 0.42, splash: 0.42 },
+    /** 屋外の看板や表示板。字が読みにくくならないよう、控えめにする */
+    sign: { grime: 0.15, streaks: 0.14, splash: 0.2 },
+    /** 雪の積もった現場。泥はねや雨だれが雪に付くと、汚れた布に見える */
+    snow: { grime: 0, streaks: 0, splash: 0 },
+    indoor: { grime: 0.2, streaks: 0, splash: 0 },
+  },
+  grimeTint: 0xa89c8a,
+  /** 同じ形がこの数以上並ぶ物には、仕上げを掛けない */
+  crowd: 60,
+  /** 色のむらと、つやのむらの幅 */
+  mottle: 0.09,
+  gloss: 0.26,
+  /** 角の擦れの明るさと、上を向いた面に積もる埃が、つやを消す強さ */
+  wear: 0.35,
+  dust: 0.14,
+  /** きめの深さ。つやのある材質と、つやのない材質。waves は、面の大きなうねりの割合（強いと、紙粘土に見える） */
+  relief: { glossy: 0.03, matte: 0.2, waves: 0.12 },
+  /** 映り込みの明るさ。現場の空の光に対する比。磨いた面と、つやのない面 */
+  reflection: { polished: 1.5, dull: 0.6 },
+  /** 室内は、照明や窓が近くにある分だけ、映り込みを強める */
+  indoorReflection: 1.6,
+} as const
+
+/** 人の肌と布の、光の受け方（softSurface.ts）。 */
+export const SOFT = {
+  /** 陰の側へ光が染みる幅。赤ほど深く染みる */
+  skinBleed: [0.42, 0.16, 0.08],
+  /** 布の縁で、毛羽が拾う光の強さ */
+  clothFuzz: 0.75,
+} as const
+
+/** 接地の陰（contactShade.ts）。 */
+export const CONTACT = {
+  /** 映像に対する解像度の比 */
+  scale: 0.3,
+  /** 調べる点の数と、渦に並べるときの周回数 */
+  samples: 8,
+  turns: 3,
+  /** 陰の届く範囲。画面の高さに対する比 */
+  reach: 0.05,
+  /** 平らな面に陰が出ないようにする余裕。距離に対する比 */
+  bias: 0.0012,
+  strength: 2.6,
+  /** これより遠い所には付けない（m） */
+  distanceLimit: 40,
+  /** 奥行きの違う画素を混ぜない強さ */
+  edge: 60,
+} as const
 
 /** 放送画質フィルター。0 でそれぞれ無効。 */
 export const FILTER = {

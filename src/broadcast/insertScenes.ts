@@ -27,6 +27,8 @@ import {
   Vector3,
 } from 'three/webgpu'
 import { createChildPicture } from './models/childRoom.ts'
+import { finishMaterials } from './finish.ts'
+import { REALISM } from './broadcastConfig.ts'
 import { addMesh, createSpot, type Cut, FieldCamera, freezeShadows, glow, loft, markDynamic, mergeStatic, type Ring, smooth, type SurfaceLibrary, type Vec3, worldBox } from './kit.ts'
 import { createHotAirBalloon } from './models/balloons.ts'
 import { createOldTownPhoto } from './models/ceremony.ts'
@@ -5676,6 +5678,7 @@ export function createInsertFootage(library: SurfaceLibrary): InsertFootage {
     if (made) return made
     const set = FACTORIES[id](library)
     mergeStatic(set.object)
+    finishMaterials(set.object, 'indoor')
     // 初回撮影の1画角だけで、もう一方の画角に映る物も準備を終えるようにする
     set.object.traverse((part) => (part.frustumCulled = false))
     set.object.visible = false
@@ -5713,7 +5716,7 @@ export function createInsertFootage(library: SurfaceLibrary): InsertFootage {
         sky.intensity = lighting.sky
         backdrop.set(lighting.backdrop)
         fog.color.set(lighting.backdrop)
-        fog.density = lighting.fog ?? 0
+        fog.density = (lighting.fog ?? 0) * REALISM.fog
         // 固定した影を、映すセットに合わせて描き直す
         freezeShadows(scene)
       }

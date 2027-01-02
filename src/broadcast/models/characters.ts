@@ -36,6 +36,7 @@ import { bake } from '../../core/profiler.ts'
 import { ANOMALY_TIMING } from '../broadcastConfig.ts'
 import { pipe, sheet, turned } from '../../scene/shapes.ts'
 import { addMesh, smooth, type SurfaceLibrary, type Vec3 } from '../kit.ts'
+import { noteSurface, softenSurface } from '../softSurface.ts'
 import { dressStandoffMan, STANDOFF, type StandoffPose } from './balaclava.ts'
 import { loadCitizens } from './citizens.ts'
 import { createDriverCap } from './driverCap.ts'
@@ -269,6 +270,7 @@ export function createLoadedAnchor(): AnchorModel | null {
     const wet = material.clone()
     if (!['skin', 'eye', 'teeth', 'tongue'].includes(material.name)) wet.color.multiplyScalar(CHARACTERS.soakedShade)
     wet.roughness *= CHARACTERS.soakedRoughness
+    if (wet.name === 'skin') softenSurface(wet)
     return wet
   }
   const surfaces = character.meshes.map((mesh) => {
@@ -323,6 +325,7 @@ function dye(source: MeshStandardMaterial, { tint, gain, even = 0 }: { tint: num
     // 頂点の色は、生え際の赤み。ならした肌には、斑に見えるので付けない
     vertexColors: source.vertexColors && even === 0,
   })
+  noteSurface(material, source.name)
   if (source.map) {
     const pattern = texture(source.map)
     material.colorNode = vec4(color(tint).mul(luminance(pattern.rgb).mul(gain * (1 - even)).add(even)), pattern.a)
@@ -461,6 +464,7 @@ function createBlankGeometry(source: BufferGeometry, skinAt: (u: number, v: numb
 /** 塞いだ部分の、唇やまぶたの色と凹凸を、周りの皮膚の色で塗りつぶした材質。 */
 function createBlankSkin(source: MeshStandardMaterial, tint: Color): MeshStandardNodeMaterial {
   const material = new MeshStandardNodeMaterial({ roughness: 0.55, side: source.side })
+  noteSurface(material, source.name)
   if (!source.map || !source.normalMap) return material
   const fill = attribute<'vec4'>('fill', 'vec4')
   const skin = texture(source.map).rgb.mul(vertexColor().rgb)

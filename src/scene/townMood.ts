@@ -1,5 +1,6 @@
 import { Box3, Color, type FogExp2, type HemisphereLight, InstancedMesh, type Material, Mesh, MeshBasicMaterial, MeshStandardNodeMaterial, type Object3D, type Scene, type Texture, Vector3, Vector4 } from 'three/webgpu'
 import { float, fract, materialColor, max, min, mix, positionWorld, sin, smoothstep, texture, uniform, uv, vec2, vec3 } from 'three/tsl'
+import { REALISM } from '../broadcast/broadcastConfig.ts'
 import type { Sky } from '../broadcast/fieldKit.ts'
 
 /** 見逃した異変が変える、町全体の様子。何もなければ CALM */
@@ -39,8 +40,8 @@ export const SIGNS = 'signs'
 export const HOME_LIGHT = 'homeLight'
 
 const LOOK = {
-  night: { fog: 0x0c0f16, density: 0.019, sky: 0x5a6c90, ground: 0x2c2620, light: 2.3, environment: 0.5 },
-  noon: { fog: 0xa9bccb, density: 0.0042, sky: 0xbcd4f2, ground: 0x8c8272, light: 3.1, environment: 0.9 },
+  night: { fog: 0x0c0f16, density: 0.019, sky: 0x5a6c90, ground: 0x2c2620, light: 2.3, environment: 0.11 },
+  noon: { fog: 0xa9bccb, density: 0.0042, sky: 0xbcd4f2, ground: 0x8c8272, light: 3.1, environment: 0.6 },
   /** 昼の、遠くの山とビルの明るさ。灯を計算しない絵なので、ここで上げる */
   farNoon: [4.6, 4.9, 5.2],
 } as const
@@ -94,9 +95,9 @@ function inkOver() {
 
 /**
  * 町の物の材質を、丸ごと着替えさせる。放送と共有している材質は書き換えず、町の物だけに別の材質を割り当てる。
- * roots は、着替える物の入った区画
+ * roots は、着替える物の入った区画。photoShare は、空の光のうち、夜の街の写真から取る割合
  */
-export function createTownDress(scene: Scene, roots: readonly Object3D[], far: Object3D, sky: Sky, ground: HemisphereLight, screen: (level: number | null) => void): TownDress {
+export function createTownDress(scene: Scene, roots: readonly Object3D[], far: Object3D, sky: Sky, ground: HemisphereLight, photoShare: number, screen: (level: number | null) => void): TownDress {
   const own = new WeakMap<Mesh, Material>()
   const spare = new Map<string, WeakMap<Material, Material>>()
   const level = uniform(1)
@@ -198,12 +199,12 @@ export function createTownDress(scene: Scene, roots: readonly Object3D[], far: O
 
       const look = noon ? LOOK.noon : LOOK.night
       fog.color.setHex(look.fog)
-      fog.density = look.density
+      fog.density = look.density * REALISM.fog
       ;(scene.background as Color).setHex(look.fog)
       scene.environmentIntensity = look.environment
       ground.color.setHex(look.sky)
       ground.groundColor.setHex(look.ground)
-      ground.intensity = look.light
+      ground.intensity = look.light * (1 - photoShare)
       sky.set({ stars: noon ? 0 : 1, day: noon ? 1 : 0, blaze })
       far.traverse((part) => {
         if (!(part instanceof Mesh) || !(part.material instanceof MeshBasicMaterial)) return

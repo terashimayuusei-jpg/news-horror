@@ -1,9 +1,8 @@
 import {
-  BackSide,
-  BoxGeometry,
   type Camera,
   CanvasTexture,
-  Color,
+  type DataTexture,
+  DepthTexture,
   HalfFloatType,
   LinearFilter,
   LinearMipmapLinearFilter,
@@ -14,7 +13,6 @@ import {
   NodeMaterial,
   type PerspectiveCamera,
   PlaneGeometry,
-  PMREMGenerator,
   PointLight,
   QuadMesh,
   RenderTarget,
@@ -44,16 +42,20 @@ import {
 import { bloom } from 'three/addons/tsl/display/BloomNode.js'
 import { markLoad, PROFILING } from '../core/profiler.ts'
 import type { OwnRoomPhoto } from '../scene/ownRoomPhoto.ts'
-import { ANOMALY_TIMING, FILTER, PROP_HIT, QUALITY } from './broadcastConfig.ts'
+import { ANOMALY_TIMING, FILTER, PROP_HIT, QUALITY, REALISM } from './broadcastConfig.ts'
 import { COMMENTARIES } from './commentary.ts'
+import { createContactShade } from './contactShade.ts'
 import type { FieldScene } from './fieldKit.ts'
 import { createFieldScene } from './fieldScenes.ts'
+import { finishMaterials } from './finish.ts'
 import { createInsertFootage, type InsertFootage } from './insertScenes.ts'
 import { CAMERA_INDEXES, type CameraIndex, type Cut, disposeSceneResources, nextFrame, projectBox, SurfaceLibrary } from './kit.ts'
 import { type AnchorModel, type AnchorPose, createAnchorModel } from './models/people.ts'
 import type { ZombieFactory } from './models/zombie.ts'
 import type { InsertId, NewsContent, SceneId } from './newsFeed.ts'
 import { createCatPhoto, type HumanPhoto, stageHumanPhoto } from './petPhoto.ts'
+import { PHOTO_SURFACES, releasePhotos } from './photoSurfaces.ts'
+import { createReflections, type Reflections, type Surroundings } from './reflections.ts'
 import { tuneSpeech } from './speech.ts'
 import { type CommentarySet, createCommentarySet, createStudio, type Studio, type StudioShot } from './studioScene.ts'
 import { createHandprint } from './textures.ts'
@@ -70,8 +72,8 @@ export interface BroadcastProgram {
   ui: TvCanvas
   /** 自室に現れる怪異が、中継と同じ質感を使うために共有する */
   library: SurfaceLibrary
-  /** 夜の中継の映り込み。帰り道でも使う。セットを作った後にだけ取れる */
-  environment(): Texture
+  /** 映り込みの環境。帰り道でも使う */
+  reflections: Reflections
   /** ANM-67 の写真。放送の準備が済むまでは null */
   humanPhoto(): HTMLCanvasElement | null
   /** 中継レンズの手形。自室の TV 画面にも同じものが残る */
@@ -97,31 +99,11 @@ export interface BroadcastProgram {
   dispose(): void
 }
 
-/** 金属や濡れた面へ映り込む、面光源だけの簡単な環境。呼び出し側が RenderTarget ごと解放する。 */
-function createEnvironment(renderer: WebGPURenderer, studio: boolean): RenderTarget {
-  const scene = new Scene()
-  const box = new BoxGeometry(1, 1, 1)
-  const add = (tint: number, intensity: number, scale: [number, number, number], position: [number, number, number]): void => {
-    const mesh = new Mesh(box, new MeshBasicNodeMaterial({ color: new Color(tint).multiplyScalar(intensity), side: BackSide }))
-    mesh.scale.set(...scale)
-    mesh.position.set(...position)
-    scene.add(mesh)
-  }
-  add(studio ? 0x1c2a4c : 0x141a26, studio ? 0.5 : 0.35, [20, 10, 20], [0, 2, 0])
-  if (studio) {
-    add(0xffffff, 9, [3, 0.2, 1.4], [-2.4, 5, 3])
-    add(0xcfe0ff, 6, [2.4, 0.2, 1.2], [3, 4.6, 3])
-    add(0x4f86ff, 4, [6, 1.6, 0.2], [0, 2, -6])
-  } else {
-    add(0xffc890, 5, [0.7, 0.3, 0.7], [-3, 5, -4])
-    add(0xbcd4ff, 3, [0.7, 0.3, 0.7], [4, 5, 3])
-  }
-  const generator = new PMREMGenerator(renderer)
-  const target = generator.fromScene(scene, 0.02)
-  generator.dispose()
-  disposeSceneResources(scene)
-  return target
-}
+/** 映り込む環境を、照明から見分けられない現場。雨の港町は、日差しのない昼の屋外。空の光が途中で変わる所と屋内には、夜の写真の光を足さない */
+const SURROUNDINGS: Partial<Record<SceneId, Surroundings>> = { rainyTown: 'day', skyDeck: 'lateNight', warehouse: 'lateNight', liveHouse: 'lateNight' }
+
+/** 雪の積もった現場 */
+const SNOWY: ReadonlySet<SceneId> = new Set<SceneId>(['highland', 'snowPass', 'jizoRoad'])
 
 /** 読み込み中に、シェーダー・影・テクスチャの準備のために写す1枚 */
 interface Take {
@@ -153,8 +135,6 @@ interface Sets {
   reporter: AnchorModel
   fields: Map<SceneId, FieldScene>
   crewLights: Map<SceneId, PointLight>
-  /** 中継現場と差し込み映像の映り込み */
-  environment: Texture
   footage: InsertFootage
   /** ANM-67 の写真に写る人物の舞台。準備のときに1枚だけ撮る */
   humanPhoto: HumanPhoto
@@ -194,6 +174,7 @@ function createWipeCover(isShown: (camera: Camera | null) => boolean): Mesh {
  */
 export function createBroadcastProgram(
   renderer: WebGPURenderer,
+  nightPhoto: DataTexture | null,
   items: readonly { news: NewsContent; effects: ActiveEffects }[],
   createZombie: ZombieFactory,
   ownRoom: Pick<OwnRoomPhoto, 'paint'>,
@@ -228,6 +209,8 @@ export function createBroadcastProgram(
   }
   // 3D 映像の解像度は setDisplayWidth で決め直す
   const fieldShot = createShotTarget(width, height, '中継')
+  // 奥行きを直接読むので、読み方の違う WebGL 2 と、負荷を抑えるスマートフォンでは付けない
+  const contact = QUALITY.contactShade && (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? createContactShade((fieldShot.depthTexture = new DepthTexture(width, height))) : null
   const studioShot = createShotTarget(wipe.w, wipe.h, 'ワイプ')
   /** 路面の反射と同じ形式の撮影先。シェーダーを先に作るときだけ使い、何も写さない */
   const reflectionLike = createTarget(1, 1)
@@ -241,6 +224,10 @@ export function createBroadcastProgram(
   output.texture.anisotropy = QUALITY.anisotropy
 
   const library = new SurfaceLibrary()
+  // どの日にも使うので、先に作って、元の写真を手放す
+  for (const id of PHOTO_SURFACES) library.get(id)
+  releasePhotos()
+  const reflections = createReflections(renderer, nightPhoto)
   const handprint = createHandprint()
   /** 写真の中のテレビに、1枚前の完成映像を映し返す */
   const ownRoomView = ownRoom.paint(vec2(uv().x, uv().y.oneMinus()), (inner) => texture(output.texture, inner).rgb).mul(OWN_ROOM_GLOW)
@@ -260,12 +247,12 @@ export function createBroadcastProgram(
 
   /** 中継現場。まだなければ作る。放送では先に準備してあり、ここで作るのは、確認用の操作で呼び出したときだけ。 */
   const fieldOf = (id: SceneId): FieldScene => {
-    const { fields, crewLights, environment } = onSet()
+    const { fields, crewLights } = onSet()
     const ready = fields.get(id)
     if (ready) return ready
     const field = createFieldScene(id, { library, createZombie, handprint, ownRoom: ownRoomView })
-    field.scene.environment = environment
-    field.scene.environmentIntensity = 0.5
+    const around = reflections.apply(field.scene, SURROUNDINGS[id])
+    finishMaterials(field.scene, SNOWY.has(id) ? 'snow' : around === 'room' ? 'indoor' : 'outdoor')
     field.scene.add(createCover())
     fields.set(id, field)
     // 照明の数が変わらないよう、普段は明るさ 0 で置いておく
@@ -282,19 +269,19 @@ export function createBroadcastProgram(
   uiTexture.flipY = false
 
   // ---- 現像 ----
-  const createGrade = (shot: RenderTarget) => {
+  const createGrade = (shot: RenderTarget, shade: Node<'float'> | null = null) => {
     const exposure = uniform(1)
     const saturation = uniform(1)
     const source = texture(shot.texture)
     const haze = bloom(source, FILTER.bloomStrength, FILTER.bloomRadius, FILTER.bloomThreshold)
-    const lit = acesFilmicToneMapping(source.rgb.add(haze.rgb), exposure) as Node<'vec3'>
+    const lit = acesFilmicToneMapping((shade ? source.rgb.mul(shade) : source.rgb).add(haze.rgb), exposure) as Node<'vec3'>
     const material = new NodeMaterial()
     material.fragmentNode = vec4(mix(vec3(luminance(lit)), lit, saturation), 1)
     return { material, quad: new QuadMesh(material), exposure, saturation, haze }
   }
-  const fieldGrade = createGrade(fieldShot)
+  const fieldGrade = createGrade(fieldShot, contact?.level)
   const studioGrade = createGrade(studioShot)
-  studioGrade.exposure.value = STUDIO_EXPOSURE
+  studioGrade.exposure.value = STUDIO_EXPOSURE * REALISM.exposure.broadcast
 
   // ---- UI 合成 ----
   const at = uv()
@@ -385,13 +372,14 @@ export function createBroadcastProgram(
 
   /** 本線の映像を撮って現像する。 */
   const shootMain = ({ scene, camera, exposure, saturation, bottom }: Shot): void => {
-    fieldGrade.exposure.value = exposure
+    fieldGrade.exposure.value = exposure * REALISM.exposure.broadcast
     fieldGrade.saturation.value = saturation
     fieldShot.scissor.set(0, 0, fieldShot.width, Math.ceil((bottom / TV_CANVAS_SIZE.height) * fieldShot.height))
     fieldShot.scissorTest = true
     renderer.setRenderTarget(fieldShot)
     renderer.render(scene, camera)
     fieldShot.scissorTest = false
+    contact?.render(renderer, camera)
     renderer.setRenderTarget(fieldGraded)
     fieldGrade.quad.render(renderer)
   }
@@ -544,10 +532,14 @@ export function createBroadcastProgram(
   const setDisplayWidth = (pixels: number): void => {
     const scale = Math.min((pixels * QUALITY.shotDensity) / TV_CANVAS_SIZE.width, QUALITY.resolutionScale)
     for (const target of [fieldShot, fieldGraded]) target.setSize(Math.round(TV_CANVAS_SIZE.width * scale), Math.round(TV_CANVAS_SIZE.height * scale))
+    // シェーダーを並行して作っている最中だと、奥行きの形式が分からなくなって失敗するため、すぐに作り直す
+    renderer.initRenderTarget(fieldShot)
+    contact?.setSize(fieldShot.width, fieldShot.height)
     // 大きさを変えると中身が消えるため、ワイプは次のフレームで必ず撮り直す
     lastWipe = null
     const wipeScale = scale * QUALITY.studioScale
     for (const target of [studioShot, studioGraded]) target.setSize(Math.round(wipe.w * wipeScale), Math.round(wipe.h * wipeScale))
+    renderer.initRenderTarget(studioShot)
   }
 
   const render = (now: number, frame: BroadcastFrame): void => {
@@ -717,26 +709,22 @@ export function createBroadcastProgram(
   }
 
   const build = async (today: readonly NewsContent[]): Promise<void> => {
-    const fieldEnvironment = createEnvironment(renderer, false)
-    const studioEnvironment = createEnvironment(renderer, true)
-    targets.push(fieldEnvironment, studioEnvironment)
     const studio = createStudio(library, wipe.w / wipe.h)
-    studio.scene.environment = studioEnvironment.texture
-    studio.scene.environmentIntensity = 0.55
+    reflections.apply(studio.scene, 'room')
+    finishMaterials(studio.scene, 'indoor')
     const reporter = createAnchorModel(library, 128)
     reporter.object.traverse((part) => {
       part.castShadow = false
     })
     await pause('スタジオ 生成')
     const commentary = createCommentarySet(library)
-    commentary.scene.environment = studioEnvironment.texture
-    commentary.scene.environmentIntensity = 0.45
+    reflections.apply(commentary.scene, 'room')
+    finishMaterials(commentary.scene, 'indoor')
     await pause('解説 生成')
     const footage = createInsertFootage(library)
-    footage.scene.environment = fieldEnvironment.texture
-    footage.scene.environmentIntensity = 0.5
+    reflections.apply(footage.scene, 'room')
     footage.scene.add(createCover())
-    sets = { studio, commentary, reporter, fields: new Map(), crewLights: new Map(), environment: fieldEnvironment.texture, footage, humanPhoto: stageHumanPhoto(renderer, library) }
+    sets = { studio, commentary, reporter, fields: new Map(), crewLights: new Map(), footage, humanPhoto: stageHumanPhoto(renderer, library) }
 
     const compiling = commentaryTakes.map((frame) => compileShot(cueCommentary(frame, 0), fieldShot))
     compiling.push(onSet().humanPhoto.compile(), buildInserts(today.flatMap(({ inserts }) => inserts)))
@@ -779,7 +767,7 @@ export function createBroadcastProgram(
   return {
     ui,
     library,
-    environment: () => onSet().environment,
+    reflections,
     humanPhoto: () => ui.photos?.human ?? null,
     handprint,
     texture: output.texture,
@@ -814,6 +802,8 @@ export function createBroadcastProgram(
       uiTexture.dispose()
       handprint.dispose()
       library.dispose()
+      reflections.dispose()
+      contact?.dispose()
       for (const target of targets) target.dispose()
     },
   }

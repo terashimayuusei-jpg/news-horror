@@ -96,9 +96,15 @@ const verify = {
     if (!id.endsWith('/src/main.ts')) return
     const spot = 'const teardown = async'
     const begin = 'const preparing = prepare()'
-    for (const place of [spot, begin]) if (code.split(place).length !== 2) throw new Error(`差し込む場所が見つからない（game.mjs を直す）: ${place}`)
+    const order = 'const game = createGame({'
+    for (const place of [spot, begin, order]) if (code.split(place).length !== 2) throw new Error(`差し込む場所が見つからない（game.mjs を直す）: ${place}`)
     // ?way を付けて開くと、番組を準備せず、帰り道だけを作る
-    return code.replace(begin, () => `const preparing = location.search.includes('way') ? program.build([]).catch(() => {}).then(prepareWalk) : prepare()`).replace(spot, () => `globalThis.__verify = preparing.then(async () => {
+    // ?same を付けて開くと、毎回同じ番組になる。読み込みの前後を比べるときに、流すニュースの違いを除く
+    const fixed = `const ownRandom = Math.random
+  if (location.search.includes('same')) { let s = 7; Math.random = () => { s = (s * 48271) % 2147483647; return s / 2147483647 } }
+  ${order}`
+    return code.replace(order, () => fixed).replace(begin, () => `Math.random = ownRandom
+  const preparing = location.search.includes('way') ? program.build([]).catch(() => {}).then(prepareWalk) : prepare()`).replace(spot, () => `globalThis.__verify = preparing.then(async () => {
     const readyAt = performance.now()
     const { createPage } = await import('virtual:verify')
     // 比べる元のコミットには、図鑑や帰り道がまだないことがある

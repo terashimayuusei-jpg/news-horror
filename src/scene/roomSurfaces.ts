@@ -1,5 +1,6 @@
 import { type ColorRepresentation, Color, DoubleSide, MeshLambertMaterial, MeshStandardMaterial, NoColorSpace, type Texture } from 'three/webgpu'
 import { createPicture, createSurface, type Ctx, type Random, type Surface } from '../broadcast/textures.ts'
+import { oakGrain } from '../broadcast/photoSurfaces.ts'
 import { bake } from '../core/profiler.ts'
 
 /** 模様1枚分の長さ（m） */
@@ -77,25 +78,46 @@ function strokeGrain(ctx: Ctx, random: Random, count: number, size: number, y0: 
   }
 }
 
-const createFloorboard = (): Surface =>
-  createSurface({
+/** 床板を1枚ずつ、木目の写真の別の所から切り出して並べる。levels は、板ごとの明るさの差を付けるか */
+function layPlanks(ctx: Ctx, size: number, grain: HTMLCanvasElement, levels: boolean): void {
+  const h = size / PLANKS
+  const tall = grain.height / PLANKS
+  for (let row = 0; row < PLANKS; row++) {
+    const [a, b] = plankJoints(row)
+    for (const [x, w] of [[a, b - a], [b, 1 - b], [0, a]] as const) {
+      // 端で切れる板は、反対の端の続きなので、同じ所から切り出す
+      const pick = (row * 31 + (x === a ? 0 : 17)) % 11
+      ctx.drawImage(grain, x * grain.width, (pick / 10) * (grain.height - tall), w * grain.width, tall, x * size, row * h, w * size, h)
+      if (!levels) continue
+      ctx.fillStyle = `rgba(0, 0, 0, ${0.26 - pick * 0.026})`
+      ctx.fillRect(x * size, row * h, w * size, h)
+    }
+  }
+}
+
+const createFloorboard = (): Surface => {
+  const [grain, relief] = [oakGrain('#5a4230'), oakGrain('#808080')]
+  return createSurface({
     seed: 62,
     color(ctx, size, random) {
       const h = size / PLANKS
+      if (grain) layPlanks(ctx, size, grain, true)
       for (let row = 0; row < PLANKS; row++) {
         const [a, b] = plankJoints(row)
-        ctx.save()
-        ctx.beginPath()
-        ctx.rect(0, row * h, size, h)
-        ctx.clip()
-        for (const [x, w] of [[a, b - a], [b, 1 - b], [0, a]] as const) {
-          // 端で切れる板は、反対の端の続きなので同じ色にする
-          const v = 0.86 + ((row * 31 + (x === a ? 0 : 17)) % 11) * 0.028
-          ctx.fillStyle = `rgb(${80 * v}, ${57 * v}, ${40 * v})`
-          ctx.fillRect(x * size, row * h, w * size, h)
+        if (!grain) {
+          ctx.save()
+          ctx.beginPath()
+          ctx.rect(0, row * h, size, h)
+          ctx.clip()
+          for (const [x, w] of [[a, b - a], [b, 1 - b], [0, a]] as const) {
+            // 端で切れる板は、反対の端の続きなので同じ色にする
+            const v = 0.86 + ((row * 31 + (x === a ? 0 : 17)) % 11) * 0.028
+            ctx.fillStyle = `rgb(${80 * v}, ${57 * v}, ${40 * v})`
+            ctx.fillRect(x * size, row * h, w * size, h)
+          }
+          strokeGrain(ctx, random, 70, size, row * h, (row + 1) * h, (dark) => (dark ? `rgba(34, 20, 11, ${random() * 0.42})` : `rgba(132, 98, 68, ${random() * 0.25})`))
+          ctx.restore()
         }
-        strokeGrain(ctx, random, 70, size, row * h, (row + 1) * h, (dark) => (dark ? `rgba(34, 20, 11, ${random() * 0.42})` : `rgba(132, 98, 68, ${random() * 0.25})`))
-        ctx.restore()
         ctx.fillStyle = 'rgba(14, 8, 5, 0.85)'
         ctx.fillRect(0, row * h, size, 2)
         for (const x of [a, b]) ctx.fillRect(x * size, row * h, 1.5, h)
@@ -112,7 +134,8 @@ const createFloorboard = (): Surface =>
       }
     },
     height(ctx, size, random) {
-      strokeGrain(ctx, random, 420, size, 0, size, (dark) => (dark ? `rgba(70, 70, 70, ${random() * 0.3})` : `rgba(190, 190, 190, ${random() * 0.2})`))
+      if (relief) layPlanks(ctx, size, relief, false)
+      else strokeGrain(ctx, random, 420, size, 0, size, (dark) => (dark ? `rgba(70, 70, 70, ${random() * 0.3})` : `rgba(190, 190, 190, ${random() * 0.2})`))
       const h = size / PLANKS
       ctx.fillStyle = '#181818'
       for (let row = 0; row < PLANKS; row++) {
@@ -127,12 +150,18 @@ const createFloorboard = (): Surface =>
     roughness: 0.52,
     roughnessVariation: 0.22,
   })
+}
 
 /** 焦げ茶の木目の化粧板。テレビ台・ベッド・ローテーブル */
-const createWalnut = (): Surface =>
-  createSurface({
+const createWalnut = (): Surface => {
+  const [grain, relief] = [oakGrain('#3b281a'), oakGrain('#808080')]
+  return createSurface({
     seed: 63,
     color(ctx, size, random) {
+      if (grain) {
+        ctx.drawImage(grain, 0, 0, size, size)
+        return
+      }
       fill(ctx, size, '#3f2a1b')
       strokeGrain(ctx, random, 380, size, 0, size, (dark) => (dark ? `rgba(16, 9, 5, ${random() * 0.5})` : `rgba(112, 78, 50, ${random() * 0.28})`))
       // 板目の山形
@@ -148,7 +177,8 @@ const createWalnut = (): Surface =>
       }
     },
     height(ctx, size, random) {
-      strokeGrain(ctx, random, 380, size, 0, size, (dark) => (dark ? `rgba(40, 40, 40, ${random() * 0.4})` : `rgba(200, 200, 200, ${random() * 0.25})`))
+      if (relief) ctx.drawImage(relief, 0, 0, size, size)
+      else strokeGrain(ctx, random, 380, size, 0, size, (dark) => (dark ? `rgba(40, 40, 40, ${random() * 0.4})` : `rgba(200, 200, 200, ${random() * 0.25})`))
     },
     mottling: 0.16,
     grain: 0.08,
@@ -157,6 +187,7 @@ const createWalnut = (): Surface =>
     roughness: 0.46,
     roughnessVariation: 0.14,
   })
+}
 
 /** 平織りの布。寝具・カーテン・鞄で、色を掛けて使う。 */
 const createCloth = (): Surface => {

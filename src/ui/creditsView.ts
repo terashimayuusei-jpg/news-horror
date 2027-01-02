@@ -4,6 +4,7 @@ import { createButton, createElement } from './dom.ts'
 const CREDITS: readonly { title: string; items: readonly string[] }[] = [
   { title: '声', items: ['VOICEVOX Nemo'] },
   { title: '人物の素体', items: ['MakeHuman / MPFB2（CC0 1.0）', 'Microsoft Rocketbox（MIT License）'] },
+  { title: '質感と環境光', items: ['Poly Haven（CC0 1.0）'] },
   { title: '描画', items: ['three.js（MIT License）'] },
 ]
 const NOTE = 'キャスターや取材を受ける人の声は、すべて合成音声です。登場する人物・団体・地名・出来事は、すべて架空のものです。'

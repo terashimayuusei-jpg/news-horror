@@ -22,7 +22,7 @@ const base = commit ? checkout(commit) : null
 let failed = false
 try {
   for (const [name, root] of base ? [['前', base.root], ['後', ROOT], ['後', ROOT], ['前', base.root]] : [['いま', ROOT]]) {
-    const game = await openGame(root, mode === 'profile' ? '?profile' : '')
+    const game = await openGame(root, mode === 'profile' ? '?profile' : mode === 'load' ? '?same' : '')
     try {
       console.log(`[${name}] 準備が済むまで ${await game.run('readySeconds')}秒`)
       if (mode === 'draw') for (const line of await game.run('measureDraw', filter)) console.log(`[${name}] ${line}`)

@@ -22,7 +22,7 @@ export function createRandom(seed: number): Random {
   }
 }
 
-function createContext(width: number, height = width): Ctx {
+export function createContext(width: number, height = width): Ctx {
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = height
@@ -44,7 +44,7 @@ function shrink(ctx: Ctx): Ctx {
   return smaller
 }
 
-function toTexture(full: Ctx, colorSpace: ColorSpace): CanvasTexture {
+export function toTexture(full: Ctx, colorSpace: ColorSpace): CanvasTexture {
   const ctx = shrink(full)
   const texture = new CanvasTexture(ctx.canvas)
   texture.wrapS = RepeatWrapping
@@ -99,6 +99,8 @@ export interface Surface {
   map: Texture
   normalMap: Texture
   roughnessMap: Texture
+  /** 隙間の陰。写真の質感だけが持ち、roughnessMap と同じ絵の別の成分を使う */
+  aoMap?: Texture
 }
 
 interface SurfaceOptions {

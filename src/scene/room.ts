@@ -1,6 +1,7 @@
 import { BoxGeometry, Color, FogExp2, Group, HemisphereLight, type Material, Mesh, MeshBasicNodeMaterial, MeshStandardMaterial, type Node, PlaneGeometry, PointLight, type RenderTarget, type Scene } from 'three/webgpu'
 import { atan, color, cos, float, floor as floorNode, fract, hash, max, mix, sin, smoothstep, step, texture, time as timeNode, uniform, uv, vec2, vec3 } from 'three/tsl'
 import { type Atmosphere, cardAt, cardCount, ESCALATION, isServed, stormGust, TIMELINE, wadersNear } from '../anomaly/escalation.ts'
+import { REALISM } from '../broadcast/broadcastConfig.ts'
 import { addMesh, markDynamic, mergeStatic, smooth, type Vec3 } from '../broadcast/kit.ts'
 import { createMoonPicture } from '../broadcast/models/moon.ts'
 import { createSoakedTarget, SOAKED_ASPECT, SOAKED_CELLS } from '../broadcast/models/soakedFigures.ts'
@@ -41,6 +42,8 @@ const MOOD = {
   ambientSky: 0x36445e,
   ambientGround: 0x0c0907,
   ambientIntensity: 1.6,
+  /** 窓から入る夜の街の、床や金物への映り込みの明るさ */
+  reflection: 0.03,
   windowColor: 0x6b8fc9,
   windowIntensity: 0.5,
   windowGlass: 0x141f33,
@@ -377,11 +380,13 @@ export function createRoom(scene: Scene): Room {
     yard,
     update(atmosphere) {
       const { redness } = atmosphere
-      fog.density = MOOD.fogDensity * atmosphere.fog
+      fog.density = MOOD.fogDensity * atmosphere.fog * REALISM.fog
       fog.color.copy(background).lerp(erosionTint, redness * 0.12).lerp(waterColor, atmosphere.submerged)
       const { entryLight } = atmosphere
       ambient.intensity = MOOD.ambientIntensity * atmosphere.ambient * (1 + MOOD.entryAmbient * entryLight)
       ambient.color.copy(ambientSky).lerp(erosionTint, redness)
+      // 暗くなる場面で、床や金物の映り込みだけが残らないようにする
+      scene.environmentIntensity = MOOD.reflection * atmosphere.ambient
       ambient.groundColor.copy(ambientGround).lerp(erosionTint, redness * 0.3)
       lampLight.intensity = MOOD.lampIntensity * atmosphere.lamp
       shadeLight.value.copy(shadeColor).multiplyScalar((atmosphere.staged?.ending === 'darkEyes' ? 0.002 : 0.03) + 0.97 * atmosphere.lamp)
